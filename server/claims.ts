@@ -26,10 +26,23 @@ export function reviewSentences(words: Word[]) {
 }
 
 /** extra: the field's own risky promises (from its niche pack), checked after the general list. */
-export function findClaims(words: Word[], extra?: RegExp): ClaimFlag[] {
+export function findClaims(words: Word[], extra?: RegExp, category: 'healthcare' | 'business' = 'healthcare'): ClaimFlag[] {
   const flags: ClaimFlag[] = [];
   for (const { from, to } of reviewSentences(words)) {
     const text = words.slice(from, to + 1).map((word) => word.text).join(' ');
+    if (category === 'business') {
+      const field = extra && text.match(extra);
+      if (field) {
+        flags.push({
+          from,
+          to,
+          match: field[0],
+          title: 'Unverified income/result promise',
+          fix: 'Avoid guaranteed revenue/profit claims. Remove this sentence or keep it only if you can substantiate it.',
+        });
+      }
+      continue;
+    }
     const absolute = text.match(ABSOLUTE_WORDS.pattern);
     if (absolute) { flags.push({ from, to, match: absolute[0], title: ABSOLUTE_WORDS.title, fix: ABSOLUTE_WORDS.fix }); continue; }
     const field = extra && text.match(extra);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { nicheValue, type Niche } from './ideas.js';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
 import { recordUsage } from './usage.js';
 
@@ -40,7 +41,13 @@ export const DEFAULT_MALE_STYLE =
   'not with an American or British accent. Conversational and lively, like explaining to a friend, ' +
   'not a news reader, not dramatic. Steady, slightly brisk pace.';
 
+export const BUSINESS_AI_STYLE =
+  'A Malayali AI engineer and tech founder in his early thirties from Kerala, talking directly to Kerala business owners and shopkeepers on Instagram. ' +
+  'Native Malayalam speaker with a crisp, energetic Kerala accent and natural Manglish pronunciation for tech and business terms (AI, agent, GST, WhatsApp, dashboard, ROI). ' +
+  'Direct, practical, sharp, and conversational like a smart peer demoing a working tool — never a news reader, never salesy hype. Brisk, punchy pace.';
+
 export type StickStudioSettings = {
+  niche: Niche;
   voice: string;
   voiceStyle: string;
   ttsModel: string;
@@ -68,6 +75,7 @@ export type StickStudioSettings = {
 };
 
 export const DEFAULT_STUDIO_SETTINGS: StickStudioSettings = {
+  niche: 'dental',
   voice: 'Sadaltager',
   voiceStyle: DEFAULT_MALE_STYLE,
   ttsModel: process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts',
@@ -98,6 +106,7 @@ export function normalizeStudioSettings(input: Partial<StickStudioSettings> | nu
   const d = DEFAULT_STUDIO_SETTINGS;
   const raw = input ?? {};
   return {
+    niche: raw.niche !== undefined ? nicheValue(raw.niche) : d.niche,
     voice: typeof raw.voice === 'string' && /^[A-Za-z]{2,30}$/.test(raw.voice) ? raw.voice : d.voice,
     voiceStyle: text(raw.voiceStyle, 1200, d.voiceStyle) || d.voiceStyle,
     ttsModel: typeof raw.ttsModel === 'string' && /^[a-z0-9.-]{3,60}$/.test(raw.ttsModel) ? raw.ttsModel : d.ttsModel,
@@ -151,15 +160,22 @@ export const wordsPerSecond = (language: StickStudioSettings['scriptLanguage']) 
 
 export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string }) {
   const { settings } = input;
+  const isBusiness = settings.niche === 'business-ai';
   const seconds = Math.round(clamp(input.seconds, 15, 120, settings.scriptSeconds));
   const words = Math.round(seconds * wordsPerSecond(settings.scriptLanguage));
   const language = settings.scriptLanguage === 'english'
     ? 'Write in simple, spoken Indian English.'
-    : [
-      'Write in everyday spoken Kerala Malayalam (Malayalam script), the way a young doctor talks to friends, not bookish or formal Malayalam.',
-      'English words that Malayalis normally say in English (doctor, clinic, reel, appointment, follow, cavity, X-ray, brushing...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "Doctors-നും", "reel-ൽ", "clinic-ലേക്ക്".',
-      'Numbers as digits.',
-    ].join(' ');
+    : isBusiness
+      ? [
+        'Write in everyday spoken Kerala Malayalam (Malayalam script), the way a sharp young Kerala AI engineer talks to local business owners and shopkeepers, not bookish or formal Malayalam.',
+        'English business and tech words that Malayalis normally say in English (AI, agent, WhatsApp, GST, staff, margin, stock, dashboard, workflow, prompt, comment...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "AI-യെ", "WhatsApp-ൽ", "staff-ന്".',
+        'Numbers as digits.',
+      ].join(' ')
+      : [
+        'Write in everyday spoken Kerala Malayalam (Malayalam script), the way a young doctor talks to friends, not bookish or formal Malayalam.',
+        'English words that Malayalis normally say in English (doctor, clinic, reel, appointment, follow, cavity, X-ray, brushing...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "Doctors-നും", "reel-ൽ", "clinic-ലേക്ക്".',
+        'Numbers as digits.',
+      ].join(' ');
   return [
     'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts). A stick-figure version of the creator acts it out with on-screen cards, so the words must carry the whole story.',
     ...(input.sourceText
@@ -171,10 +187,14 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
       : [`CONCEPT FROM THE CREATOR:\n${input.concept.trim()}`]),
     `LENGTH: about ${seconds} seconds spoken, roughly ${words} words in total.`,
     language,
-    'SHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a question or a relatable moment that stops the scroll in under 3 seconds. Then the problem or common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.',
-    settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : 'End with a natural call to action (follow, save, comment a word, or book).',
+    isBusiness
+      ? 'SHAPE (STOP -> STAY -> FEEL -> FINISH -> SEND): one tight, causal story using "But / Therefore" beats, never a dull list. Line 1 is the scroll-stopping hook (<3s) calling out a painful Kerala SME bottleneck (missed calls, dead stock, staff churn, GST/credit leaks). Then show why the manual way fails ("But..."), reveal the exact AI workflow/system step-by-step ("Therefore..."), show the concrete result, and end with one sharp single-keyword comment CTA.'
+      : 'SHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a question or a relatable moment that stops the scroll in under 3 seconds. Then the problem or common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.',
+    settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : (isBusiness ? 'End with one clear single-keyword comment CTA (e.g., comment CALLER, STOCK, HIRE, MARGIN, BRAIN, TRUST, XRAY, or BOSS) to get the workflow/template.' : 'End with a natural call to action (follow, save, comment a word, or book).'),
     'LINES: each line is one spoken sentence or short phrase, 4-14 words, said in one breath. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.',
-    'HEALTH RULES: no outcome guarantees, never "painless", "best", "guaranteed", "100%" or similar promises; no patient names or identifiable details; general information only, not a diagnosis.',
+    isBusiness
+      ? 'BUSINESS RULES: zero hype or fake revenue/profit guarantees (never "guaranteed lakhs/crores", "get rich quick", "zero risk"); explain real, buildable AI workflows and practical steps for Kerala SMEs.'
+      : 'HEALTH RULES: no outcome guarantees, never "painless", "best", "guaranteed", "100%" or similar promises; no patient names or identifiable details; general information only, not a diagnosis.',
     settings.scriptNotes ? `CREATOR'S STANDING NOTES:\n${settings.scriptNotes}` : '',
     input.previous ? `PREVIOUS DRAFT:\nTitle: ${input.previous.title}\n${input.previous.lines.map((line, i) => `${i + 1}. ${line}`).join('\n')}` : '',
     input.feedback ? `CHANGES THE CREATOR ASKED FOR (apply them, keep what they did not mention):\n${input.feedback.trim()}` : '',
@@ -333,9 +353,15 @@ export async function narrateScript(options: {
 
 /** One spoken sample line for the voice picker. */
 export async function previewVoice(options: { settings: StickStudioSettings; apiKey: string; line?: string; outWav: string }) {
-  const line = options.line?.trim() || (options.settings.scriptLanguage === 'english'
-    ? 'Most people brush twice a day. But here is the one mistake almost everyone makes.'
-    : 'ദിവസവും രണ്ടു നേരം brush ചെയ്തിട്ടും cavity വരുന്നുണ്ടോ? അതിന്റെ കാരണം ഇതാണ്.');
+  const isBusiness = options.settings.niche === 'business-ai';
+  const defaultLine = options.settings.scriptLanguage === 'english'
+    ? (isBusiness
+      ? 'Half your shop calls go missed after 7 PM. Here is the Malayalam AI receptionist that answers every single one.'
+      : 'Most people brush twice a day. But here is the one mistake almost everyone makes.')
+    : (isBusiness
+      ? 'രാത്രി 7 മണി കഴിഞ്ഞാൽ നിങ്ങളുടെ shop-ലേക്ക് വരുന്ന calls miss ആവുന്നുണ്ടോ? അതിനുള്ള AI fix ഇതാണ്.'
+      : 'ദിവസവും രണ്ടു നേരം brush ചെയ്തിട്ടും cavity വരുന്നുണ്ടോ? അതിന്റെ കാരണം ഇതാണ്.');
+  const line = options.line?.trim() || defaultLine;
   if (!options.apiKey) throw new Error('Add a Gemini API key in Settings to hear the voice.');
   const pcm = await ttsLine(line.slice(0, 300), options.settings, options.apiKey);
   await fs.mkdir(path.dirname(options.outWav), { recursive: true });

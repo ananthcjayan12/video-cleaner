@@ -4,7 +4,7 @@ import type { ReelSource, SourceJob } from '../server/stick-source';
 export type { ReelSource };
 export type StickPlanState = { state: 'running' | 'failed'; error?: string } | null;
 export type StickPicturesState = { state: 'running' | 'failed' | 'ready'; stage?: string; error?: string } | null;
-export type StudioInfo = { settings: StickStudioSettings; voices: Array<{ id: string; label: string }>; themes: StickTheme[]; facePacks: string[]; scriptEngine: { provider: string; model: string; effort: string }; geminiReady: boolean };
+export type StudioInfo = { settings: StickStudioSettings; niches?: Array<{ id: Niche; label: string }>; businessStyle?: string; voices: Array<{ id: string; label: string }>; themes: StickTheme[]; facePacks: string[]; scriptEngine: { provider: string; model: string; effort: string }; geminiReady: boolean };
 export type ScriptJob = { id: string; state: 'running' | 'ready' | 'failed'; script?: StickScript; error?: string };
 export type Word = { id: string; text: string; start: number; end: number };
 export type EditorMediaEntry = {
@@ -257,7 +257,7 @@ export type ReviewWord = { id: string; text: string; start: number; end: number 
 export type AutoReview = { words: ReviewWord[]; keepRanges: KeepRange[]; keptSeconds: number; sourceSeconds: number; notes?: string; redoing?: boolean; flags?: ClaimFlag[] };
 export type EngineProfile = 'in-house' | 'api';
 export type UsageSummary = { costUsd: number; apiUsd: number; estimated: boolean; tokens: { input: number; output: number }; images: number; renderSeconds: number; audioSeconds: number; byTask: Record<string, { costUsd: number; apiUsd: number }> };
-export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry';
+export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business-ai';
 export type ReelLook = { label: string; font: string; accent: string; onAccent: string; highlight: string; coverHighlight: string };
 export type Workspace = { limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
@@ -315,6 +315,9 @@ export const api = {
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),
   renderStick: (id: string, draft: StickDraft) => request<{ render: StickRender }>(`/api/projects/${id}/stick/render`, { method: 'POST', body: JSON.stringify(draft) }),
+  talkingHeadLooks: () => request<{ dir: string; defaultPrompt: string; looks: Array<{ name: string }> }>('/api/talking-head/looks'),
+  generateTalkingHead: (body: { look: string; audioUploadId?: string; narrationJobId?: string; prompt?: string; audioScale?: number; workspaceId?: string; projectName?: string }) => request<{ job: { id: string; state: 'running' | 'ready' | 'failed'; stage: string; projectId?: string; error?: string } }>('/api/talking-head/generate', { method: 'POST', body: JSON.stringify(body) }),
+  talkingHeadJob: (jobId: string) => request<{ job: { id: string; state: 'running' | 'ready' | 'failed'; stage: string; projectId?: string; error?: string } }>(`/api/talking-head/${jobId}`),
   startAuto: (id: string, options: AutoOptions) => request<AutoJob>(`/api/projects/${id}/auto`, { method: 'POST', body: JSON.stringify(options) }),
   autoStatus: (id: string) => request<AutoJob>(`/api/projects/${id}/auto`),
   reviewAuto: (id: string, body: { action: 'continue' | 'redo'; keepRanges?: KeepRange[]; notes?: string }) => request<{ ok: boolean }>(`/api/projects/${id}/auto/review`, { method: 'POST', body: JSON.stringify(body) }),

@@ -11,8 +11,8 @@ import './console.css';
 const USD_TO_INR = 88; // rough, for reading costs at a glance
 const inr = (usd: number) => `₹${Math.round(usd * USD_TO_INR).toLocaleString('en-IN')}`;
 const TARGET_INR = 150; // what a reel should cost on paid APIs
-const NICHE_LABEL: Record<Niche, string> = { dental: 'Dental', physio: 'Physio', nutrition: 'Nutrition', optometry: 'Optometry' };
-const NICHE_ICON: Record<Niche, string> = { dental: '🦷', physio: '🏃', nutrition: '🥗', optometry: '👁️' };
+const NICHE_LABEL: Record<Niche, string> = { dental: 'Dental', physio: 'Physio', nutrition: 'Nutrition', optometry: 'Optometry', 'business-ai': 'Business & AI' };
+const NICHE_ICON: Record<Niche, string> = { dental: '🦷', physio: '🏃', nutrition: '🥗', optometry: '👁️', 'business-ai': '🤖' };
 const PROFILE_LABEL: Record<EngineProfile, string> = { 'in-house': 'In-house', api: 'API' };
 const PROVIDER_LABEL: Record<string, string> = { 'claude-cli': 'Claude CLI', 'codex-cli': 'Codex CLI', 'agy-cli': 'Antigravity CLI', anthropic: 'Claude API', gemini: 'Gemini', openai: 'OpenAI' };
 const DAY = 86_400_000;

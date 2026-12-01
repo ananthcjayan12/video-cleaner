@@ -78,7 +78,7 @@ const SCHEMA = obj({
   transitions: { type: 'array', items: obj({ sceneId: S, kind: { type: 'string', enum: BROLL_TRANSITIONS }, title: S }, ['sceneId', 'kind']) },
 });
 
-export function buildMotionPrompt(options: { words: Array<{ id: string; text: string; at: number }>; broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string }) {
+export function buildMotionPrompt(options: { words: Array<{ id: string; text: string; at: number }>; broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string; category?: 'healthcare' | 'business' }) {
   // One line per sentence (or 12 words), starting with the reel time of its first word.
   const lines: string[] = []; let line: string[] = []; let lineAt = 0;
   options.words.forEach((word, i) => {
@@ -86,20 +86,31 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     line.push(`${word.id}:${word.text}`);
     if (line.length >= 12 || /[.?!]$/.test(word.text) || i === options.words.length - 1) { lines.push(`@${lineAt.toFixed(1)}s  ${line.join(' ')}`); line = []; }
   });
+  const isBusiness = options.category === 'business';
   return [
-    'You are the motion designer and sound designer for a vertical (9:16) talking-head Instagram reel by a healthcare practitioner, edited like a top creator reel (MrBeast / Malayalam finance-creator style): something new on screen every few seconds, bold graphics that explain, never clutter.',
-    `The reel is ${options.duration.toFixed(1)} s long.${options.field ? ` Field: ${options.field}.` : ''}${options.clinic ? ` Clinic: ${options.clinic}.` : ''} The talk mixes Malayalam with English words.`,
-    'All graphics sit at the top of the frame, above the speaker\'s head, in the clinic\'s brand colours. Write on-screen text the way the clinic writes its Instagram posts: Malayalam with English words in English letters (e.g. "പല്ല് Clean ചെയ്താൽ"), short and punchy. Only say what the speaker says; never add a medical claim, promise or number she did not say.',
+    isBusiness
+      ? 'You are the motion designer and sound designer for a vertical (9:16) talking-head Instagram reel by a Kerala AI engineer and business-automation creator, edited like a top creator reel (MrBeast / Malayalam tech & finance-creator style): something new on screen every few seconds, bold graphics that explain, never clutter.'
+      : 'You are the motion designer and sound designer for a vertical (9:16) talking-head Instagram reel by a healthcare practitioner, edited like a top creator reel (MrBeast / Malayalam finance-creator style): something new on screen every few seconds, bold graphics that explain, never clutter.',
+    `The reel is ${options.duration.toFixed(1)} s long.${options.field ? ` Field: ${options.field}.` : ''}${options.clinic ? ` ${isBusiness ? 'Brand' : 'Clinic'}: ${options.clinic}.` : ''} The talk mixes Malayalam with English words.`,
+    isBusiness
+      ? 'All graphics sit at the top of the frame, above the speaker\'s head, in the brand\'s colours. Write on-screen text in crisp Manglish or Malayalam with English tech/business terms in English letters (e.g. "AI Receptionist 24/7", "Missed Calls = Lost ₹"), short and punchy. Only say what the speaker says; never invent revenue promises or numbers the speaker did not say.'
+      : 'All graphics sit at the top of the frame, above the speaker\'s head, in the clinic\'s brand colours. Write on-screen text the way the clinic writes its Instagram posts: Malayalam with English words in English letters (e.g. "പല്ല് Clean ചെയ്താൽ"), short and punchy. Only say what the speaker says; never add a medical claim, promise or number she did not say.',
     '',
     'Plan, on exact wordIds of the talk below:',
-    '- hook: the opening headline for the first ~3 s. tag: a short English label in capitals (e.g. "DENTAL TIPS", "MYTH BUSTER"). line: the main question, max 22 characters. ribbon: a second line, max 18 characters. emoji: one fitting emoji or "". sfx: a hit or reveal.',
+    isBusiness
+      ? '- hook: the opening headline for the first ~3 s. tag: a short English label in capitals (e.g. "AI WORKFLOW", "BUSINESS FIX", "EP 1 · PART 1/3"). line: the main hook, max 22 characters. ribbon: a second line, max 18 characters. emoji: one fitting emoji or "". sfx: a hit or reveal.'
+      : '- hook: the opening headline for the first ~3 s. tag: a short English label in capitals (e.g. "DENTAL TIPS", "MYTH BUSTER"). line: the main question, max 22 characters. ribbon: a second line, max 18 characters. emoji: one fitting emoji or "". sfx: a hit or reveal.',
     '- graphics: 2-4 info graphics where they explain best, at least 6 s apart:',
-    '  - mythfact: when she busts a belief. wordId where the myth is raised, factWordId where she gives the truth. myth and fact: max 34 characters each.',
-    '  - counter: when she says a number (months, years, times a day, percent, rupees). value: the number to count up to, from: 0 or a smaller start, prefix/suffix (e.g. "₹", "%", "x"), label: a unit in English capitals (e.g. "MONTHS"), sub: max 28 characters.',
-    '  - checklist: when she lists 2-4 things (steps, tips, signs). title max 20 characters; items: each max 24 characters with the wordId where she says it.',
+    isBusiness
+      ? '  - mythfact: when the speaker contrasts a broken manual habit vs the AI fix (or busts a business myth). wordId where the old way/myth is raised, factWordId where the fix/truth is given. myth and fact: max 34 characters each.'
+      : '  - mythfact: when she busts a belief. wordId where the myth is raised, factWordId where she gives the truth. myth and fact: max 34 characters each.',
+    '  - counter: when the speaker says a number (rupees, hours, percent, calls, days, branches). value: the number to count up to, from: 0 or a smaller start, prefix/suffix (e.g. "₹", "%", "x"), label: a unit in English capitals (e.g. "CALLS", "HOURS", "MONTHS"), sub: max 28 characters.',
+    '  - checklist: when the speaker lists 2-4 things (steps, tools, leaks, tips). title max 20 characters; items: each max 24 characters with the wordId where it is said.',
     '- punches: 2-5 punch boxes, each 1-4 words or a number (English in capitals, or short Malayalam) slammed in on the wordId where that idea is said, at least 4 s apart and not near a graphic.',
     '- kicks: 4-8 quick camera punch-ins on punchline words that have no graphic or punch box, at least 2 s apart. sfx may be "" for a silent kick.',
-    '- cta: when she asks viewers to comment a word, follow, save, share or message: wordId where she asks, keyword (the word to comment, e.g. "CLEAN", or "FOLLOW"), line: what they get, max 26 characters. If she does not ask, wordId "".',
+    isBusiness
+      ? '- cta: when the speaker asks viewers to comment a keyword (e.g. "CALLER", "STOCK", "HIRE", "MARGIN", "BRAIN", "TRUST", "XRAY", "BOSS"), follow, save or message: wordId where they ask, keyword in capitals, line: what they get, max 26 characters. If they do not ask, wordId "".'
+      : '- cta: when she asks viewers to comment a word, follow, save, share or message: wordId where she asks, keyword (the word to comment, e.g. "CLEAN", or "FOLLOW"), line: what they get, max 26 characters. If she does not ask, wordId "".',
     `- transitions: one per B-roll picture, from ${BROLL_TRANSITIONS.join(', ')}. split = picture on top with a title (max 22 characters) and the speaker below, for a picture that explains a process; use it for at most 2 pictures. Mix the rest; never the same kind three times in a row.`,
     '',
     'Nothing (graphic, punch, kick) inside the B-roll windows below: the picture covers the speaker there.',
@@ -162,11 +173,11 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
 /** Ask the planning engine for the motion plan. Times in the prompt are on the edited reel. */
 export async function planReelMotion(options: {
   textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; words: Word[]; ranges: EditRange[];
-  broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string;
+  broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string; category?: 'healthcare' | 'business';
 }) {
   const kept = options.words.map((word, i) => ({ id: word.id, text: word.text, at: editedTime(options.words, options.ranges, i) }))
     .filter((word): word is { id: string; text: string; at: number } => word.at !== undefined);
-  const prompt = buildMotionPrompt({ words: kept, broll: options.broll, duration: options.duration, field: options.field, clinic: options.clinic });
+  const prompt = buildMotionPrompt({ words: kept, broll: options.broll, duration: options.duration, field: options.field, clinic: options.clinic, category: options.category });
   const raw = await generateStructuredText({ choice: options.choice, config: options.textConfig, workDir: options.workDir, prompt, schema: SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-motion-plan' });
   const plan = validateMotionPlan(raw, new Set(kept.map((word) => word.id)), options.broll.map((scene) => scene.id));
   await saveReelMotion(options.workDir, plan);

@@ -11,6 +11,7 @@ import {
   type StickDraft,
   type StickSceneV2,
 } from './stick-reel.js';
+import type { Niche } from './ideas.js';
 import type { Word } from './project-store.js';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
 
@@ -184,7 +185,8 @@ function formatTranscript(words: Word[]) {
   return lines.join('\n');
 }
 
-function buildDirectorPrompt(words: Word[], duration: number, brief?: string, themeId?: string) {
+export function buildDirectorPrompt(words: Word[], duration: number, brief?: string, themeId?: string, niche?: Niche) {
+  const isBusiness = niche === 'business-ai';
   const targetScenes = Math.max(5, Math.min(28, Math.round(duration / 3.2)));
   return [
     'You are the creative director & motion choreographer for a punchy vertical (9:16) stick-figure explainer reel.',
@@ -208,16 +210,24 @@ function buildDirectorPrompt(words: Word[], duration: number, brief?: string, th
     '- cta_click: { title, subtitle, button, doneLabel } — interactive cursor click CTA (use for final call-to-action).',
     '',
     'CINEMATIC LOOK (this reel is a short film, not slides):',
-    '- The figures stand inside ONE photo-real set that the camera glides across. Write setPrompt: a photorealistic, empty location that fits the topic (for dental: e.g. a modern dental clinic reception or treatment room), described as a real photograph of a real Indian place (Kerala when the reel is in Malayalam): natural light, real materials, slightly dark and cinematic, wide shot at eye level, lots of empty floor in the lower half, no people, no text, no logos.',
+    isBusiness
+      ? '- The figures stand inside ONE photo-real set that the camera glides across. Write setPrompt: a photorealistic, empty Kerala SME business or tech studio location that fits the topic (e.g. a modern Kerala retail shop counter, office workspace, warehouse aisle or dark-slate tech studio), described as a real photograph of a real Indian place (Kerala when the reel is in Malayalam): natural light, real materials, slightly dark and cinematic, wide shot at eye level, lots of empty floor in the lower half, no people, no text, no logos.'
+      : '- The figures stand inside ONE photo-real set that the camera glides across. Write setPrompt: a photorealistic, empty location that fits the topic (for dental: e.g. a modern dental clinic reception or treatment room), described as a real photograph of a real Indian place (Kerala when the reel is in Malayalam): natural light, real materials, slightly dark and cinematic, wide shot at eye level, lots of empty floor in the lower half, no people, no text, no logos.',
     '- camera: 0 = left part of the set, 1 = right part. Move it every scene (big moves between chapters, small moves within one).',
-    '- tracker: exactly 3 short UPPERCASE chapter labels for the story arc in English (e.g. "MYTH", "WHY", "FIX"); give every scene its chapter 0, 1 or 2 in order.',
-    '- cast: 0-3 plain stick characters the story needs (id like "patient", label in English UPPERCASE like "PATIENT", "RECEPTIONIST", "KID"). Put them in scenes via actors (0-2 per scene, most scenes should have at least one) with a pose and, when they speak in the story, a short bubble (<= 7 words, same language as the narration) anchored to the wordId where it should pop.',
+    isBusiness
+      ? '- tracker: exactly 3 short UPPERCASE chapter labels for the story arc in English (e.g. "PROBLEM", "BUILD", "RESULT"); give every scene its chapter 0, 1 or 2 in order.'
+      : '- tracker: exactly 3 short UPPERCASE chapter labels for the story arc in English (e.g. "MYTH", "WHY", "FIX"); give every scene its chapter 0, 1 or 2 in order.',
+    isBusiness
+      ? '- cast: 0-3 plain stick characters the story needs (id like "founder", label in English UPPERCASE like "FOUNDER", "CUSTOMER", "MANAGER", "AI AGENT"). Put them in scenes via actors (0-2 per scene, most scenes should have at least one) with a pose and, when they speak in the story, a short bubble (<= 7 words, same language as the narration) anchored to the wordId where it should pop.'
+      : '- cast: 0-3 plain stick characters the story needs (id like "patient", label in English UPPERCASE like "PATIENT", "RECEPTIONIST", "KID"). Put them in scenes via actors (0-2 per scene, most scenes should have at least one) with a pose and, when they speak in the story, a short bubble (<= 7 words, same language as the narration) anchored to the wordId where it should pop.',
     '- myBubble: an occasional short line the main figure says out loud (<= 7 words), anchored to a wordId.',
     '- punchText: in about half the scenes, a 1-4 word punch box (UPPERCASE English or a number like "6 MONTHS", "NOT NORMAL", "60% → 90%") slammed in exactly on the wordId where it is said. Never a full sentence.',
     '- photoPrompts: exactly 6 pictures that SHOW exactly what the narration says at that moment, so the viewer believes they are real. Each has a kind:',
     '  * photo: a candid real photograph (phone or DSLR look, natural light, real skin texture). People are Indian (in Kerala / South Indian settings when the reel is in Malayalam): Indian faces, skin tones, clothes, homes, clinics, offices, streets. Describe who, what they are doing, where, the light and the camera angle. Landscape framing, subject in the middle.',
     '  * screenshot: a real-looking phone or computer screen capture of exactly what is being talked about: a chat with the actual messages said in the story, a search results page for the exact query, a notifications list, an app or dashboard with the actual numbers, a spreadsheet, a calendar. Write every word that must appear on it (short, English or Manglish in English letters; Indian names, ₹ prices, IST times). Generic app look with no real brand names or logos.',
-    '  * article: a cropped editorial screenshot: a news article or blog headline with its first lines, a printed report, a handwritten note or doctor\'s note, a highlighted page. Write the exact headline and lines. Use a made-up publication name, never a real newspaper, website or person; the claim must match the narration and follow the health rules.',
+    isBusiness
+      ? '  * article: a cropped editorial screenshot: a business report, printed invoice/bill, handwritten stock sheet, WhatsApp broadcast note, or highlighted playbook page. Write the exact headline and lines. Use a made-up business name, never a real company or person.'
+      : '  * article: a cropped editorial screenshot: a news article or blog headline with its first lines, a printed report, a handwritten note or doctor\'s note, a highlighted page. Write the exact headline and lines. Use a made-up publication name, never a real newspaper, website or person; the claim must match the narration and follow the health rules.',
     '  Mix the kinds to fit the story (stories about apps, messages or online things need screenshots; facts and news need articles). Use photo (0-5) on the scenes where that picture explains best (about a third of the scenes); other scenes use a stage template, which builds up on screen step by step.',
     '- Every 1-2 seconds something new should happen: a bubble, a punch box, a beat, a list item. Keep the scene headline short (it shows as a yellow tag).',
     '',
@@ -234,7 +244,9 @@ function buildDirectorPrompt(words: Word[], duration: number, brief?: string, th
     `- For standard UI/transitions/impacts, set sfx to one of: ${CURATED_SFX_IDS.join(', ')}.`,
     '- When a scene calls for a specific real-world foley sound not in that list (e.g. "cash register bell", "mechanical keyboard typing", "camera shutter"), set sfxQuery to a 2–4 word English search phrase for Openverse Freesound AND still set sfx as a safe local fallback.',
     '- Keep headlines crisp (<= 55 chars, in the same language/script as the narration or clean English) and card items concise so nothing wraps awkwardly.',
-    '- HEALTH RULES for every headline, note and card item: no outcome guarantees and never the words painless, pain-free, best, guaranteed, 100%, permanent or cure; say "may", "can", "often" instead. No patient names or identifiable details.',
+    isBusiness
+      ? '- BUSINESS RULES for every headline, note and card item: keep claims grounded in the spoken workflow; never promise guaranteed profits, instant crores/lakhs, or zero-risk returns.'
+      : '- HEALTH RULES for every headline, note and card item: no outcome guarantees and never the words painless, pain-free, best, guaranteed, 100%, permanent or cure; say "may", "can", "often" instead. No patient names or identifiable details.',
     '- Scene 1 MUST start on the first wordId. Every startWordId and beat.wordId MUST come verbatim from the transcript below.',
     '',
     'TRANSCRIPT (wordId:text):',
@@ -251,13 +263,14 @@ export async function planStickReelWithAi(options: {
   existing: StickDraft;
   brief?: string;
   themeId?: string;
+  niche?: Niche;
   signal?: AbortSignal;
 }): Promise<StickDraft> {
   const { words, duration, existing } = options;
   if (!words.length) throw new Error('Transcribe the recording first so the AI Director has word timestamps.');
 
   const wordById = new Map(words.map(word => [word.id, word]));
-  const prompt = buildDirectorPrompt(words, duration, options.brief, options.themeId);
+  const prompt = buildDirectorPrompt(words, duration, options.brief, options.themeId, options.niche);
 
   let raw: any = null;
   let lastError = '';

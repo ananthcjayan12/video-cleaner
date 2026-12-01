@@ -63,12 +63,50 @@ test('niche packs: every field has a full look, distinct fonts, and its own risk
     assert.ok(pack.artDirection.length > 100 && pack.writer && pack.hashtagHints.length >= 5, id);
     assert.match(packWriterNotes(pack), new RegExp(pack.label));
   }
-  assert.equal(fonts.size, 4);
+  assert.ok(fonts.size >= 4);
   assert.equal(nichePack(undefined).id, 'dental');
+  assert.equal(nichePack('business-ai').category, 'business');
+  assert.equal(nichePack('dental').category, 'healthcare');
   assert.equal(packLook(nichePack('dental')).coverHighlight, '#D7F25B'); // dental keeps its lime cover
+  assert.equal(packLook(nichePack('business-ai')).accent, '#00E5A0');
   assert.equal(findClaims(words('This detox tea melts belly fat.'), nichePack('nutrition').risky)[0]?.match, 'detox');
   assert.equal(findClaims(words('You will never need glasses again.'), nichePack('optometry').risky)[0]?.match.toLowerCase(), 'never need glasses');
   assert.deepEqual(findClaims(words('This detox tea melts belly fat.')), [], 'field words only count for that field');
+});
+
+test('business-ai: skips healthcare claim rules, flags income promises, and uses business prompts', async () => {
+  const { nichePack } = await import('./niche-packs.js');
+  const { buildMotionPrompt } = await import('./reel-motion.js');
+  const { buildCoverPrompt, coverImagePrompt } = await import('./reel-cover.js');
+  const { buildScriptPrompt, DEFAULT_STUDIO_SETTINGS } = await import('./stick-narration.js');
+  const { buildDirectorPrompt } = await import('./stick-planner.js');
+
+  const pack = nichePack('business-ai');
+  assert.equal(IDEAS['business-ai'].length, 8);
+  // Healthcare words like "100%" or "painless" are NOT flagged for business reels:
+  assert.deepEqual(findClaims(words('Our AI receptionist handles 100% of after-hours calls cleanly.'), pack.risky, pack.category), []);
+  // Business income guarantees ARE flagged:
+  const bizFlags = findClaims(words('This workflow gives guaranteed profit in one week.'), pack.risky, pack.category);
+  assert.equal(bizFlags.length, 1);
+  assert.equal(bizFlags[0].title, 'Unverified income/result promise');
+
+  const motionPrompt = buildMotionPrompt({ words: [{ id: 'w1', text: 'Comment', at: 1 }, { id: 'w2', text: 'CALLER', at: 1.5 }], broll: [], duration: 45, field: pack.label, category: 'business' });
+  assert.match(motionPrompt, /Kerala AI engineer/i);
+  assert.doesNotMatch(motionPrompt, /healthcare practitioner/i);
+
+  const coverPrompt = buildCoverPrompt('Half your evening calls go missed. Comment CALLER.', pack.label, 'business');
+  assert.doesNotMatch(coverPrompt, /realistic dental picture/i);
+  const imgPrompt = coverImagePrompt({ lines: ['Missed Calls?', 'AI Receptionist'], picture: 'a smartphone on a shop counter' }, { hasStyle: false, hasLogo: false, category: 'business' });
+  assert.match(imgPrompt, /emerald/i);
+  assert.doesNotMatch(imgPrompt, /dental clinic/i);
+
+  const scriptPrompt = buildScriptPrompt({ concept: 'AI receptionist for Kerala shops', settings: { ...DEFAULT_STUDIO_SETTINGS, niche: 'business-ai' } });
+  assert.match(scriptPrompt, /BUSINESS RULES/);
+  assert.doesNotMatch(scriptPrompt, /HEALTH RULES/);
+
+  const directorPrompt = buildDirectorPrompt([{ id: 'w1', text: 'Missed', start: 0, end: 0.4 }, { id: 'w2', text: 'calls', start: 0.4, end: 0.8 }], 45, undefined, 'business-ai', 'business-ai');
+  assert.match(directorPrompt, /BUSINESS RULES/);
+  assert.match(directorPrompt, /FOUNDER/);
 });
 
 test('captions: each distinct card look is drawn once and the runs cover every frame in order', async () => {

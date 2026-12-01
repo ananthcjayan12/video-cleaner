@@ -3,13 +3,14 @@
  * teleprompter. Kept health-safe: no promises, no "painless/best/guaranteed", general statements only.
  * Three ideas rotate in every week; the full list is in the Ideas tab.
  */
-export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry';
+export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business-ai';
 export const NICHES: Array<{ id: Niche; label: string }> = [
   { id: 'dental', label: 'Dental' }, { id: 'physio', label: 'Physiotherapy' }, { id: 'nutrition', label: 'Nutrition' }, { id: 'optometry', label: 'Optometry' },
+  { id: 'business-ai', label: 'Business & AI' },
 ];
 export const nicheValue = (value: unknown): Niche => NICHES.some((n) => n.id === value) ? value as Niche : 'dental';
 
-export type IdeaKind = 'Myth' | 'Patient question' | 'Quick tip' | 'Habit';
+export type IdeaKind = 'Myth' | 'Patient question' | 'Quick tip' | 'Habit' | 'AI build' | 'Case study' | 'Playbook';
 export type Idea = { id: string; kind: IdeaKind; title: string; hook: string; points: string[]; seconds: number };
 
 const idea = (id: string, kind: IdeaKind, title: string, hook: string, points: string[], seconds = 45): Idea => ({ id, kind, title, hook, points, seconds });
@@ -46,7 +47,7 @@ export const IDEAS: Record<Niche, Idea[]> = {
     idea('n-water', 'Patient question', 'How much water do I need?', '"Eight glasses a day" is only a rough guide.', ['What changes how much you need', 'Signs you may need more', 'Easy ways to drink enough'], 35),
   ],
   optometry: [
-    idea('o-screen-kids', 'Habit', 'Screen time and kids\' eyes', 'Kids are spending more time on screens than ever.', ['How long screens are usually fine', 'The 20-20-20 rule', 'Signs a child should get an eye test']),
+    idea('o-screen-kids', 'Habit', "Screen time and kids' eyes", 'Kids are spending more time on screens than ever.', ['How long screens are usually fine', 'The 20-20-20 rule', 'Signs a child should get an eye test']),
     idea('o-yearly-test', 'Patient question', 'Do I need an eye test every year?', '"My eyes feel fine. Why test them?"', ['Why some problems have no early signs', 'How often adults and children usually need a test', 'What happens during an eye test'], 40),
     idea('o-blue-light', 'Myth', 'Are blue-light glasses worth it?', 'Blue-light glasses are everywhere. Do you need them?', ['What the evidence generally says', 'What actually helps tired eyes', 'When to see an optometrist']),
     idea('o-dry-eyes-ac', 'Quick tip', 'Why do eyes get dry in AC rooms?', 'Air conditioning can dry your eyes.', ['Why it happens', 'Simple habits that often help', 'When dryness needs a check-up'], 40),
@@ -54,6 +55,16 @@ export const IDEAS: Record<Niche, Idea[]> = {
     idea('o-reading-dark', 'Myth', 'Reading in dim light ruins your eyes?', 'Reading in dim light is a very common worry.', ['What it actually does', 'Good lighting habits', 'When eye strain needs attention'], 35),
     idea('o-sunglasses', 'Quick tip', 'Sunglasses are not just for style', 'Your eyes need sun protection too.', ['Why UV protection matters', 'What to look for when buying', 'Kids need them too'], 35),
     idea('o-contacts', 'Habit', 'Contact lens habits to stop today', 'Three contact lens habits optometrists see every week.', ['Sleeping in lenses', 'Using water to clean them', 'Wearing them longer than advised']),
+  ],
+  'business-ai': [
+    idea('b-ai-receptionist', 'AI build', 'Missed calls are costing your business leads', 'Half your evening inquiries go unanswered while your phone rings off the hook.', ['Why missed calls kill warm leads in Kerala SMEs', 'How a Malayalam AI phone receptionist answers 24/7 with Sarvam AI', 'Live call test — comment CALLER to get the setup guide'], 50),
+    idea('b-ai-hiring', 'Case study', 'Hiring the wrong staff costs months of training', 'Resumes look great on paper until day three on the shop floor.', ['Why traditional interviews miss real customer-handling skills', 'Building a Malayalam AI role-play interviewer for retail and clinic staff', 'Live stress-test — comment HIRE for the template'], 50),
+    idea('b-dead-stock', 'AI build', 'Cash stuck in slow-moving shelf stock', 'Walk your store aisle and your cashflow is sitting right there on the shelves.', ['How dead stock quietly drains working capital in Kerala shops', 'Camera-to-clearance vision app that spots slow items and drafts offers', 'Live shelf scan — comment STOCK to try the workflow'], 50),
+    idea('b-cashflow-gst', 'AI build', 'Chasing B2B credit and messy GST bills', 'Your sales look strong, so why is the bank balance tight every Friday?', ['Where paper bills and late B2B receivables leak cash', 'Bill-camera tracker plus polite Malayalam voice payment reminders', 'Live invoice demo — comment MARGIN for the starter kit'], 55),
+    idea('b-founder-sops', 'Playbook', 'Your business stops the day you take leave', 'If staff call you ten times a day for basic answers, you own a job, not a system.', ['Why written SOP PDFs sit unread in WhatsApp groups', 'Turning voice notes into an Ask My Business Malayalam assistant', 'Live staff Q&A test — comment BRAIN for the blueprint'], 50),
+    idea('b-reviews-warranty', 'Case study', 'One angry Google review hurts twenty new buyers', 'Most unhappy customers never complain to your manager — they post straight to Google.', ['How a counter QR flow catches issues before they go public', 'Automated warranty tracking and follow-up messages in Malayalam', 'Live recovery flow — comment TRUST for the QR system'], 50),
+    idea('b-shop-to-ad', 'AI build', 'Spending on reels and influencers with no ROI', 'Boosting random posts without knowing what converts burns ad spend fast.', ['How to audit competitor ads in your Kerala town in two minutes', 'Turning raw shop-floor clips into structured ad scripts automatically', 'Live breakdown — comment XRAY for the ad workflow'], 50),
+    idea('b-multi-branch', 'Playbook', 'Running two branches without living in spreadsheets', 'Closing reports arrive at 11 PM and still miss margin leaks.', ['The 10-second evening voice closing app for branch managers', 'Automated daily price-check alerts against local competitors', 'Live owner dashboard — comment BOSS for the setup'], 55),
   ],
 };
 

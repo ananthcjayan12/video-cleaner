@@ -64,6 +64,7 @@ export const STICK_THEMES: StickTheme[] = [
   { id: 'nutrition', label: 'Warm Saffron', paper: '#fdf8f0', ink: '#291c0e', accent: '#f4a93b', highlight: '#d5f296', surface: '#fffdf9' },
   { id: 'optometry', label: 'Violet Crisp', paper: '#faf6ff', ink: '#221433', accent: '#9a4fd0', highlight: '#e3c8ff', surface: '#ffffff' },
   { id: 'midnight', label: 'Midnight Tech', paper: '#11161c', ink: '#f2f5f7', accent: '#ff7854', highlight: '#b8ff6a', surface: '#1b232c' },
+  { id: 'business-ai', label: 'Business AI Emerald', paper: '#0e1418', ink: '#f2f7f5', accent: '#00e5a0', highlight: '#7cefd0', surface: '#162126' },
 ];
 
 export type StickBeat = {

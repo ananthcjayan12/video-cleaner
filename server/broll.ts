@@ -59,6 +59,7 @@ export type BrollPlanSettings = {
   aspectRatio: 'auto' | '9:16' | '16:9';
   /** The account's field look (niche pack): added to the story plan and every image prompt. */
   artDirection?: string;
+  nicheCategory?: 'healthcare' | 'business';
   displayTemplate: BrollDisplayTemplate;
   returnVideoWithAudio: boolean;
 };
@@ -153,6 +154,17 @@ export const BROLL_STYLE_PRESET = [
   'No text, captions, typography, labels, logos, watermarks, UI, borders, multi-panel layouts, collages, poster design or infographic cards.',
   'Do not introduce unrelated procedures, products, anatomy or claims. Adjacent B-roll scenes should feel like consecutive visual chapters rather than repeated variants of the same image.',
   'Avoid gore, horror aesthetics, impossible anatomy, malformed teeth/hands, duplicated tools, decorative sci-fi effects, plastic skin, stock-photo posing, excessive beauty retouching and obviously AI-generated details.',
+].join(' ');
+
+export const BROLL_BUSINESS_STYLE_PRESET = [
+  'Story-first B-roll for Kerala SME business & practical AI reels: every visual must earn its place by clarifying, advancing or emotionally grounding the exact spoken business bottleneck or AI workflow. Never create filler just to satisfy a B-roll count.',
+  'Use a deliberate mix of visual languages: authentic documentary-style shots of modern Kerala retail shops, offices, warehouses, billing counters and Indian founders/staff using phones or POS systems when real-world friction carries the story; crisp dark-slate 3D workflow/automation visuals and macro hardware/phone/receipt closeups when explaining AI systems, pipelines or margin leaks.',
+  'For 3D workflow/system scenes, create polished, readable dark-slate and emerald/cyan 3D conceptual metaphors (connected nodes, voice waveforms, invoice scanners, inventory alerts) with clean depth layers and studio lighting, understandable at a glance without text labels.',
+  'For live-action business scenes, use authentic contemporary Indian/Kerala documentary photography with believable people, natural skin and hands, realistic shops/offices and restrained cinematic lighting. Avoid generic Western corporate stock-photo handshakes, cheesy glowing sci-fi brains, plastic skin or stereotypical props.',
+  'Compose the image as the FIRST FRAME of a short image-to-video story: one dominant idea, visually separable foreground/midground/background elements, clean negative space, no baked-in motion blur, and obvious opportunities for reveal, progression, highlighting, object movement or camera movement.',
+  'Keep the essential subject and action inside the social-video safe area. Prefer close, readable compositions over wide generic scenes.',
+  'No text, captions, typography, labels, logos, watermarks, unreadable UI text, borders, multi-panel layouts, collages, poster design or infographic cards.',
+  'Adjacent B-roll scenes should feel like consecutive visual chapters rather than repeated variants of the same image.',
 ].join(' ');
 
 export const MIN_BROLL_GAP_SECONDS = 5;
@@ -252,7 +264,8 @@ function normalizeSettings(raw: Partial<BrollPlanSettings> | undefined): BrollPl
   const aspectRatio = ['auto', '9:16', '16:9'].includes(String(raw?.aspectRatio)) ? raw!.aspectRatio as BrollPlanSettings['aspectRatio'] : 'auto';
   const planningProvider: TextProvider = TEXT_PROVIDERS.includes(raw?.planningProvider as TextProvider) ? raw!.planningProvider as TextProvider : 'codex-cli';
   const videoPromptProvider: TextProvider | undefined = TEXT_PROVIDERS.includes(raw?.videoPromptProvider as TextProvider) ? raw!.videoPromptProvider as TextProvider : undefined;
-  return { artDirection: typeof raw?.artDirection === 'string' && raw.artDirection.trim() ? raw.artDirection.trim().slice(0, 2000) : undefined, planningEffort: raw?.planningEffort?.trim() || undefined, workflowMode, provider, imageModel: raw?.imageModel?.trim() || '', videoPromptProvider, videoPromptModel: raw?.videoPromptModel?.trim() || '', planningProvider, planningModel: raw?.planningModel?.trim() || '', videoProvider, countMode, targetCount: Math.max(1, Math.min(40, Number(raw?.targetCount) || 6)), imagesPerMinute: Math.max(0.5, Math.min(20, Number(raw?.imagesPerMinute) || 5)), intervalSeconds: Math.max(10, Math.min(300, Number(raw?.intervalSeconds) || 20)), minSceneDuration: Math.max(1, Math.min(20, Number(raw?.minSceneDuration) || 3)), maxSceneDuration: Math.max(2, Math.min(30, Number(raw?.maxSceneDuration) || 8)), aspectRatio, displayTemplate: normalizeDisplayTemplate(raw?.displayTemplate), returnVideoWithAudio: raw?.returnVideoWithAudio === true };
+  const nicheCategory = raw?.nicheCategory === 'business' ? 'business' : raw?.nicheCategory === 'healthcare' ? 'healthcare' : undefined;
+  return { artDirection: typeof raw?.artDirection === 'string' && raw.artDirection.trim() ? raw.artDirection.trim().slice(0, 2000) : undefined, nicheCategory, planningEffort: raw?.planningEffort?.trim() || undefined, workflowMode, provider, imageModel: raw?.imageModel?.trim() || '', videoPromptProvider, videoPromptModel: raw?.videoPromptModel?.trim() || '', planningProvider, planningModel: raw?.planningModel?.trim() || '', videoProvider, countMode, targetCount: Math.max(1, Math.min(40, Number(raw?.targetCount) || 6)), imagesPerMinute: Math.max(0.5, Math.min(20, Number(raw?.imagesPerMinute) || 5)), intervalSeconds: Math.max(10, Math.min(300, Number(raw?.intervalSeconds) || 20)), minSceneDuration: Math.max(1, Math.min(20, Number(raw?.minSceneDuration) || 3)), maxSceneDuration: Math.max(2, Math.min(30, Number(raw?.maxSceneDuration) || 8)), aspectRatio, displayTemplate: normalizeDisplayTemplate(raw?.displayTemplate), returnVideoWithAudio: raw?.returnVideoWithAudio === true };
 }
 function validateStoryPlan(words: BrollWord[], keepRanges: BrollKeepRange[] | undefined, raw: any, settings: BrollPlanSettings) {
   const { index, kept } = keptWordIndexes(words, keepRanges); const { times } = keptTimeline(words, keepRanges);
@@ -287,14 +300,32 @@ function validateStoryPlan(words: BrollWord[], keepRanges: BrollKeepRange[] | un
   if (issues.length) throw new BrollPlanValidationError(issues);
   return { beats, notes: Array.isArray(raw?.notes) ? raw.notes.map((note: unknown) => String(note)) : [] };
 }
-async function createVisualPlan(options: { textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; beats: PlannedStoryBeat[]; targetAspect: string; artDirection?: string }) {
+async function createVisualPlan(options: { textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; beats: PlannedStoryBeat[]; targetAspect: string; artDirection?: string; nicheCategory?: 'healthcare' | 'business' }) {
+  const isBusiness = options.nicheCategory === 'business';
   const schemaPath = path.join(options.workDir, 'broll-visual-plan.schema.json');
   await fs.writeFile(schemaPath, JSON.stringify(visualPlanSchema(options.beats.length), null, 2));
   const beatPayload = options.beats.map((beat) => ({
     id: beat.id, narration: beat.narration, beatType: beat.beatType, keyPoint: beat.keyPoint, whyThisVisualMatters: beat.whyThisVisualMatters,
     viewerTakeaway: beat.viewerTakeaway, visualMode: beat.visualMode, visualIntent: beat.visualIntent, shotType: beat.shotType,
   }));
-  const basePrompt = `You are the visual-development director for a premium talking-head story. The story editor has already selected the B-roll beats. Your job is to write the strongest possible STARTING-FRAME image prompt for each beat.\n\nDo not add, remove, merge or reorder beats. Return exactly one prompt for every supplied id.\n\nTARGET FRAME: ${options.targetAspect}.\n\nGLOBAL STORYTELLING BAR:\n${BROLL_STYLE_PRESET}\n\n${options.artDirection ? `${options.artDirection}\n\n` : ''}VISUAL MODE RULES:\n- hyperreal-clinical: premium documentary/live-action realism only when a real person, visible symptom, consultation, environment or tangible action is essential to the spoken idea. When people are needed, depict authentic Indian patients/clinicians in an everyday contemporary Indian setting unless narration or a supplied person/reference requires otherwise; do not change a supplied patient's identity. Natural people; never generic stock posing.\n- educational-3d: polished cinematic 3D/scientific visualization for mechanisms, concepts, progression, prevention or treatment logic.\n- anatomy-cutaway: anatomically plausible sectional/cutaway view that clearly exposes the internal relationship being explained.\n- procedure-closeup: precise close or macro view of a treatment/action/tool interacting with the relevant structure; clinically plausible, clean and non-gory.\n- symbolic-medical: simple premium object-based metaphor for an abstract point such as timing, prevention, protection, risk or recurrence; still grounded in the narration.\n- clinic-support: realistic environment/detail shot only when the clinic, appointment, equipment or consultation itself is part of the story; when people are relevant use a believable modern Indian clinic with Indian staff/patients unless the script or user-supplied reference says otherwise. Never use this as filler.\n\nEvery imagePrompt must describe ONE coherent frame, not a collage or infographic. It must be animation-ready: clear depth layers, separated movable elements, readable subject, clean background, no baked-in motion blur. Do not include text, labels, arrows with words, logos, watermarks or poster layouts. The prompt must directly express the key point and viewer takeaway; do not introduce unrelated topics.\n\n${metaVisualGuidelinesPrompt()}\n\nSTORY BEATS:\n${JSON.stringify(beatPayload, null, 2)}`;
+  const stylePreset = isBusiness ? BROLL_BUSINESS_STYLE_PRESET : BROLL_STYLE_PRESET;
+  const modeRules = isBusiness
+    ? `VISUAL MODE RULES (mapped for Business & AI):
+- hyperreal-clinical: authentic documentary-style live-action of Kerala business owners, shopkeepers, managers or customers in real contemporary Indian shops, offices or warehouses when human friction carries the story. Natural people; never generic Western stock posing.
+- educational-3d: polished dark-slate 3D workflow/automation visualization showing how an AI agent, phone call router, bill scanner or dashboard works.
+- anatomy-cutaway: clean architectural/system-layer 3D view exposing the internal stages of a business bottleneck or AI pipeline.
+- procedure-closeup: crisp macro closeup of a smartphone, POS terminal, QR stand, paper receipt, shelf stock or barcode scanner in action.
+- symbolic-medical: simple premium object-based business metaphor for cashflow leaks, missed calls, dead stock, time saved or scale; grounded in the narration.
+- clinic-support: realistic environment/detail shot of a Kerala shop floor, billing counter, office desk or warehouse aisle when the setting itself is part of the story. Never use as filler.`
+    : `VISUAL MODE RULES:
+- hyperreal-clinical: premium documentary/live-action realism only when a real person, visible symptom, consultation, environment or tangible action is essential to the spoken idea. When people are needed, depict authentic Indian patients/clinicians in an everyday contemporary Indian setting unless narration or a supplied person/reference requires otherwise; do not change a supplied patient's identity. Natural people; never generic stock posing.
+- educational-3d: polished cinematic 3D/scientific visualization for mechanisms, concepts, progression, prevention or treatment logic.
+- anatomy-cutaway: anatomically plausible sectional/cutaway view that clearly exposes the internal relationship being explained.
+- procedure-closeup: precise close or macro view of a treatment/action/tool interacting with the relevant structure; clinically plausible, clean and non-gory.
+- symbolic-medical: simple premium object-based metaphor for an abstract point such as timing, prevention, protection, risk or recurrence; still grounded in the narration.
+- clinic-support: realistic environment/detail shot only when the clinic, appointment, equipment or consultation itself is part of the story; when people are relevant use a believable modern Indian clinic with Indian staff/patients unless the script or user-supplied reference says otherwise. Never use this as filler.`;
+  const policySection = isBusiness ? '' : `\n\n${metaVisualGuidelinesPrompt()}`;
+  const basePrompt = `You are the visual-development director for a premium talking-head story. The story editor has already selected the B-roll beats. Your job is to write the strongest possible STARTING-FRAME image prompt for each beat.\n\nDo not add, remove, merge or reorder beats. Return exactly one prompt for every supplied id.\n\nTARGET FRAME: ${options.targetAspect}.\n\nGLOBAL STORYTELLING BAR:\n${stylePreset}\n\n${options.artDirection ? `${options.artDirection}\n\n` : ''}${modeRules}\n\nEvery imagePrompt must describe ONE coherent frame, not a collage or infographic. It must be animation-ready: clear depth layers, separated movable elements, readable subject, clean background, no baked-in motion blur. Do not include text, labels, arrows with words, logos, watermarks or poster layouts. The prompt must directly express the key point and viewer takeaway; do not introduce unrelated topics.${policySection}\n\nSTORY BEATS:\n${JSON.stringify(beatPayload, null, 2)}`;
   let attemptPrompt = basePrompt; let lastIssues: string[] = [];
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     let raw: any;
@@ -307,8 +338,10 @@ async function createVisualPlan(options: { textConfig: TextModelConfig; choice: 
         if (!options.beats.some((beat) => beat.id === id)) { issues.push(`Unknown visual-plan id ${id || '(blank)'}.`); continue; }
         if (byId.has(id)) { issues.push(`Duplicate visual-plan id ${id}.`); continue; }
         if (imagePrompt.length < 80) { issues.push(`${id} has an incomplete image prompt (${imagePrompt.length} characters).`); continue; }
-        const blocked = scanMetaVisual(imagePrompt).filter((finding) => finding.severity === 'block');
-        if (blocked.length) { issues.push(`${id} violates Meta ad policy: ${blocked.map((finding) => formatMetaFinding(finding)).join(' ')}`); continue; }
+        if (!isBusiness) {
+          const blocked = scanMetaVisual(imagePrompt).filter((finding) => finding.severity === 'block');
+          if (blocked.length) { issues.push(`${id} violates Meta ad policy: ${blocked.map((finding) => formatMetaFinding(finding)).join(' ')}`); continue; }
+        }
         byId.set(id, imagePrompt);
       }
       for (const beat of options.beats) if (!byId.has(beat.id)) issues.push(`Missing image prompt for ${beat.id}.`);
@@ -335,7 +368,10 @@ export async function createBrollPlan(options: { textConfig: TextModelConfig; wo
   const cadenceInstruction = settings.countMode === 'interval'
     ? `Aim for approximately one beat in every ${settings.intervalSeconds}-second section, but choose the most meaningful spoken idea in that section rather than generic filler.`
     : 'Distribute beats across the narration according to narrative value. Do not bunch them together and do not illustrate every sentence.';
-  const prompt = `You are the story editor for a polished talking-head video. Decide WHERE B-roll genuinely improves understanding or storytelling before anyone writes image prompts.\n\n${countInstruction}\n${cadenceInstruction}\n\nSCHEDULING: never overlap B-roll scenes. Prefer some talking-head footage between scenes, but this is a preference, not a hard limit.\n\nAnalyze ONLY the supplied narration. Identify the key story progression: hook, problem, cause, anatomy/mechanism, progression/consequence, solution, prevention, CTA or a genuinely useful supporting beat. Each chosen beat must add new information or emotional clarity. Reject decorative scenes that merely show a generic clinic, smiling person, doctor, tool or object without helping the viewer understand the current sentence.\n\nFor every beat explain:\n- keyPoint: the single spoken idea this visual must communicate.\n- whyThisVisualMatters: why cutting away from the talking head is worth it here.\n- viewerTakeaway: what the viewer should understand after seeing it.\n- visualMode: select the best storytelling language. Use hyperreal-clinical only when real-world human/environment realism carries the idea. Prefer educational-3d/anatomy-cutaway/procedure-closeup for internal mechanisms and treatment logic; symbolic-medical for abstract ideas; clinic-support only when the clinic itself matters.\n\nTARGET FRAME: ${targetAspect}.\n${settings.artDirection ? `${settings.artDirection}\n` : ''}TARGET B-ROLL DURATION: normally ${plannedMinDuration}-${plannedMaxDuration} seconds.\n\n${metaTextGuidelinesPrompt()}\nSkip or reframe any beat whose spoken claim would force a non-compliant visual (before/after, graphic, guaranteed-result, real-patient claims); use an educational or symbolic visual instead. Add a short note for any narration passage that itself looks risky for Meta ads.\n\nDo NOT write image prompts yet. This pass is only story structure and visual strategy. Every scene must use supplied word IDs and stay chronological.\n\nNARRATION WORDS:\n${transcript}`;
+  const isBusiness = settings.nicheCategory === 'business';
+  const prompt = isBusiness
+    ? `You are the story editor for a polished Kerala business & AI talking-head reel. Decide WHERE B-roll genuinely improves understanding or storytelling before anyone writes image prompts.\n\n${countInstruction}\n${cadenceInstruction}\n\nSCHEDULING: never overlap B-roll scenes. Prefer some talking-head footage between scenes, but this is a preference, not a hard limit.\n\nAnalyze ONLY the supplied narration. Identify the key story progression: hook, business problem, root cause, system/AI mechanism, progression/consequence, AI solution, prevention/safeguard, CTA or a genuinely useful supporting beat. Each chosen beat must add new information or clarity. Reject decorative scenes that merely show a generic office, handshake, or random laptop without helping the viewer understand the current sentence.\n\nFor every beat explain:\n- keyPoint: the single spoken idea this visual must communicate.\n- whyThisVisualMatters: why cutting away from the talking head is worth it here.\n- viewerTakeaway: what the viewer should understand after seeing it.\n- visualMode: pick from the enum values mapped for Business & AI — hyperreal-clinical (real Kerala shop/office/people friction), educational-3d (3D AI workflow/agent architecture), anatomy-cutaway (layered system view), procedure-closeup (macro phone/POS/QR/bill action), symbolic-medical (tangible business metaphor for cashflow/stock/time), clinic-support (shop floor/warehouse environment when setting matters).\n\nTARGET FRAME: ${targetAspect}.\n${settings.artDirection ? `${settings.artDirection}\n` : ''}TARGET B-ROLL DURATION: normally ${plannedMinDuration}-${plannedMaxDuration} seconds.\n\nDo NOT write image prompts yet. This pass is only story structure and visual strategy. Every scene must use supplied word IDs and stay chronological.\n\nNARRATION WORDS:\n${transcript}`
+    : `You are the story editor for a polished talking-head video. Decide WHERE B-roll genuinely improves understanding or storytelling before anyone writes image prompts.\n\n${countInstruction}\n${cadenceInstruction}\n\nSCHEDULING: never overlap B-roll scenes. Prefer some talking-head footage between scenes, but this is a preference, not a hard limit.\n\nAnalyze ONLY the supplied narration. Identify the key story progression: hook, problem, cause, anatomy/mechanism, progression/consequence, solution, prevention, CTA or a genuinely useful supporting beat. Each chosen beat must add new information or emotional clarity. Reject decorative scenes that merely show a generic clinic, smiling person, doctor, tool or object without helping the viewer understand the current sentence.\n\nFor every beat explain:\n- keyPoint: the single spoken idea this visual must communicate.\n- whyThisVisualMatters: why cutting away from the talking head is worth it here.\n- viewerTakeaway: what the viewer should understand after seeing it.\n- visualMode: select the best storytelling language. Use hyperreal-clinical only when real-world human/environment realism carries the idea. Prefer educational-3d/anatomy-cutaway/procedure-closeup for internal mechanisms and treatment logic; symbolic-medical for abstract ideas; clinic-support only when the clinic itself matters.\n\nTARGET FRAME: ${targetAspect}.\n${settings.artDirection ? `${settings.artDirection}\n` : ''}TARGET B-ROLL DURATION: normally ${plannedMinDuration}-${plannedMaxDuration} seconds.\n\n${metaTextGuidelinesPrompt()}\nSkip or reframe any beat whose spoken claim would force a non-compliant visual (before/after, graphic, guaranteed-result, real-patient claims); use an educational or symbolic visual instead. Add a short note for any narration passage that itself looks risky for Meta ads.\n\nDo NOT write image prompts yet. This pass is only story structure and visual strategy. Every scene must use supplied word IDs and stay chronological.\n\nNARRATION WORDS:\n${transcript}`;
   let attemptPrompt = prompt; let lastIssues: string[] = []; let story: { beats: PlannedStoryBeat[]; notes: string[] } | null = null;
   for (let attempt = 1; attempt <= MAX_BROLL_PLAN_ATTEMPTS; attempt += 1) {
     let raw: any;
@@ -354,10 +390,10 @@ export async function createBrollPlan(options: { textConfig: TextModelConfig; wo
     const logPath = await writePlanningFailureLog(workDir, 'broll-story-plan', choice, MAX_BROLL_PLAN_ATTEMPTS, lastIssues);
     throw new Error(`${planningModelLabel(choice)} could not produce a valid B-roll story plan after ${MAX_BROLL_PLAN_ATTEMPTS} attempts.${logPath ? ` Diagnostic log: ${logPath}` : ''}\nRemaining issues:\n${lastIssues.map((issue) => `- ${issue}`).join('\n')}`);
   }
-  const scenes = await createVisualPlan({ textConfig: options.textConfig, choice, workDir, beats: story.beats, targetAspect, artDirection: settings.artDirection });
+  const scenes = await createVisualPlan({ textConfig: options.textConfig, choice, workDir, beats: story.beats, targetAspect, artDirection: settings.artDirection, nicheCategory: settings.nicheCategory });
   const narrationText = words.filter((_, index) => kept.has(index)).map((word) => word.text).join(' ');
-  const complianceNotes = scanMetaText(narrationText).map((finding) => formatMetaFinding(finding, 'the narration'));
-  const plan: BrollPlan = { version: 2, orientation, stylePreset: BROLL_STYLE_PRESET, settings, scenes, notes: [...story.notes, ...complianceNotes] };
+  const complianceNotes = isBusiness ? [] : scanMetaText(narrationText).map((finding) => formatMetaFinding(finding, 'the narration'));
+  const plan: BrollPlan = { version: 2, orientation, stylePreset: isBusiness ? BROLL_BUSINESS_STYLE_PRESET : BROLL_STYLE_PRESET, settings, scenes, notes: [...story.notes, ...complianceNotes] };
   await saveBrollPlan(workDir, plan); return plan;
 }
 
@@ -435,7 +471,15 @@ export function planNeedsPresenterMatte(plan: BrollPlan) { return plan.scenes.so
 export function displayTemplateUsesHorizontalBroll(template: BrollDisplayTemplate) { return template !== 'full-frame' && template !== 'presenter-overlay'; }
 
 export function resolveSceneAssetAspect(plan: BrollPlan, scene: BrollScene) { if (scene.assetAspectRatio && scene.assetAspectRatio !== 'auto') return scene.assetAspectRatio; if (displayTemplateUsesHorizontalBroll(resolveSceneDisplayTemplate(plan, scene))) return '16:9'; if (plan.settings.aspectRatio !== 'auto') return plan.settings.aspectRatio; return plan.orientation === 'portrait' ? '9:16' : '16:9'; }
-function visualModeDirective(mode: BrollVisualMode | undefined) {
+function visualModeDirective(mode: BrollVisualMode | undefined, nicheCategory?: 'healthcare' | 'business') {
+  if (nicheCategory === 'business') {
+    if (mode === 'hyperreal-clinical') return 'Render as authentic documentary-style live-action photography of contemporary Indian/Kerala business owners, managers, or shop staff in a believable modern shop, office or warehouse. Keep expressions and actions natural, without corporate stock clichés.';
+    if (mode === 'anatomy-cutaway') return 'Render as a polished dark-slate 3D layered system/architecture cutaway showing how data, calls, bills or stock flow through an AI automation pipeline.';
+    if (mode === 'procedure-closeup') return 'Render as a crisp macro closeup of a smartphone, POS terminal, QR stand, paper invoice or shelf item in use, clean and cinematic.';
+    if (mode === 'symbolic-medical') return 'Render as a clean, tangible business metaphor using a few physical objects (coins, hourglass, stacked boxes, ringing phone) on a modern desk or shop counter so the narration makes the meaning obvious.';
+    if (mode === 'clinic-support') return 'Render as a realistic contemporary Kerala shop floor, billing counter, office or warehouse environment detail shot because the physical workspace is part of this beat.';
+    return 'Render as a sleek dark-slate 3D workflow visualization with crisp emerald/cyan accents, clear depth and animation-friendly separated elements.';
+  }
   if (mode === 'hyperreal-clinical') return 'Render as premium documentary-style live-action clinical photography. When people are necessary show authentic Indian patients and clinicians in a believable contemporary Indian setting; keep expressions, skin tones and actions natural, without stereotypes. If a specific real patient or image reference is provided, preserve that exact person instead of inventing or changing identity. Do not insert unrelated people.';
   if (mode === 'anatomy-cutaway') return 'Render as a polished, anatomically plausible 3D sectional/cutaway medical visualization with clear internal layers and spatial relationships.';
   if (mode === 'procedure-closeup') return 'Render as a clinically plausible close or macro treatment view with the relevant tool/material/action clearly readable, clean and non-gory.';
@@ -444,21 +488,25 @@ function visualModeDirective(mode: BrollVisualMode | undefined) {
   return 'Render as premium educational 3D/scientific visualization with a clear central concept, readable depth and animation-friendly separated elements.';
 }
 function generatedImagePrompt(scene: BrollScene, plan: BrollPlan, regenerationComment?: string) {
+  const isBusiness = plan.settings.nicheCategory === 'business';
   const requestedChange = regenerationComment?.trim() ? `\n\nUSER REQUEST FOR THIS REGENERATION:\n${regenerationComment.trim()}` : '';
+  const qualityBar = isBusiness ? BROLL_BUSINESS_STYLE_PRESET : BROLL_STYLE_PRESET;
+  const policyBlock = isBusiness ? '' : `\n\n${metaVisualGuidelinesPrompt()}`;
+  const castingLine = isBusiness
+    ? 'HUMAN CASTING: If people are essential, use authentic contemporary Indian/Kerala founders, staff or customers; do not insert people in 3D workflow scenes unless they clarify the point.'
+    : 'HUMAN CASTING: If people are essential, use authentic Indian subjects and a contemporary Indian context unless the narration or reference says otherwise. Preserve any real reference patient\'s exact identity and appearance; do not introduce people in anatomy/3D scenes unless they clarify the point.';
   return `${scene.imagePrompt}${requestedChange}
 
 STORY BEAT: ${scene.beatType || 'supporting'}
 KEY POINT: ${scene.keyPoint || scene.visualIntent}
 VIEWER TAKEAWAY: ${scene.viewerTakeaway || scene.visualIntent}
 VISUAL MODE: ${scene.visualMode || 'educational-3d'}
-MODE DIRECTION: ${visualModeDirective(scene.visualMode)}
-HUMAN CASTING: If people are essential, use authentic Indian subjects and a contemporary Indian context unless the narration or reference says otherwise. Preserve any real reference patient's exact identity and appearance; do not introduce people in anatomy/3D scenes unless they clarify the point.
+MODE DIRECTION: ${visualModeDirective(scene.visualMode, plan.settings.nicheCategory)}
+${castingLine}
 
 ${plan.settings.artDirection ? `FIELD LOOK: ${plan.settings.artDirection}
 
-` : ''}FINAL QUALITY BAR: ${BROLL_STYLE_PRESET}
-
-${metaVisualGuidelinesPrompt()}
+` : ''}FINAL QUALITY BAR: ${qualityBar}${policyBlock}
 
 Deliver exactly ONE ${resolveSceneAssetAspect(plan, scene)} starting frame for a short image-to-video B-roll clip. This is not a finished poster: keep one dominant idea, clean depth layers and visually separable elements that can later move, reveal, highlight or be explored by the camera. Keep the essential subject safely centered. Absolutely no text, captions, labels, logos, watermarks, UI, collage or graphic-design elements.`;
 }
@@ -582,7 +630,7 @@ export async function generateBrollImage(options: { config: ImageProviderConfig;
   const customModel = plan.settings.imageModel?.trim();
   const imageConfig: ImageProviderConfig = { ...config, ...(customModel ? (provider === 'openai' ? { openAiModel: customModel } : provider === 'gemini' ? { geminiModel: customModel } : provider === 'grok-cli' ? { grokModel: customModel } : { codexModel: customModel }) : {}) };
   const aspect = resolveSceneAssetAspect(plan, scene);
-  assertMetaVisualCompliant('image prompt', `${scene.imagePrompt}\n${options.regenerationComment ?? ''}`);
+  if (plan.settings.nicheCategory !== 'business') assertMetaVisualCompliant('image prompt', `${scene.imagePrompt}\n${options.regenerationComment ?? ''}`);
   const prompt = generatedImagePrompt(scene, plan, options.regenerationComment);
   const brollDir = path.join(workDir, 'broll');
   await fs.mkdir(brollDir, { recursive: true });
@@ -645,7 +693,42 @@ async function createVideoPromptOnce(options: { textConfig: TextModelConfig; wor
     },
   };
   await fs.writeFile(schemaPath, JSON.stringify(schema, null, 2)); const duration = Math.max(2, Math.min(12, scene.sourceEnd - scene.sourceStart));
-  const prompt = `You are an expert storyboard artist, medical-animation director, camera operator and image-to-video prompt engineer. Write a precise, production-ready motion prompt that turns the supplied still image into a clear VISUAL EXPLANATION matching the narration. The still is the exact FIRST FRAME: its composition, people, identity, anatomy, colors, lighting, framing, camera angle, clothing, tools, objects and all clinically important structures must stay consistent unless the story explicitly needs a physically plausible change.
+  const isBusiness = options.plan.settings.nicheCategory === 'business';
+  const prompt = isBusiness
+    ? `You are an expert storyboard artist, motion-graphics/3D director, camera operator and image-to-video prompt engineer for Kerala business & AI creator reels. Write a precise, production-ready motion prompt that turns the supplied still image into a clear VISUAL EXPLANATION matching the narration. The still is the exact FIRST FRAME: its composition, people, identity, colors, lighting, framing, camera angle, clothing, devices and objects must stay consistent unless the story explicitly needs a physically plausible change.
+
+NARRATED STORY:
+Narration: ${scene.narration}
+Beat type: ${scene.beatType || 'supporting'}
+Key point: ${scene.keyPoint || scene.visualIntent}
+Why this visual matters: ${scene.whyThisVisualMatters || scene.visualIntent}
+Viewer takeaway: ${scene.viewerTakeaway || scene.visualIntent}
+Visual mode: ${scene.visualMode || 'educational-3d'}
+Visual intent: ${scene.visualIntent}
+Shot type: ${scene.shotType}
+First-frame image prompt: ${scene.imagePrompt}
+Aspect ratio: ${resolveSceneAssetAspect(options.plan, scene)}
+DURATION: ${duration.toFixed(1)} seconds; no cuts unless narration absolutely requires one.
+
+DESIGN THE MOTION, NOT JUST A CAMERA SWAY. First return a structured animationPlan with:
+- motionType: a concrete visual action or workflow motion (e.g. glowing emerald data pulse flowing from phone to POS node), not "cinematic animation".
+- cameraMove: direction, framing, speed, start/end composition, focus/depth-of-field changes, and WHY this camera move clarifies the key point.
+- subjectMotion: exact subject/object/device, realistic trajectory, magnitude, pace, and starting/ending states.
+- revealSequence: 3 ordered beats covering approximately 0–25%, 25–75%, 75–100% of the clip, including a clear final hold.
+- highlightTargets: specific existing objects, devices, or 3D nodes highlighted by focus, lighting, contrast or restrained emerald glow WITHOUT any words, labels, or readable UI text.
+- avoidMotion: exact elements to keep geometrically fixed and negative constraints specific to this image (no warping, extra fingers, garbled text, jump cuts, or camera shake).
+
+Write videoPrompt as a DETAILED, STANDALONE animation instruction${isMagnificPrompt ? ` between 1,200 and ${MAGNIFIC_GENERATED_PROMPT_MAX_CHARACTERS.toLocaleString('en-US')} characters including spaces. This is a strict Magnific API constraint: never exceed ${MAGNIFIC_GENERATED_PROMPT_MAX_CHARACTERS.toLocaleString('en-US')} characters; use concise, information-dense sentences` : ' of at least 200 words'}. Include:
+1. A precise description of the reference FIRST FRAME and which existing elements to preserve.
+2. A three-phase timeline with visible start, development, resolution and a final 0.3–0.6 s hold, scaled to ${duration.toFixed(1)} s.
+3. Camera path, lens/framing, speed and focus shift only if necessary.
+4. Physically credible object/workflow changes and cause/effect.
+5. Subject movement versus background, material/lighting continuity, and appropriate pacing.
+6. End-frame composition conveying the viewer takeaway.
+7. Explicit negative instructions: no identity changes, extra fingers, garbled text, logos, watermarks, rubbery morphs, lip sync, jump cuts or camera shake.
+
+Return valid JSON exactly matching the supplied schema: one detailed animationPlan and one production-ready videoPrompt, with NO surrounding prose.${feedback}`
+    : `You are an expert storyboard artist, medical-animation director, camera operator and image-to-video prompt engineer. Write a precise, production-ready motion prompt that turns the supplied still image into a clear VISUAL EXPLANATION matching the narration. The still is the exact FIRST FRAME: its composition, people, identity, anatomy, colors, lighting, framing, camera angle, clothing, tools, objects and all clinically important structures must stay consistent unless the story explicitly needs a physically plausible change.
 
 NARRATED STORY (do not introduce unsupported medical claims):
 Narration: ${scene.narration}
@@ -690,13 +773,13 @@ ${metaVisualGuidelinesPrompt()}\nThe motion must not introduce blood, graphic ti
     avoidMotion: Array.isArray(animation.avoidMotion) ? animation.avoidMotion.map((item: unknown) => String(item).trim()).filter(Boolean) : [],
   };
   if (!animationPlan.motionType || !animationPlan.cameraMove || !animationPlan.subjectMotion) throw new Error(`${planningModelLabel(videoPromptChoice(options.plan.settings))} returned an incomplete animation plan`);
-  assertMetaVisualCompliant('generated video prompt', videoPrompt);
+  if (!isBusiness) assertMetaVisualCompliant('generated video prompt', videoPrompt);
   scene.animationPlan = animationPlan; scene.videoPrompt = isMagnificPrompt ? fitMagnificPromptSection(videoPrompt, MAGNIFIC_GENERATED_PROMPT_MAX_CHARACTERS) : videoPrompt; await saveBrollPlan(options.workDir, options.plan); return scene;
 }
 export async function generateBrollVideoWithGrokCli(options: { config: ImageProviderConfig; workDir: string; plan: BrollPlan; sceneId: string; regenerationComment?: string }) {
   const scene = options.plan.scenes.find((candidate) => candidate.id === options.sceneId); if (!scene) throw new Error('B-roll scene not found'); if (!scene.imageFile) throw new Error('Add or generate a B-roll image first'); if (!scene.videoPrompt) throw new Error('Create a Codex video prompt first'); if (!options.config.grokBin) throw new Error('Grok CLI was not found. Configure GROK_BIN or install Grok Build.'); const duration = Math.max(2, Math.min(12, scene.sourceEnd - scene.sourceStart)); const videoModel = options.config.grokVideoModel || 'grok-imagine-video-1.5';
   const requestedChange = options.regenerationComment?.trim() ? `\n\nUSER REQUEST FOR THIS REGENERATION:\n${options.regenerationComment.trim()}` : '';
-  const prompt = `${scene.videoPrompt}${requestedChange}`.trim(); const attempt = newVideoAttempt(scene, 'grok-cli', videoModel, prompt); const outputPath = await videoAttemptPath(options.workDir, scene.id, attempt.id); attempt.localFile = outputPath; await saveBrollPlan(options.workDir, options.plan);
+  const prompt = `${scene.videoPrompt}${requestedChange}`.trim(); const attempt = newVideoAttempt(scene, 'grok-cli', videoModel, prompt, options.plan.settings.nicheCategory === 'business'); const outputPath = await videoAttemptPath(options.workDir, scene.id, attempt.id); attempt.localFile = outputPath; await saveBrollPlan(options.workDir, options.plan);
   const agentPrompt = `Turn the local still image at ${scene.imageFile} into an image-to-video clip and save the final playable MP4 to this exact path: ${outputPath}\n\nUse the xAI/Grok Imagine image-to-video capability available in this Grok Build environment. Prefer model ${videoModel}. Target frame: ${resolveSceneAssetAspect(options.plan, scene)}. Preserve the source image's exact orientation and aspect ratio in the output video. Target duration: ${duration.toFixed(1)} seconds. Use the source still as the starting image.\n\nMOTION PROMPT:\n${scene.videoPrompt}${requestedChange}\n\nYou may use shell/code/tools available to Grok Build. Do not stop after instructions/code. The task is complete only after the MP4 exists. Do not modify the source still.`;
   try {
     const args = ['--no-auto-update', '--always-approve', '--cwd', options.workDir, '-p', agentPrompt, '--output-format', 'plain']; if (options.config.grokModel) args.splice(4, 0, '-m', options.config.grokModel); await run(options.config.grokBin, args, undefined, 900000); await validateVideo(outputPath, options.config.ffmpegBin, 'Grok CLI completed without creating a usable MP4. The Grok CLI environment must have image-to-video capability/authentication.'); if (!options.plan.settings.returnVideoWithAudio) await stripVideoAudio(outputPath, options.config.ffmpegBin); completeVideoAttempt(scene, attempt, outputPath, videoModel, 'grok-cli'); await saveBrollPlan(options.workDir, options.plan); return scene;
@@ -714,7 +797,7 @@ export async function generateBrollVideoWithMagnific(options: { config: ImagePro
   const fetchMagnific = options.config.magnificFetch ?? fetch;
   const prompt = buildMagnificPrompt(scene.videoPrompt, options.regenerationComment);
   const displayModel = `Magnific · MiniMax · ${model}`;
-  const attempt = newVideoAttempt(scene, 'magnific', displayModel, prompt);
+  const attempt = newVideoAttempt(scene, 'magnific', displayModel, prompt, options.plan.settings.nicheCategory === 'business');
   const outputPath = await videoAttemptPath(options.workDir, scene.id, attempt.id);
   attempt.localFile = outputPath;
   await saveBrollPlan(options.workDir, options.plan);
@@ -827,8 +910,8 @@ export function resolveMagnificVideoConfig(configuredModel?: string, configuredE
   return { model, endpoint: `https://api.magnific.com/v1/ai/image-to-video/${model}`, migratedLegacyEndpoint: legacyModel };
 }
 
-function newVideoAttempt(scene: BrollScene, source: BrollVideoAttempt['source'], model: string, prompt: string) {
-  assertMetaVisualCompliant('video prompt', prompt);
+function newVideoAttempt(scene: BrollScene, source: BrollVideoAttempt['source'], model: string, prompt: string, skipMetaCheck = false) {
+  if (!skipMetaCheck) assertMetaVisualCompliant('video prompt', prompt);
   scene.videoTreatment = source === 'still-effect' ? 'still' : 'ai';
   const attempt: BrollVideoAttempt = { id: randomUUID(), source, status: 'submitted', startedAt: new Date().toISOString(), model, prompt, sourceImageRevision: currentImageRevision(scene) };
   scene.videoAttempts ??= []; scene.videoAttempts.push(attempt); scene.videoStatus = 'generating'; return attempt;
@@ -865,7 +948,7 @@ export async function setStillEffect(options: { workDir: string; plan: BrollPlan
   const y = '(ih-ih/zoom)/2';
   const filter = `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},zoompan=z='${zoom}':x='${x}':y='${y}':d=1:s=${width}x${height}:fps=${fps},format=yuv420p`;
   const label = { hold: 'Still hold', 'zoom-in': 'Soft zoom in', 'zoom-out': 'Soft zoom out', 'pan-left': 'Slow pan left', 'pan-right': 'Slow pan right' }[effect];
-  const attempt = newVideoAttempt(scene, 'still-effect', label, `Local ${label.toLowerCase()} from the selected image`);
+  const attempt = newVideoAttempt(scene, 'still-effect', label, `Local ${label.toLowerCase()} from the selected image`, plan.settings.nicheCategory === 'business');
   const outputPath = await videoAttemptPath(workDir, scene.id, attempt.id);
   await saveBrollPlan(workDir, plan);
   try {
@@ -908,7 +991,7 @@ export async function generateBrollVideoWithGoogleFlow(options: { config: ImageP
   const flowProject = await ensureGoogleFlowProject(options); const videoModel = options.config.gflowVideoModel || 'veo-fast';
   const silentInstruction = options.plan.settings.returnVideoWithAudio || /completely silent|no (?:dialogue|speech|audio)/i.test(scene.videoPrompt) ? '' : 'Create a completely silent video with no dialogue, speech, music, sound effects, ambient sound, or generated audio. ';
   const requestedChange = options.regenerationComment?.trim() ? `\n\nUSER REQUEST FOR THIS REGENERATION:\n${options.regenerationComment.trim()}` : ''; const motionPrompt = `${silentInstruction}${scene.videoPrompt}${requestedChange}`.trim();
-  const attempt = newVideoAttempt(scene, 'google-flow', `Google Flow · ${videoModel}`, motionPrompt); attempt.flowProjectId = flowProject.projectId; const trackingMarker = `VC_${scene.id.replace(/[^a-z0-9]/gi, '_').toUpperCase()}_${attempt.id.slice(0, 8).toUpperCase()}`; const trackedPrompt = `Production tracking marker (metadata only; never render this as text): ${trackingMarker}. ${motionPrompt}`; attempt.prompt = trackedPrompt; const outputPath = await videoAttemptPath(options.workDir, scene.id, attempt.id); attempt.localFile = outputPath; await saveBrollPlan(options.workDir, options.plan);
+  const attempt = newVideoAttempt(scene, 'google-flow', `Google Flow · ${videoModel}`, motionPrompt, options.plan.settings.nicheCategory === 'business'); attempt.flowProjectId = flowProject.projectId; const trackingMarker = `VC_${scene.id.replace(/[^a-z0-9]/gi, '_').toUpperCase()}_${attempt.id.slice(0, 8).toUpperCase()}`; const trackedPrompt = `Production tracking marker (metadata only; never render this as text): ${trackingMarker}. ${motionPrompt}`; attempt.prompt = trackedPrompt; const outputPath = await videoAttemptPath(options.workDir, scene.id, attempt.id); attempt.localFile = outputPath; await saveBrollPlan(options.workDir, options.plan);
   const args = ['video', 'i2v', '--initial-frame', scene.imageFile, trackedPrompt, '--model', videoModel, '--count', '1', '--aspect', resolveSceneAssetAspect(options.plan, scene), '--project', flowProject.projectId, '--output', outputPath, '--json'];
   if (options.config.gflowProfile?.trim()) args.push('--profile', options.config.gflowProfile.trim());
   try {
@@ -918,7 +1001,7 @@ export async function generateBrollVideoWithGoogleFlow(options: { config: ImageP
 }
 
 export async function importBrollVideo(options: { workDir: string; plan: BrollPlan; sceneId: string; sourcePath: string; ffmpegBin?: string; source?: 'manual' | 'flow-catalog'; flowMediaId?: string }) {
-  const scene = options.plan.scenes.find((candidate) => candidate.id === options.sceneId); if (!scene) throw new Error('B-roll scene not found'); const extension = path.extname(options.sourcePath).toLowerCase() || '.mp4'; const attempt = newVideoAttempt(scene, options.source ?? 'manual', options.source === 'flow-catalog' ? 'Google Flow · manual/catalog import' : 'Manual video import', scene.videoPrompt ?? 'Manual video import'); const outputPath = await videoAttemptPath(options.workDir, scene.id, attempt.id, extension); await fs.copyFile(options.sourcePath, outputPath); if (!options.plan.settings.returnVideoWithAudio) await stripVideoAudio(outputPath, options.ffmpegBin); await validateVideo(outputPath, options.ffmpegBin, 'The selected file is not a usable video.'); attempt.flowProjectId = options.plan.googleFlow?.projectId; attempt.flowMediaId = options.flowMediaId; completeVideoAttempt(scene, attempt, outputPath, attempt.model!, options.source === 'flow-catalog' ? 'google-flow' : (scene.videoProvider ?? 'google-flow')); if (options.source === 'manual') scene.videoProvider = undefined; await saveBrollPlan(options.workDir, options.plan); return scene;
+  const scene = options.plan.scenes.find((candidate) => candidate.id === options.sceneId); if (!scene) throw new Error('B-roll scene not found'); const extension = path.extname(options.sourcePath).toLowerCase() || '.mp4'; const attempt = newVideoAttempt(scene, options.source ?? 'manual', options.source === 'flow-catalog' ? 'Google Flow · manual/catalog import' : 'Manual video import', scene.videoPrompt ?? 'Manual video import', options.plan.settings.nicheCategory === 'business'); const outputPath = await videoAttemptPath(options.workDir, scene.id, attempt.id, extension); await fs.copyFile(options.sourcePath, outputPath); if (!options.plan.settings.returnVideoWithAudio) await stripVideoAudio(outputPath, options.ffmpegBin); await validateVideo(outputPath, options.ffmpegBin, 'The selected file is not a usable video.'); attempt.flowProjectId = options.plan.googleFlow?.projectId; attempt.flowMediaId = options.flowMediaId; completeVideoAttempt(scene, attempt, outputPath, attempt.model!, options.source === 'flow-catalog' ? 'google-flow' : (scene.videoProvider ?? 'google-flow')); if (options.source === 'manual') scene.videoProvider = undefined; await saveBrollPlan(options.workDir, options.plan); return scene;
 }
 
 export async function listGoogleFlowProjectVideos(options: { config: ImageProviderConfig; workDir: string; plan: BrollPlan }) {
@@ -1079,7 +1162,7 @@ export async function generateBrollImagesWithChatGpt(options: { config: ImagePro
   const scenes = options.sceneIds.map((id) => plan.scenes.find((scene) => scene.id === id)).filter((scene): scene is BrollScene => Boolean(scene));
   const requests: ChatGptImageRequest[] = [];
   for (const scene of scenes) {
-    assertMetaVisualCompliant('image prompt', `${scene.imagePrompt}\n${options.regenerationComment ?? ''}`);
+    if (plan.settings.nicheCategory !== 'business') assertMetaVisualCompliant('image prompt', `${scene.imagePrompt}\n${options.regenerationComment ?? ''}`);
     const aspect = resolveSceneAssetAspect(plan, scene);
     requests.push({ id: scene.id, prompt: generatedImagePrompt(scene, plan, options.regenerationComment), aspect, outputPath: path.join(brollDir, `${scene.id}.raw.png`) });
     await fs.rm(path.join(brollDir, `${scene.id}.raw.png`), { force: true });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type StudioInfo } from '../api';
+import { api, type Niche, type StudioInfo } from '../api';
 import { ModelSelect } from '../ModelSelect';
 import type { StickStudioSettings } from '../../server/stick-narration';
 
@@ -68,6 +68,22 @@ export function StudioSettings({ info, onSaved, onBack }: { info: StudioInfo; on
       <section className="pr-card pr-options">
         <h2>Script writer</h2>
         <small className="muted">Engine: {({ 'claude-cli': 'Claude CLI', 'codex-cli': 'Codex CLI', 'agy-cli': 'Antigravity CLI', anthropic: 'Claude API', openai: 'OpenAI API', gemini: 'Gemini API' } as Record<string, string>)[info.scriptEngine.provider] ?? info.scriptEngine.provider} · {info.scriptEngine.model} · {info.scriptEngine.effort} effort. Change it in <a href="/?view=console#engines">Console → Engines → Stick script</a>.</small>
+        {info.niches?.length ? (
+          <label className="pr-field">Field / Niche
+            <select value={s.niche ?? 'dental'} onChange={(e) => {
+              const nextNiche = e.target.value as Niche;
+              const patch: Partial<StickStudioSettings> = { niche: nextNiche };
+              if (nextNiche === 'business-ai') {
+                if (info.businessStyle) patch.voiceStyle = info.businessStyle;
+                if (info.themes.some((t) => t.id === 'business-ai')) patch.themeId = 'business-ai';
+              }
+              set(patch);
+            }}>
+              {info.niches.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+            </select>
+            <small>Switching to Business &amp; AI applies the Kerala AI engineer voice style, emerald theme, and But/Therefore script structure.</small>
+          </label>
+        ) : null}
         <div className="pr-field">Language<div className="pr-chips">
           <button type="button" className={`pr-chip${s.scriptLanguage === 'malayalam' ? ' on' : ''}`} onClick={() => set({ scriptLanguage: 'malayalam' })}>Malayalam</button>
           <button type="button" className={`pr-chip${s.scriptLanguage === 'english' ? ' on' : ''}`} onClick={() => set({ scriptLanguage: 'english' })}>English</button>

@@ -2,7 +2,8 @@ import { listStickFacePacks, loadStickDraft, makeStickDraft, renderStickReel, sa
 import { planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs } from './stick-source.js';
-import { DEFAULT_SCRIPT_ENGINE, loadStudioSettings, MALE_VOICES, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { BUSINESS_AI_STYLE, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, MALE_VOICES, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { DEFAULT_TALKING_HEAD_PROMPT, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
@@ -1149,7 +1150,7 @@ app.post('/api/projects/:id/clean', route(async (req, res) => {
 
 app.put('/api/projects/:id/edl', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); if (!project.transcript) throw new Error('Missing transcript'); project.edl = validateEdl(project.transcript.words, { keepRanges: req.body?.keepRanges, notes: ['Manually adjusted'] }); await invalidateBroll(project); await atomicWriteJson(path.join(project.workDir, 'edl.json'), project.edl); res.json(project.edl); }));
 
-app.post('/api/projects/:id/broll/plan', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const settings = await resolvedSettings(); const transcript = await transcribeProject(project); const requested = (req.body?.settings ?? {}) as Partial<BrollPlanSettings>; const workflowMode = ['cleaned-video', 'raw-video', 'assets-only'].includes(String(requested.workflowMode)) ? requested.workflowMode : 'cleaned-video'; const keepRanges = workflowMode === 'cleaned-video' ? project.edl?.keepRanges : undefined; const orientation = (project.media.height || 0) > (project.media.width || 0) ? 'portrait' : 'landscape'; const plan = await createBrollPlan({ textConfig: settings, workDir: project.workDir, words: transcript.words, keepRanges, orientation, settings: { ...requested, provider: requested.provider || settings.imageProvider, planningProvider: requested.planningProvider || settings.planningProvider, planningModel: requested.planningModel ?? settings.planningModel, planningEffort: requested.planningEffort ?? settings.planningEffort } }); brollPlans.set(project.id, plan); await touchProject(project); res.json({ plan, transcript, edl: project.edl }); }));
+app.post('/api/projects/:id/broll/plan', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const settings = await resolvedSettings(); const pack = await projectPack(project); const transcript = await transcribeProject(project); const requested = (req.body?.settings ?? {}) as Partial<BrollPlanSettings>; const workflowMode = ['cleaned-video', 'raw-video', 'assets-only'].includes(String(requested.workflowMode)) ? requested.workflowMode : 'cleaned-video'; const keepRanges = workflowMode === 'cleaned-video' ? project.edl?.keepRanges : undefined; const orientation = (project.media.height || 0) > (project.media.width || 0) ? 'portrait' : 'landscape'; const plan = await createBrollPlan({ textConfig: settings, workDir: project.workDir, words: transcript.words, keepRanges, orientation, settings: { ...requested, artDirection: requested.artDirection ?? pack.artDirection, nicheCategory: pack.category, provider: requested.provider || settings.imageProvider, planningProvider: requested.planningProvider || settings.planningProvider, planningModel: requested.planningModel ?? settings.planningModel, planningEffort: requested.planningEffort ?? settings.planningEffort } }); brollPlans.set(project.id, plan); await touchProject(project); res.json({ plan, transcript, edl: project.edl }); }));
 app.get('/api/projects/:id/broll', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const cached = brollPlans.get(project.id); const plan = await reconcileBrollFiles(project, cached ?? await loadBrollPlan(project.workDir)); if (!plan) return void res.status(404).json({ error: 'B-roll plan has not been created yet' }); brollPlans.set(project.id, plan); res.json(plan); }));
 app.put('/api/projects/:id/broll/settings', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir); if (!plan) throw new Error('B-roll plan has not been created yet'); const patch: Partial<Pick<BrollPlanSettings, 'provider' | 'imageModel' | 'planningProvider' | 'planningModel' | 'videoPromptProvider' | 'videoPromptModel' | 'videoProvider' | 'returnVideoWithAudio'>> = {}; if (typeof req.body?.provider === 'string') patch.provider = providerValue(req.body.provider); if (typeof req.body?.imageModel === 'string') patch.imageModel = req.body.imageModel.trim().slice(0, 120); if (typeof req.body?.planningProvider === 'string') patch.planningProvider = textProviderValue(req.body.planningProvider); if (typeof req.body?.planningModel === 'string') patch.planningModel = req.body.planningModel.trim().slice(0, 120); if (typeof req.body?.videoPromptProvider === 'string') patch.videoPromptProvider = req.body.videoPromptProvider ? textProviderValue(req.body.videoPromptProvider) : undefined; if (typeof req.body?.videoPromptModel === 'string') patch.videoPromptModel = req.body.videoPromptModel.trim().slice(0, 120); if (typeof req.body?.videoProvider === 'string') patch.videoProvider = videoProviderValue(req.body.videoProvider); if (typeof req.body?.returnVideoWithAudio === 'boolean') patch.returnVideoWithAudio = req.body.returnVideoWithAudio; const updated = await updateBrollSettings(project.workDir, plan, patch); brollPlans.set(project.id, updated); await touchProject(project); res.json(updated); }));
 app.put('/api/projects/:id/broll/scenes/:sceneId', route(async (req, res) => {
@@ -1714,7 +1715,7 @@ async function planMotionForReel(project: Project, job: AutoJob, scenes: BrollSc
   const broll = (job.options.broll ? placeBroll(words, ranges, scenes, duration) : []).map((placed) => ({ ...placed, title: scenes.find((scene) => scene.id === placed.id)?.title }));
   const pack = await projectPack(project); const theme = await loadBrandTheme(projectWorkspaceId(project), pack);
   const clinic = theme.logo ? [theme.logo.above, theme.logo.name, theme.logo.below].filter(Boolean).join(' ') : undefined;
-  return planReelMotion({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, words, ranges, broll, duration, field: pack.label, clinic });
+  return planReelMotion({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, words, ranges, broll, duration, field: pack.label, clinic, category: pack.category });
 }
 
 /** Claude writes the cover headline from the narration; the request ChatGPT draws the cover from (null: no brand references). */
@@ -1723,9 +1724,9 @@ async function coverRequestForReel(project: Project) {
   const theme = await loadBrandTheme(workspaceId, pack);
   const clinic = theme.logo ? [theme.logo.above, theme.logo.name, theme.logo.below].filter(Boolean).join(' ') : undefined;
   const words = project.transcript?.words ?? [];
-  const text = await planCoverText({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, transcript: words.map((word) => word.text).join(' '), field: pack.label });
+  const text = await planCoverText({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, transcript: words.map((word) => word.text).join(' '), field: pack.label, category: pack.category });
   await fs.writeFile(path.join(project.workDir, 'auto', 'cover-text.json'), JSON.stringify(text, null, 2));
-  return coverRequest({ workDir: project.workDir, workspaceId, text, clinic });
+  return coverRequest({ workDir: project.workDir, workspaceId, text, clinic, category: pack.category });
 }
 
 /**
@@ -1867,7 +1868,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     for (;;) {
       const keepRanges = project.edl!.keepRanges;
       job.review = { words: words.map(({ id, text, start, end }) => ({ id, text, start, end })), keepRanges, keptSeconds: Math.round(keptDuration(words, keepRanges) * 10) / 10, sourceSeconds: Math.round((words.at(-1)!.end - words[0].start) * 10) / 10 };
-      job.review.flags = findClaims(job.review.words, pack.risky);
+      job.review.flags = findClaims(job.review.words, pack.risky, pack.category);
       job.state = 'review'; note('Waiting for you to check the transcript'); void persistAutoJob(project, job);
       void notify(projectWorkspaceId(project), { title: 'Your turn: check the talk', body: `${project.name}: see what stays before the reel is made.`, url: `/#reel-${project.id}`, tag: `reel-${project.id}` });
       const decision = await new Promise<ReviewDecision>((resolve) => reviewWaiters.set(project.id, resolve));
@@ -1889,7 +1890,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
   await stage('broll-plan', async (note) => {
     plan = await createBrollPlan({ textConfig: settings, workDir: project.workDir, words, keepRanges: project.edl?.keepRanges, orientation: portrait ? 'portrait' : 'landscape',
       settings: { workflowMode: 'cleaned-video', provider: job.options.imageProvider === 'chatgpt' ? 'chatgpt-browser' : 'gemini', planningProvider: textEngines(settings).planning.provider, planningModel: textEngines(settings).planning.model, planningEffort: textEngines(settings).planning.effort,
-        artDirection: pack.artDirection, countMode: 'per-minute', imagesPerMinute: 6, minSceneDuration: 2, maxSceneDuration: 4, aspectRatio: portrait ? '9:16' : '16:9' } });
+        artDirection: pack.artDirection, nicheCategory: pack.category, countMode: 'per-minute', imagesPerMinute: 6, minSceneDuration: 2, maxSceneDuration: 4, aspectRatio: portrait ? '9:16' : '16:9' } });
     brollPlans.set(project.id, plan); note(`${plan.scenes.length} moments`);
   }, async () => { plan = await loadBrollPlan(project.workDir) ?? undefined; if (plan) brollPlans.set(project.id, plan); });
   await stage('broll-images', async (note) => {
@@ -2017,9 +2018,67 @@ const scriptFromBody = (value: unknown): StickScript | undefined => {
 app.get('/api/stick/studio', studioRoute(async (_req, res) => {
   const settings = await resolvedSettings(); const script = textEngines(settings).script;
   res.json({
-    settings: await loadStudioSettings(), voices: MALE_VOICES, themes: STICK_THEMES, facePacks: await listStickFacePacks(),
+    settings: await loadStudioSettings(), niches: NICHES, businessStyle: BUSINESS_AI_STYLE, voices: MALE_VOICES, themes: STICK_THEMES, facePacks: await listStickFacePacks(),
     scriptEngine: { provider: script.provider, model: script.model || 'default', effort: script.effort || 'default' }, geminiReady: Boolean(settings.geminiApiKey),
   });
+}));
+
+// ---- AI Talking Head (Modal InfiniteTalk) -> registers a normal video-cleaner Project for Auto Reel.
+app.get('/api/talking-head/looks', studioRoute(async (_req, res) => {
+  res.json({ dir: looksDir(), defaultPrompt: DEFAULT_TALKING_HEAD_PROMPT, looks: (await listTalkingHeadLooks()).map((look) => ({ name: look.name })) });
+}));
+app.post('/api/talking-head/generate', studioRoute(async (req, res) => {
+  const lookName = typeof req.body?.look === 'string' ? req.body.look.trim() : '';
+  if (!lookName) throw new Error('Choose a talking-head portrait image from ~/.video-cleaner/looks/.');
+  const lookPath = await resolveTalkingHeadLook(lookName);
+  let audioPath = '';
+  let baseName = typeof req.body?.projectName === 'string' ? req.body.projectName.trim().slice(0, 80) : '';
+  if (typeof req.body?.audioUploadId === 'string' && req.body.audioUploadId.trim()) {
+    audioPath = await completedUploadPath(await uploadsDir(), req.body.audioUploadId.trim(), 'audio');
+    if (!baseName) baseName = path.basename(audioPath).replace(/\.[^.]+$/, '');
+  } else if (typeof req.body?.narrationJobId === 'string' && req.body.narrationJobId.trim()) {
+    const narration = narrationJobs.get(req.body.narrationJobId.trim()) ?? await voiceFromDisk(req.body.narrationJobId.trim());
+    if (!narration?.uploadId) throw new Error('That narration audio was not found.');
+    const meta = await readUpload(await uploadsDir(), narration.uploadId);
+    audioPath = meta.file;
+    if (!baseName) baseName = meta.name.replace(/\.[^.]+$/, '');
+  } else {
+    throw new Error('Provide either audioUploadId or narrationJobId.');
+  }
+  const requestedWorkspace = typeof req.body?.workspaceId === 'string' ? req.body.workspaceId : '';
+  const workspaceId = (await loadWorkspaces()).workspaces.some((w) => w.id === requestedWorkspace) ? requestedWorkspace : PERSONAL_WORKSPACE.id;
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 1200) : undefined;
+  const audioScale = Number.isFinite(Number(req.body?.audioScale)) ? Number(req.body.audioScale) : undefined;
+  const settings = await resolvedSettings();
+  const job = newTalkingHeadJob();
+  res.status(202).json({ job: { ...job, abort: undefined } });
+  void (async () => {
+    try {
+      const projectId = randomUUID();
+      const workDir = path.join(settings.projectsDir, projectId);
+      await fs.mkdir(workDir, { recursive: true });
+      const slug = (baseName || 'ai-talking-head').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'ai-talking-head';
+      const mp4Path = path.join(workDir, `${slug}.mp4`);
+      job.stage = 'Rendering talking head on Modal InfiniteTalk…';
+      await generateTalkingHead({ lookPath, audioPath, outPath: mp4Path, prompt, audioScale, signal: job.abort!.signal, onLine: (line) => { job.stage = line.slice(0, 160); } });
+      const { sourcePath, media } = await withDuration(mp4Path, await probe(mp4Path));
+      const now = new Date().toISOString();
+      const sourceName = path.basename(sourcePath);
+      const clips: ProjectClip[] = [{ id: 'clip-001', sourcePath, sourceName, media, timelineStart: 0, timelineEnd: 0 }];
+      const project: Project = { id: projectId, name: baseName || slug, createdAt: now, updatedAt: now, sourcePath, sourceName, clips, workDir, media: { ...media }, workspaceId };
+      syncProjectTimeline(project);
+      projects.set(projectId, project);
+      await saveProject(project, false);
+      Object.assign(job, { state: 'ready', stage: 'Talking head ready for Auto Reel', projectId });
+    } catch (error) {
+      if (job.state === 'running') Object.assign(job, { state: 'failed', stage: 'Failed', error: job.abort?.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : String(error) });
+    }
+  })();
+}));
+app.get('/api/talking-head/:jobId', studioRoute(async (req, res) => {
+  const job = talkingHeadJobs.get(routeParam(req.params.jobId));
+  if (!job) return void res.status(404).json({ error: 'Talking-head job not found.' });
+  res.json({ job: { ...job, abort: undefined } });
 }));
 app.put('/api/stick/studio', studioRoute(async (req, res) => { res.json({ settings: await saveStudioSettings(req.body ?? {}) }); }));
 type ScriptJob = { id: string; state: 'running' | 'ready' | 'failed'; script?: StickScript; error?: string; startedAt: number; abort?: AbortController };
@@ -2323,6 +2382,7 @@ app.post('/api/projects/:id/stick/cancel', stickRoute(async (_req, res, project)
 async function planStickInBackground(req: express.Request, project: Project, signal: AbortSignal) {
   const context = await projectUsageContext(project);
   const settings = await resolvedSettings();
+  const studio = await loadStudioSettings();
   const existing = await loadStickDraft(project);
   let words = existing.words;
   if (!words.length) {
@@ -2340,6 +2400,7 @@ async function planStickInBackground(req: express.Request, project: Project, sig
     existing,
     brief,
     themeId,
+    niche: studio.niche,
     signal,
   }));
   if (signal.aborted) return;

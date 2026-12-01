@@ -5,8 +5,11 @@ import type { Niche } from './ideas.js';
  * caption and cover font and colours, the picture style for B-roll, and wording rules for the caption writer
  * and the claims check. One pack per field; an account picks its field and every reel uses that pack.
  */
+export type NicheCategory = 'healthcare' | 'business';
+
 export type NichePack = {
   id: Niche;
+  category: NicheCategory;
   label: string;
   /** Font family name as registered in the caption renderer (remotion/captions/src/fonts.ts). */
   font: string;
@@ -32,32 +35,39 @@ export type NichePack = {
 
 export const NICHE_PACKS: Record<Niche, NichePack> = {
   dental: {
-    id: 'dental', label: 'Dental', font: 'VC Jakarta', webFont: 'Plus Jakarta Sans', accent: '#D7F25B', onAccent: '#0B0D0C', highlight: '#7FE3D6', coverHighlight: '#D7F25B',
+    id: 'dental', category: 'healthcare', label: 'Dental', font: 'VC Jakarta', webFont: 'Plus Jakarta Sans', accent: '#D7F25B', onAccent: '#0B0D0C', highlight: '#7FE3D6', coverHighlight: '#D7F25B',
     artDirection: 'FIELD: dentistry. Prefer clean educational 3D of teeth, gums, roots and bone in cutaway, macro close-ups of brushing, flossing and dental tools, and calm modern Indian dental clinic moments. Palette: clinical whites, soft mint and teal, warm skin tones; bright, hygienic, reassuring. Teeth must look anatomically correct (right count, shape and roots). Never show blood, extraction gore, or before/after comparisons.',
     writer: 'The speaker is a dentist talking to patients and families in Kerala/India. Keep advice practical (brushing, gums, checkups, treatments explained simply). Calm and reassuring; never fear-mongering.',
     hashtagHints: ['#dentist', '#dentalcare', '#oralhealth', '#teeth', '#smile', '#dentaltips', '#kerala'],
     risky: /\b(painless|pain[- ]free|perfect smile|whiter in (one|1) (day|visit))\b/i,
   },
   physio: {
-    id: 'physio', label: 'Physiotherapy', font: 'VC Montserrat', webFont: 'Montserrat', accent: '#3F5BD8', onAccent: '#FFFFFF', highlight: '#A9B8FF',
+    id: 'physio', category: 'healthcare', label: 'Physiotherapy', font: 'VC Montserrat', webFont: 'Montserrat', accent: '#3F5BD8', onAccent: '#FFFFFF', highlight: '#A9B8FF',
     artDirection: 'FIELD: physiotherapy. Prefer clear 3D of muscles, joints, spine and posture (anatomically correct, highlighted area glowing softly), real Indian people doing simple exercises, stretches and desk/phone posture at home or work, and a bright modern physio clinic. Palette: fresh whites, cool blue accents, natural daylight; energetic but calm. Show correct, safe exercise form only. No injuries, x-ray gore or extreme flexibility.',
     writer: 'The speaker is a physiotherapist talking to people with back, neck, knee or sports pain and desk workers in India. Give simple, safe movements and when to see a professional; never promise instant relief.',
     hashtagHints: ['#physiotherapy', '#physio', '#backpain', '#posture', '#neckpain', '#exercise', '#rehab'],
     risky: /\b(instant relief|fix(es|ed)? (it|your \w+) forever|never (hurt|have pain) again|no more pain|cure (back|neck|knee) pain)\b/i,
   },
   nutrition: {
-    id: 'nutrition', label: 'Nutrition', font: 'VC Poppins', webFont: 'Poppins', accent: '#F4A93B', onAccent: '#1A1205', highlight: '#F4A93B',
+    id: 'nutrition', category: 'healthcare', label: 'Nutrition', font: 'VC Poppins', webFont: 'Poppins', accent: '#F4A93B', onAccent: '#1A1205', highlight: '#F4A93B',
     artDirection: 'FIELD: nutrition and diet. Prefer appetising, honest close-ups of everyday Indian/Kerala food (rice, dal, fish curry, idli, fruit, vegetables, nuts), plates showing balanced portions, simple 3D of digestion, blood sugar or nutrients when explaining a mechanism, and real people cooking or eating at home. Palette: warm saffron, fresh greens, natural daylight. No diet-pill or supplement packshots, no body-shaming, no before/after bodies, no measuring-tape-on-waist clichés.',
     writer: 'The speaker is a nutritionist/dietitian talking to Indian families about everyday meals, weight, diabetes and energy. Practical food swaps, portions and habits; respectful of local food. Never shame bodies.',
     hashtagHints: ['#nutrition', '#healthyeating', '#dietitian', '#indianfood', '#keralafood', '#diabetes', '#healthylifestyle'],
     risky: /\b(detox(es|ing)?|fat[- ]burn(ing|er)?|melts? (belly )?fat|lose \d+\s?(kg|kilos?) in|reverses? diabetes|cures? (diabetes|pcos|thyroid)|superfood cures?)\b/i,
   },
   optometry: {
-    id: 'optometry', label: 'Optometry', font: 'VC Sora', webFont: 'Sora', accent: '#9A4FD0', onAccent: '#FFFFFF', highlight: '#D2A8F5',
+    id: 'optometry', category: 'healthcare', label: 'Optometry', font: 'VC Sora', webFont: 'Sora', accent: '#9A4FD0', onAccent: '#FFFFFF', highlight: '#D2A8F5',
     artDirection: 'FIELD: optometry and eye care. Prefer precise 3D cutaways of the eye (cornea, lens, retina, focus of light), macro shots of lenses, frames and eye-test equipment, real Indian people (children and adults) using screens, reading or outdoors in daylight, and a clean modern optometry practice. Palette: cool whites, soft violet accents, crisp light. Eyes must look natural and correct. No surgery close-ups, no red/injured eyes.',
     writer: 'The speaker is an optometrist talking to parents, students and screen workers in India about eye tests, screen time, glasses, contact lenses and children’s eyes. Practical habits and when to get checked.',
     hashtagHints: ['#optometrist', '#eyecare', '#eyetest', '#screentime', '#kidsvision', '#glasses', '#eyehealth'],
     risky: /\b(throw away (your )?glasses|never need glasses|cures? (myopia|short[- ]sight(edness)?)|reverses? (myopia|eyesight)|perfect (vision|eyesight))\b/i,
+  },
+  'business-ai': {
+    id: 'business-ai', category: 'business', label: 'Business & AI', font: 'VC Sora', webFont: 'Sora', accent: '#00E5A0', onAccent: '#071310', highlight: '#7CEFD0', coverHighlight: '#00E5A0',
+    artDirection: 'FIELD: Kerala SME business and practical AI automation. Prefer authentic modern Kerala retail shops, offices, warehouses, billing counters, busy shopkeepers and managers using phones or POS systems, macro shots of smartphones, QR stands, receipts, inventory shelves, and crisp dark-slate 3D workflow metaphors (clean glowing emerald/cyan data nodes, phone-to-dashboard pipelines). Palette: deep charcoal/slate tech tones paired with warm natural Kerala daylight and crisp emerald accents. No generic stock-photo handshakes, no cheesy glowing sci-fi brains, no unreadable UI text.',
+    writer: 'The speaker is a Kerala AI engineer and systems builder talking to local business owners, shopkeepers, and founders in natural Manglish/English. Practical, grounded, zero-hype tone focused on real bottlenecks (missed calls, hiring, dead stock, cashflow, SOPs, reviews, margins) and working AI workflows.',
+    hashtagHints: ['#keralabusiness', '#aiforbiz', '#keralaentrepreneurs', '#smallbusinessindia', '#aiagents', '#businessautomation', '#malayalamtech'],
+    risky: /\b(guaranteed (profit|revenue|income|sales|roi)|get rich quick|instant (crores|lakhs|millions)|zero risk)\b/i,
   },
 };
 
