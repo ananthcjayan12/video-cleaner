@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   availablePoses, buildThumbReviewPrompt, buildThumbWriterPrompt, cleanHeadline, cleanHeadlineOptions, cleanThumbPlan, headlineLineHtml,
-  JITHU_POSES, jithuPosePrompt, stickScriptText, thumbnailHtml, thumbScenePrompt, thumbTextFrom,
+  JITHU_POSES, jithuPosePrompt, layoutLines, stickScriptText, thumbnailHtml,
 } from './stick-thumbnail.js';
 
 test('headline: English in capitals, Malayalam kept, highlights only words in it (default: the Malayalam words)', () => {
@@ -16,38 +16,35 @@ test('headline: English in capitals, Malayalam kept, highlights only words in it
   assert.equal(cleanHeadline(['X'.repeat(80)]), null);
 });
 
-test('options: duplicates and one-line options dropped, capped; plan keeps a known pose and valid icon places', () => {
+test('options: duplicates and one-line options dropped, capped; plan keeps a known pose', () => {
   const options = cleanHeadlineOptions({ options: [
     { lines: ['A', 'B'], highlight: [], why: 'from line 1' }, { lines: ['a', 'b'], highlight: [] }, { lines: ['ONE LINE'] }, { lines: ['C', 'D'] }, { lines: ['E', 'F'] }, { lines: ['G', 'H'] },
   ] }, 3);
   assert.deepEqual(options.map((o) => o.lines.join('/')), ['A/B', 'C/D', 'E/F']);
   assert.equal(options[0].why, 'from line 1');
-  const plan = cleanThumbPlan({ pose: 'dance', elements: [{ thing: 'a padlock', place: 'on the moon' }, { thing: ' ', place: 'left of him' }], screen: 'x', options: [{ lines: ['A', 'B'] }] }, JITHU_POSES);
-  assert.equal(plan.pose, 'clasped'); assert.equal(plan.screen, undefined); // only the phone pose shows a screen
-  assert.deepEqual(plan.elements, [{ thing: 'a padlock', place: 'right of him' }]);
-  assert.throws(() => cleanThumbPlan({ pose: 'point', options: [] }, JITHU_POSES));
-  assert.deepEqual(thumbTextFrom(plan, { lines: ['X', 'Y'], highlight: ['Y'] }), { lines: ['X', 'Y'], highlight: ['Y'], pose: 'clasped', elements: plan.elements });
+  assert.equal(cleanThumbPlan({ pose: 'dance', options: [{ lines: ['A', 'B'] }] }, JITHU_POSES).pose, 'consult');
+  assert.equal(cleanThumbPlan({ pose: 'waiting', options: [{ lines: ['A', 'B'] }] }, JITHU_POSES).pose, 'waiting');
+  assert.throws(() => cleanThumbPlan({ pose: 'waiting', options: [] }, JITHU_POSES));
 });
 
 test('the two passes carry the Manglish rules, the approved example and the bans; the reviewer sees every candidate', () => {
   const writer = buildThumbWriterPrompt('JITHU: hello', true, JITHU_POSES.slice(0, 2), 'Use the pointing pose');
-  assert.match(writer, /GOOGLE മാത്രം മതിയോ\?" \/ "PATIENTS CHECK 25 PLACES"/);
+  assert.match(writer, /GOOGLE \/ മാത്രം മതിയോ\?/); assert.match(writer, /2 to 4 words/);
   assert.match(writer, /NEVER: colon formulas/); assert.match(writer, /6 different headline options/);
-  assert.match(writer, /clasped:/); assert.doesNotMatch(writer, /shocked:/); assert.match(writer, /Use the pointing pose/);
+  assert.match(writer, /consult-point:/); assert.doesNotMatch(writer, /waiting:/); assert.match(writer, /Use the pointing pose/);
   const review = buildThumbReviewPrompt('script', false, [{ lines: ['A', 'B'], highlight: [] }, { lines: ['C', 'D'], highlight: [] }]);
   assert.match(review, /native Malayalam speaker/); assert.match(review, /1\. A \/ B/); assert.match(review, /2\. C \/ D/); assert.match(review, /best 3/);
   assert.match(jithuPosePrompt(JITHU_POSES[0]), /orange-tinted lenses/);
 });
 
-test('scene prompt has no headline; headline HTML shapes Malayalam and blue words; page layers Jithu over the text', () => {
-  const scene = thumbScenePrompt({ lines: ['EMPTY CHAIRS?', 'FIX THIS FIRST'], highlight: ['FIRST'], pose: 'phone', elements: [{ thing: 'a falling red graph arrow', place: 'right of him' }], screen: 'a Google Maps card' });
-  assert.match(scene, /phone's blank screen with: a Google Maps card/); assert.match(scene, /1\. a falling red graph arrow \(right of him\)/);
-  assert.match(scene, /No headline/); assert.doesNotMatch(scene, /EMPTY CHAIRS/);
+test('headline HTML shapes Malayalam and blue words; page layers Jithu over the text', () => {
   assert.equal(headlineLineHtml('GOOGLE മാത്രം മതിയോ?', ['മാത്രം']), 'GOOGLE <span class="hi"><span class="ml">മാത്രം</span></span> <span class="ml">മതിയോ</span>?');
   assert.equal(headlineLineHtml('ADS-ൽ <₹50K>', []), 'ADS-<span class="ml">ൽ</span> &lt;₹50K&gt;');
-  const text = { lines: ['GOOGLE മാത്രം മതിയോ?', 'PATIENTS CHECK 25 PLACES'], highlight: ['മാത്രം'], pose: 'count', elements: [] };
+  assert.deepEqual(layoutLines(['GOOGLE', 'PATIENTS CHECK ALL 25 PLACES TODAY']), ['GOOGLE', 'PATIENTS CHECK ALL', '25 PLACES TODAY']);
+  const text = { lines: ['GOOGLE', 'മാത്രം മതിയോ?'], highlight: ['മാത്രം'], pose: 'consult' };
   const page = thumbnailHtml({ scene: '/tmp/s.jpg', person: '/tmp/p.png', headTop: 660, text, fontsDir: '/f' });
   assert.match(page, /class="l person"/); assert.match(page, /NotoSansMalayalam%5Bwdth,wght%5D\.ttf/); assert.match(page, /660 \+ last\.offsetHeight \* 0\.14/);
+  assert.match(thumbnailHtml({ scene: '/tmp/s.jpg', person: '/tmp/p.png', headTop: 660, text: { ...text, lines: ['മാത്രം മതിയോ?', 'GOOGLE'] }, fontsDir: '/f' }), /offsetHeight \* 0\.3/);
   assert.doesNotMatch(thumbnailHtml({ scene: '/tmp/s.jpg', headTop: 660, text, fontsDir: '/f' }), /class="l person"/);
 });
 
@@ -56,7 +53,7 @@ test('script text: duo rows by speaker, solo plain words; poses only when their 
   assert.equal(stickScriptText({ style: 'vackachan-jithu', scenes: [{ at: 0, speaker: 'jithu' }, { at: 1.5, speaker: 'vackachan' }], words }), 'JITHU: Doctor, listen.\nVACKACHAN: Enthaado!');
   assert.equal(stickScriptText({ scenes: [{ at: 0 }], words }), 'Doctor, listen. Enthaado!');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'poses-'));
-  await fs.writeFile(path.join(dir, 'pose-shocked.png'), 'x'); await fs.writeFile(path.join(dir, 'pose-clasped.png'), 'x');
-  assert.deepEqual((await availablePoses(dir)).map((p) => p.id), ['clasped', 'shocked']);
+  await fs.writeFile(path.join(dir, 'pose-waiting.png'), 'x'); await fs.writeFile(path.join(dir, 'pose-consult.png'), 'x');
+  assert.deepEqual((await availablePoses(dir)).map((p) => p.id), ['consult', 'waiting']);
   await fs.rm(dir, { recursive: true });
 });

@@ -7,8 +7,8 @@ import { SaveFile } from '../phone/ReelScreen';
  * Share to Instagram (copies the caption, then opens the phone's share sheet with the video: pick Instagram there),
  * Save video, and "I've posted it".
  */
-export function PostPanel({ projectId, videoUrl, initial, thumbnail, onVideoChanged, postedAt: initialPosted }: {
-  projectId: string; videoUrl: string; initial: StickCaption | null; thumbnail?: StickThumb | null; onVideoChanged?: () => void; postedAt: string | null;
+export function PostPanel({ projectId, videoUrl, initial, thumbnail, postedAt: initialPosted }: {
+  projectId: string; videoUrl: string; initial: StickCaption | null; thumbnail?: StickThumb | null; postedAt: string | null;
 }) {
   const [toast, onToast] = useState('');
   const [cap, setCap] = useState<StickCaption | null>(initial);
@@ -32,32 +32,31 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, onVideoChan
     return () => clearTimeout(timer);
   }, [cap, projectId]);
 
-  // Jithu reels: headline options → the owner picks or edits one → Codex draws it → the owner approves → added to the video.
+  // Jithu reels: a thumbnail image to share with Jithu (made with the render; never added to the video). Another headline
+  // (one of the options, or edited) is re-set on the same photo in a few seconds.
   const [thumb, setThumb] = useState<StickThumb | null>(thumbnail ?? null);
   const [thumbNotes, setThumbNotes] = useState('');
-  const [thumbPolls, setThumbPolls] = useState(0);
   const [headline, setHeadline] = useState('');
   const [picked, setPicked] = useState<ThumbHeadline | null>(null);
   const [changing, setChanging] = useState(false);
-  const busyThumb = thumb?.state === 'writing' || thumb?.state === 'drawing';
-  const waitingThumb = busyThumb || (thumb?.state === 'ready' && thumb.approved && !thumb.appendedAt && thumbPolls < 40);
+  const [setting, setSetting] = useState(false);
   const pick = (option: ThumbHeadline) => { setPicked(option); setHeadline(option.lines.join('\n')); };
-  useEffect(() => { if (thumb?.state === 'choosing' && thumb.plan?.options[0] && !picked) pick(thumb.plan.options[0]); }, [thumb?.state, thumb?.plan]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!waitingThumb) return;
-    const timer = window.setTimeout(() => void api.stick(projectId).then((d) => {
-      setThumbPolls((n) => n + 1);
-      if (d.thumbnail?.state === 'choosing' && thumb?.state === 'writing') setPicked(null); // new options: preselect the best one
-      setThumb(d.thumbnail);
-      if (d.thumbnail?.appendedAt && d.thumbnail.appendedAt !== thumbnail?.appendedAt) onVideoChanged?.(); // the video now ends with it
-    }).catch(() => undefined), 4000);
+    if (thumb?.state !== 'writing') return;
+    const timer = window.setTimeout(() => void api.stick(projectId).then((d) => setThumb(d.thumbnail)).catch(() => undefined), 4000);
     return () => clearTimeout(timer);
-  }, [thumb, waitingThumb, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const thumbAct = (work: () => Promise<{ thumbnail: StickThumb }>) => void work().then(({ thumbnail: next }) => { setThumbPolls(0); setThumb(next); }).catch((e) => onToast((e as Error).message));
-  const writeOptions = () => thumbAct(async () => { const result = await api.stickThumbnail(projectId, thumbNotes.trim() || undefined); setThumbNotes(''); setPicked(null); setChanging(true); return result; });
-  const draw = () => thumbAct(async () => { setChanging(false); const lines = headline.split('\n').map((l) => l.trim()).filter(Boolean); return api.drawStickThumbnail(projectId, { lines, highlight: picked?.highlight ?? [] }); });
-  const approve = () => thumbAct(async () => { const result = await api.approveStickThumbnail(projectId); onToast('Approved. Adding it to the end of the video…'); return result; });
-  const showOptions = thumb?.plan && (thumb.state === 'choosing' || (thumb.state === 'ready' && changing));
+  }, [thumb, projectId]);
+  const writeOptions = () => void api.stickThumbnail(projectId, thumbNotes.trim() || undefined)
+    .then(({ thumbnail: next }) => { setThumb(next); setThumbNotes(''); setChanging(false); }).catch((e) => onToast((e as Error).message));
+  const draw = () => {
+    const lines = headline.split('\n').map((l) => l.trim()).filter(Boolean);
+    const same = picked && picked.lines.join('|') === lines.map((l) => l.toUpperCase()).join('|');
+    setSetting(true);
+    void api.drawStickThumbnail(projectId, { lines, highlight: same ? picked.highlight : [] })
+      .then(({ thumbnail: next }) => { setThumb(next); setChanging(false); }).catch((e) => onToast((e as Error).message)).finally(() => setSetting(false));
+  };
+  const startChange = () => { const current = thumb?.plan?.options.find((o) => o.lines.join('|') === thumb.text?.lines.join('|')) ?? thumb?.plan?.options[0]; if (current) pick(current); if (thumb?.text) setHeadline(thumb.text.lines.join('\n')); setChanging(true); };
+  const showOptions = Boolean(thumb?.plan && changing && thumb.state !== 'writing');
 
   // Fetch the video once so the share sheet opens straight away on tap (iPhone needs the file ready).
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function'
@@ -99,18 +98,23 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, onVideoChan
       {toast && <p className="pr-info">{toast}</p>}
       {thumb && (
         <div className="st-thumb">
-          <span className="pr-label">Thumbnail</span>
-          {thumb.state === 'none' && <button type="button" className="pr-btn" onClick={writeOptions}>Write thumbnail headlines</button>}
-          {thumb.state === 'writing' && <p className="pr-info">Writing headline options and checking the Malayalam (two AI passes)… about a minute.</p>}
-          {thumb.state === 'failed' && <p className="pr-error">{thumb.error ?? 'The headlines could not be written.'} <button type="button" className="pr-btn text" onClick={writeOptions}>Try again</button></p>}
-          {thumb.error && thumb.state === 'choosing' && <p className="pr-error">{thumb.error}</p>}
-          {thumb.url && thumb.state !== 'drawing' && (
-            <img src={`${thumb.url}?inline=1`} alt="Reel thumbnail" style={{ display: 'block', width: '100%', maxWidth: 260, borderRadius: 14, margin: '6px 0', opacity: showOptions ? 0.5 : 1 }} />
+          <span className="pr-label">Thumbnail for Jithu</span>
+          {thumb.state === 'none' && <button type="button" className="pr-btn" onClick={writeOptions}>Make the thumbnail</button>}
+          {thumb.state === 'writing' && <p className="pr-info">Writing the headline and checking the Malayalam (two AI passes)… about two minutes.</p>}
+          {thumb.error && thumb.state !== 'writing' && <p className="pr-error">{thumb.error} {!thumb.url && <button type="button" className="pr-btn text" onClick={writeOptions}>Try again</button>}</p>}
+          {thumb.url && (
+            <img src={`${thumb.url}?inline=1`} alt="Reel thumbnail" style={{ display: 'block', width: '100%', maxWidth: 260, borderRadius: 14, margin: '6px 0', opacity: showOptions || setting ? 0.5 : 1 }} />
           )}
-          {thumb.state === 'drawing' && <p className="pr-info">Drawing “{thumb.text?.lines.join(' / ')}”… about three minutes.</p>}
+          {thumb.url && thumb.state !== 'writing' && !showOptions && (
+            <>
+              <SaveFile url={thumb.url} type="image/jpeg" label="Save thumbnail" onToast={onToast} />
+              <small className="muted">A separate image (it is not in the video): send it to Jithu, or pick it as the cover when posting.</small>
+              {thumb.plan && <button type="button" className="pr-btn text" onClick={startChange}>Change the headline</button>}
+            </>
+          )}
           {showOptions && (
             <>
-              <small className="muted">Pick a headline (best first), change the words if you like, then draw it.</small>
+              <small className="muted">Pick a headline (best first) or change the words, one line per row.</small>
               {thumb.plan!.options.map((option) => {
                 const on = picked?.lines.join('|') === option.lines.join('|');
                 return (
@@ -120,31 +124,16 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, onVideoChan
                   </button>
                 );
               })}
-              <textarea className="pr-caption" rows={3} value={headline} onChange={(e) => setHeadline(e.target.value)} aria-label="Headline, one line per row" />
+              <textarea className="pr-caption" rows={2} value={headline} onChange={(e) => setHeadline(e.target.value)} aria-label="Headline, one line per row" />
               <div className="pr-grid2">
-                <button type="button" className="pr-btn primary" disabled={!headline.trim()} onClick={draw}>Draw this thumbnail</button>
-                {thumb.state === 'ready' && <button type="button" className="pr-btn" onClick={() => setChanging(false)}>Keep the current one</button>}
+                <button type="button" className="pr-btn primary" disabled={!headline.trim() || setting} onClick={draw}>{setting ? 'Making…' : 'Use this headline'}</button>
+                <button type="button" className="pr-btn" onClick={() => setChanging(false)}>Keep the current one</button>
               </div>
-              <details><summary style={{ cursor: 'pointer', minHeight: 28 }}>✨ Write new headline options</summary>
-                <textarea className="pr-caption" rows={2} value={thumbNotes} onChange={(e) => setThumbNotes(e.target.value)} placeholder="e.g. Use the word പണി. Use the shocked pose. Add a WhatsApp icon." />
+              <details><summary style={{ cursor: 'pointer', minHeight: 28 }}>✨ Write new headlines</summary>
+                <textarea className="pr-caption" rows={2} value={thumbNotes} onChange={(e) => setThumbNotes(e.target.value)} placeholder="e.g. Use the word പണി. Use the waiting-room photo." />
                 <button type="button" className="pr-btn small" onClick={writeOptions}>Write again</button>
               </details>
             </>
-          )}
-          {thumb.state === 'ready' && thumb.url && !showOptions && (
-            thumb.approved ? (
-              <>
-                <span className="pr-pill posted">✓ Approved</span>
-                <SaveFile url={thumb.url} type="image/jpeg" label="Save thumbnail" onToast={onToast} />
-                <small className="muted">{thumb.appendedAt ? 'It is also the last second of the video: in Instagram tap Edit cover and slide to the end, or add this image from your photos.' : 'Adding it to the end of the video…'}</small>
-                {thumb.plan && <button type="button" className="pr-btn text" onClick={() => setChanging(true)}>Change the headline</button>}
-              </>
-            ) : (
-              <div className="pr-grid2">
-                <button type="button" className="pr-btn primary" onClick={approve}>Approve &amp; add to video</button>
-                <button type="button" className="pr-btn" onClick={() => setChanging(true)}>Change the headline</button>
-              </div>
-            )
           )}
         </div>
       )}

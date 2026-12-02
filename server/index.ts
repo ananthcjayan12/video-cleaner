@@ -1,4 +1,4 @@
-import { appendThumbnail, availablePoses, buildThumbReviewPrompt, buildThumbWriterPrompt, cleanHeadline, cleanHeadlineOptions, cleanThumbPlan, drawStickThumbnail, stickScriptText, THUMB_REVIEW_SCHEMA, THUMB_WRITER_SCHEMA, thumbTextFrom, type HeadlineOption, type StickThumbText, type ThumbPlan } from './stick-thumbnail.js';
+import { cleanHeadline, composeStickThumbnail, planStickThumbnail, stickScriptText, type StickThumbText, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, type StickDraft, type StickRender } from './stick-reel.js';
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
@@ -1582,7 +1582,7 @@ async function stickReelStatus(project: Project) {
       await run(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', '2', '-i', video, '-frames:v', '1', '-vf', 'scale=360:-2', cover], undefined, 30_000).catch(() => undefined);
     }
     if (await fs.access(cover).then(() => true, () => false)) coverUrl = `/api/projects/${project.id}/exports/stick-cover.jpg?inline=1`;
-    const thumb = await loadStickThumb(project); if (thumb?.state === 'ready' && thumb.approved && thumb.url) coverUrl = `${thumb.url}?inline=1`;
+    const thumb = await loadStickThumb(project); if (thumb?.url) coverUrl = `${thumb.url}?inline=1`;
   }
   return { kind: 'stick' as const, state, step, coverUrl, previewUrl: saved?.state === 'ready' ? saved.url : undefined };
 }
@@ -2767,28 +2767,21 @@ async function makeStickCaption(project: Project, notes?: string) {
   void runWithUsage({ ...await projectUsageContext(project), task: 'package' }, () => done).catch(() => undefined);
   return job;
 }
-// ---- Jithu thumbnails (owner, 2026-12-02) for every Jithu reel (solo in the owner's studio and all duo reels):
-//  1. writing:  AI pass 1 (script engine) plans the pose and icons and writes 6 Manglish headlines; pass 2 (planning
-//               engine, as a Kerala Instagram editor) keeps the 3 most natural ones. Starts with the render.
-//  2. choosing: the owner picks or edits a headline. Nothing is drawn until then.
-//  3. drawing:  Codex draws the scene, we cut Jithu out and set the headline behind his head.
-//  4. ready:    the owner approves it; only then is it added to the end of the video (and redone after a re-render).
-type StickThumb = {
-  state: 'writing' | 'choosing' | 'drawing' | 'ready' | 'failed';
-  plan?: ThumbPlan; text?: StickThumbText; url?: string; file?: string; approved?: boolean; appendedTo?: string; appendedAt?: number; error?: string;
-  /** The approved drawing still in the video while a newer one waits for approval. */
-  previousFile?: string;
-};
+// ---- Jithu thumbnails (owner, 2026-12-02): a separate image the owner shares with Jithu, never added to the video.
+//  writing: two AI passes (script engine writes 6 Manglish headlines and picks the pose; planning engine, as a Kerala
+//           Instagram editor, keeps the best 3), then the best one is set on the pose photo. Starts with the render.
+//  ready:   the image is there; picking another headline or editing it re-sets it in a few seconds (no AI).
+type StickThumb = { state: 'writing' | 'ready' | 'failed'; plan?: ThumbPlan; text?: StickThumbText; url?: string; file?: string; error?: string };
 const stickThumbs = new Map<string, StickThumb>();
 const stickThumbFile = (project: Project) => path.join(project.workDir, 'stick-thumb.json');
 async function loadStickThumb(project: Project): Promise<StickThumb | null> {
   const live = stickThumbs.get(project.id); if (live) return live;
   const saved = await fs.readFile(stickThumbFile(project), 'utf8').then((text) => JSON.parse(text) as StickThumb & { state: string }).catch(() => null);
   if (!saved) return null;
-  if (saved.state === 'drawing') Object.assign(saved, { state: 'choosing', error: 'The drawing was interrupted by a restart of the app. Pick the headline again.' });
-  if (saved.state === 'writing' || (saved.state as string) === 'running') Object.assign(saved, { state: 'failed', error: 'Interrupted by a restart of the app.' });
-  if (saved.state === 'ready' && !saved.url) Object.assign(saved, { state: saved.plan ? 'choosing' : 'failed' });
-  return saved;
+  // Older saves (the first flow had choosing/drawing/approve steps) and runs cut short by a restart.
+  if (saved.state !== 'ready' && saved.state !== 'failed') Object.assign(saved, { state: saved.url ? 'ready' : 'failed', error: saved.url ? undefined : 'Interrupted by a restart of the app. Make it again.' });
+  if (saved.state === 'ready' && !saved.url) Object.assign(saved, { state: 'failed' });
+  return { state: saved.state, plan: saved.plan, text: saved.text, url: saved.url, file: saved.file, error: saved.error };
 }
 async function saveStickThumb(project: Project, thumb: StickThumb) { if (projects.has(project.id)) await atomicWriteJson(stickThumbFile(project), thumb).catch(() => undefined); }
 /** Jithu is in the reel: every duo reel, and solo reels in the owner's own studio with his faces. */
@@ -2796,76 +2789,34 @@ async function isJithuReel(project: Project, draft?: StickDraft) {
   const current = draft ?? await loadStickDraft(project);
   return current.style === 'vackachan-jithu' || (isJithuStudio(await projectStudioAccount(project)) && current.faces === 'stick-demo');
 }
-/** Add the approved thumbnail to the end of the ready video, once per video (a newer one replaces the older one). */
-const stickAppending = new Map<string, Promise<void>>();
-function appendStickThumb(project: Project): Promise<void> {
-  const previous = stickAppending.get(project.id) ?? Promise.resolve();
-  const next = previous.then(async () => {
-    const thumb = await loadStickThumb(project);
-    const render = await fs.readFile(path.join(project.workDir, 'stick-render.json'), 'utf8').then((text) => JSON.parse(text) as StickRender).catch(() => null);
-    if (thumb?.state !== 'ready' || !thumb.approved || !thumb.file || render?.state !== 'ready' || !render.url || stickJobs.get(project.id)?.state === 'running') return;
-    const key = `${render.url}#${thumb.file}`; if (thumb.appendedTo === key) return;
-    const settings = await resolvedSettings(); if (!settings.ffmpegBin || !settings.ffprobeBin) return;
-    const reel = path.join(exportsDir(project), path.basename(decodeURIComponent(render.url.split('?')[0])));
-    const cover = path.join(exportsDir(project), thumb.file);
-    await appendThumbnail({ ffmpegBin: settings.ffmpegBin, ffprobeBin: settings.ffprobeBin, reel, cover, seconds: 1, replaceSeconds: thumb.appendedTo?.startsWith(`${render.url}#`) ? 1 : 0 });
-    Object.assign(thumb, { appendedTo: key, appendedAt: Date.now() });
-    await saveStickThumb(project, thumb);
-  }).catch((error) => console.warn(`[stick-thumb] ${project.id}: could not add the thumbnail to the video: ${error instanceof Error ? error.message : String(error)}`));
-  stickAppending.set(project.id, next); void next.finally(() => { if (stickAppending.get(project.id) === next) stickAppending.delete(project.id); });
-  return next;
+/** Set a headline on its pose photo and save it as the reel's thumbnail (a new file each time, the old one removed). */
+async function setStickThumb(project: Project, thumb: StickThumb, text: StickThumbText) {
+  const settings = await resolvedSettings();
+  if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
+  const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found (it sets the thumbnail headline).');
+  await fs.mkdir(exportsDir(project), { recursive: true });
+  const name = `stick-thumbnail-${Date.now().toString(36)}.jpg`; const output = path.join(exportsDir(project), name);
+  await composeStickThumbnail({ chromeBin, ffmpegBin: settings.ffmpegBin, text, output, workDir: project.workDir });
+  if (thumb.file && thumb.file !== name) await fs.rm(path.join(exportsDir(project), thumb.file), { force: true }).catch(() => undefined);
+  await run(settings.ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', output, '-vf', 'scale=360:-2', path.join(exportsDir(project), 'stick-cover.jpg')], undefined, 30_000).catch(() => undefined);
+  Object.assign(thumb, { text, file: name, url: downloadUrlFor(project, output), state: 'ready', error: undefined });
 }
-/** Step 1: headline options (two AI passes) and the picture plan. Keeps the current drawing, if any, until a new one is made. */
-async function writeStickThumbOptions(project: Project, notes?: string) {
+/** The two AI passes, then the best headline set on the picked pose. Keeps the current image until a new one is made. */
+async function writeStickThumb(project: Project, notes?: string) {
   const previous = await loadStickThumb(project);
-  if (previous?.state === 'writing' || previous?.state === 'drawing') return previous;
+  if (previous?.state === 'writing') return previous;
   const job: StickThumb = { ...(previous ?? {}), state: 'writing', error: undefined };
   stickThumbs.set(project.id, job);
   const done = (async () => {
     try {
-      const settings = await resolvedSettings();
-      const poses = await availablePoses(); if (!poses.length) throw new Error('Jithu has no thumbnail poses yet.');
-      const draft = await loadStickDraft(project); const script = stickScriptText(draft); const duo = draft.style === 'vackachan-jithu';
-      const engines = textEngines(settings);
-      const written = cleanThumbPlan(await generateStructuredText({ choice: engines.script, config: settings, workDir: project.workDir, outputName: 'stick-thumb-write',
-        prompt: buildThumbWriterPrompt(script, duo, poses, notes), schema: THUMB_WRITER_SCHEMA as unknown as Record<string, unknown> }), poses);
-      // Pass 2: a separate read as a Kerala Instagram editor keeps only headlines a Malayali would really say.
-      const reviewed = await generateStructuredText({ choice: engines.planning, config: settings, workDir: project.workDir, outputName: 'stick-thumb-review',
-        prompt: buildThumbReviewPrompt(script, duo, written.options, notes), schema: THUMB_REVIEW_SCHEMA as unknown as Record<string, unknown> })
-        .then((raw) => cleanHeadlineOptions(raw, 3)).catch((error) => { console.warn(`[stick-thumb] ${project.id}: review pass failed, showing the writer's options: ${error instanceof Error ? error.message : String(error)}`); return [] as HeadlineOption[]; });
-      Object.assign(job, { plan: { ...written, options: reviewed.length ? reviewed : written.options.slice(0, 3) }, state: 'choosing', error: undefined });
+      const settings = await resolvedSettings(); const engines = textEngines(settings);
+      const draft = await loadStickDraft(project);
+      const plan = await planStickThumbnail({ script: stickScriptText(draft), duo: draft.style === 'vackachan-jithu', notes, writer: engines.script, reviewer: engines.planning, config: settings,
+        workDir: project.workDir, log: (line) => console.warn(`[stick-thumb] ${project.id}: ${line}`) });
+      job.plan = plan;
+      await setStickThumb(project, job, { pose: plan.pose, lines: plan.options[0].lines, highlight: plan.options[0].highlight });
     } catch (error) {
-      Object.assign(job, { state: job.plan ? 'choosing' : 'failed', error: error instanceof Error ? error.message : String(error) });
-    } finally {
-      await saveStickThumb(project, job);
-      if (stickThumbs.get(project.id) === job) stickThumbs.delete(project.id);
-    }
-  })();
-  void runWithUsage({ ...await projectUsageContext(project), task: 'package' }, () => done).catch(() => undefined);
-  return job;
-}
-/** Step 3: draw the picked (or edited) headline. The new drawing waits for the owner's approval. */
-async function drawStickThumb(project: Project, headline: HeadlineOption) {
-  const previous = await loadStickThumb(project);
-  if (!previous?.plan) throw Object.assign(new Error('Write the headline options first.'), { status: 409 });
-  if (previous.state === 'writing' || previous.state === 'drawing') return previous;
-  const job: StickThumb = { ...previous, state: 'drawing', text: thumbTextFrom(previous.plan, headline), error: undefined };
-  stickThumbs.set(project.id, job);
-  const done = (async () => {
-    try {
-      const settings = await resolvedSettings();
-      if (!settings.codexBin) throw new Error('Codex is not set up on this computer.');
-      if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
-      const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found (it sets the thumbnail headline).');
-      await fs.mkdir(exportsDir(project), { recursive: true });
-      const name = `stick-thumbnail-${Date.now().toString(36)}.jpg`; const output = path.join(exportsDir(project), name);
-      await drawStickThumbnail({ codexBin: settings.codexBin, ffmpegBin: settings.ffmpegBin, chromeBin, workDir: project.workDir, text: job.text!, output, log: (line) => console.warn(`[stick-thumb] ${project.id}: ${line}`) });
-      // The approved one stays in the video (and its file) until this one is approved.
-      const keep = previous.approved && previous.appendedTo ? previous.file : undefined;
-      if (previous.file && previous.file !== keep) await fs.rm(path.join(exportsDir(project), previous.file), { force: true }).catch(() => undefined);
-      Object.assign(job, { file: name, url: downloadUrlFor(project, output), state: 'ready', approved: false, error: undefined, ...(keep ? { previousFile: keep } : {}) });
-    } catch (error) {
-      Object.assign(job, { state: 'choosing', text: previous.text, error: `The thumbnail could not be drawn: ${error instanceof Error ? error.message : String(error)}` });
+      Object.assign(job, { state: job.url ? 'ready' : 'failed', error: `The thumbnail could not be made: ${error instanceof Error ? error.message : String(error)}` });
     } finally {
       await saveStickThumb(project, job);
       if (stickThumbs.get(project.id) === job) stickThumbs.delete(project.id);
@@ -2878,23 +2829,17 @@ const jithuOnly = async (project: Project, res: express.Response) => { if (await
 app.post('/api/projects/:id/stick/thumbnail', stickRoute(async (req, res, project) => {
   if (!await jithuOnly(project, res)) return;
   const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 2000) : '';
-  res.status(202).json({ thumbnail: await writeStickThumbOptions(project, notes || undefined) });
+  res.status(202).json({ thumbnail: await writeStickThumb(project, notes || undefined) });
 }));
+/** Another headline (one of the options, or edited) on the same pose: a few seconds, answered when done. */
 app.post('/api/projects/:id/stick/thumbnail/draw', stickRoute(async (req, res, project) => {
   if (!await jithuOnly(project, res)) return;
+  const thumb = await loadStickThumb(project);
+  if (!thumb?.plan || thumb.state === 'writing') return void res.status(409).json({ error: 'The thumbnail is still being written.' });
   const headline = cleanHeadline(req.body?.lines, req.body?.highlight);
   if (!headline) return void res.status(400).json({ error: 'Write the headline (1 to 3 short lines).' });
-  res.status(202).json({ thumbnail: await drawStickThumb(project, headline) });
-}));
-app.post('/api/projects/:id/stick/thumbnail/approve', stickRoute(async (_req, res, project) => {
-  const thumb = await loadStickThumb(project);
-  if (thumb?.state !== 'ready' || !thumb.file) return void res.status(409).json({ error: 'There is no finished thumbnail to approve.' });
-  const settings = await resolvedSettings();
-  const old = thumb.previousFile;
-  Object.assign(thumb, { approved: true, previousFile: undefined });
+  await setStickThumb(project, thumb, { pose: thumb.text?.pose ?? thumb.plan.pose, lines: headline.lines, highlight: headline.highlight });
   await saveStickThumb(project, thumb);
-  if (settings.ffmpegBin) await run(settings.ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', path.join(exportsDir(project), thumb.file), '-vf', 'scale=360:-2', path.join(exportsDir(project), 'stick-cover.jpg')], undefined, 30_000).catch(() => undefined);
-  void appendStickThumb(project).then(async () => { if (old && old !== thumb.file) await fs.rm(path.join(exportsDir(project), old), { force: true }).catch(() => undefined); });
   res.json({ thumbnail: thumb });
 }));
 app.post('/api/projects/:id/stick/caption', stickRoute(async (req, res, project) => {
@@ -3108,8 +3053,8 @@ async function startStickRender(project: Project, input?: unknown, options: { he
     const settings = await resolvedSettings();
     if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
     const ffmpegBin = settings.ffmpegBin;
-    // The thumbnail headlines only need the script: write them while the video renders (first render of a Jithu reel).
-    if (!(await loadStickThumb(project)) && await isJithuReel(project, draft)) void writeStickThumbOptions(project).catch(() => undefined);
+    // The thumbnail only needs the script: make it while the video renders (first render of a Jithu reel).
+    if (!(await loadStickThumb(project)) && await isJithuReel(project, draft)) void writeStickThumb(project).catch(() => undefined);
     const renderId = randomUUID();
     const temporary = path.join(project.workDir, `stick-${renderId}-visual.mp4`);
     const output = path.join(exportsDir(project), `stick-reel-${renderId}.mp4`);
@@ -3161,12 +3106,11 @@ async function startStickRender(project: Project, input?: unknown, options: { he
     })().then(() => {
       // Post caption for Instagram, refreshed with every finished render (its sound credits change with the render).
       if (job.state !== 'ready' || !projects.has(project.id)) return;
-      // Jithu reels end with their thumbnail (made while the video rendered, or now).
+      // Jithu reels get their thumbnail image (made while the video rendered, or now if that failed).
       void (async () => {
         if (!await isJithuReel(project)) return;
         const thumb = await loadStickThumb(project);
-        if (thumb?.state === 'ready' && thumb.approved) await appendStickThumb(project); // only an approved one goes in the video
-        else if (!thumb || thumb.state === 'failed') await writeStickThumbOptions(project);
+        if (!thumb || (thumb.state === 'failed' && !thumb.url)) await writeStickThumb(project);
       })().catch(() => undefined);
       void (async () => {
         const current = await loadStickCaption(project);

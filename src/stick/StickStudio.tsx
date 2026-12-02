@@ -476,9 +476,7 @@ function ReelView({ projectId, info, onNew, onSettings, onLost, onHome }: { proj
   }
 
   const ready = data.render?.state === 'ready' && data.render.url;
-  // The video file changes when the thumbnail is added to its end: a new address, so the browser does not show the cached one.
-  const version = data.thumbnail?.appendedAt ? `v=${data.thumbnail.appendedAt}` : '';
-  const videoUrl = ready ? `${data.render!.url}${version ? `?${version}` : ''}` : '';
+  const videoUrl = ready ? data.render!.url! : '';
   const making = planning || rendering || picturing;
   const stepClass = (state: 'done' | 'running' | 'todo' | 'failed') => `pr-step ${state === 'todo' ? '' : state}`;
   const planState = planning ? 'running' : data.plan?.state === 'failed' ? 'failed' : data.planned === false ? 'todo' : 'done';
@@ -518,7 +516,7 @@ function ReelView({ projectId, info, onNew, onSettings, onLost, onHome }: { proj
 
       {ready && (
         <section className="pr-card">
-          <video ref={video} className="pr-video" src={`${data.render!.url}?inline=1${version ? `&${version}` : ''}`} controls playsInline preload="metadata" />
+          <video ref={video} className="pr-video" src={`${data.render!.url}?inline=1`} controls playsInline preload="metadata" />
           <div className="pr-actions">
             <a className="pr-btn primary" href={videoUrl}>Download MP4</a>
             <button type="button" className="pr-btn" disabled={making} onClick={() => { setEditing(!editing); setDraft(data.draft); }}>{editing ? 'Close editing' : 'Edit scenes & look'}</button>
@@ -526,7 +524,7 @@ function ReelView({ projectId, info, onNew, onSettings, onLost, onHome }: { proj
           {data.render!.creditsUrl && <a className="pr-btn small text" href={data.render!.creditsUrl}>Sound credits (credits.txt)</a>}
         </section>
       )}
-      {ready && !making && <PostPanel key={videoUrl} projectId={projectId} videoUrl={videoUrl} initial={data.caption} thumbnail={data.thumbnail} onVideoChanged={() => void refresh()} postedAt={data.postedAt} />}
+      {ready && !making && <PostPanel key={videoUrl} projectId={projectId} videoUrl={videoUrl} initial={data.caption} thumbnail={data.thumbnail} postedAt={data.postedAt} />}
 
       {(editing || (!ready && !making)) && (
         <>
