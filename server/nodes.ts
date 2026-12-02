@@ -17,7 +17,11 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Request, Response } from 'express';
 
-export type NodeInfo = { platform: string; arch: string; cpus: number; cpuModel: string; memoryGb: number; hostname: string; encoder: string; version: string; busy?: boolean };
+export type NodeInfo = { platform: string; arch: string; cpus: number; cpuModel: string; memoryGb: number; hostname: string; encoder: string; version: string; busy?: boolean;
+  /** Has Chrome and the Claude/Codex CLI, so it can make ChatGPT pictures for reels sent to it (undefined: an older app). */
+  chatgpt?: boolean;
+  /** Which CLIs can drive its Chrome ('claude', 'codex'): a picture job goes only where the hub's chosen one is. */
+  chatgptEngines?: string[] };
 export type NodeRecord = { id: string; name: string; tokenHash: string; createdAt: string; enabled: boolean };
 type Registry = { nodes: NodeRecord[]; defaultRenderOn: string; hubRenders: boolean };
 export type Roots = { data: string; config: string; repo: string; home: string };
@@ -85,6 +89,8 @@ export async function nodeFromRequest(req: Request) {
   if (!token.startsWith('prn_')) return null;
   const hash = hashToken(token); return (await loadRegistry()).nodes.find((node) => node.tokenHash === hash && node.enabled) ?? null;
 }
+/** What a render computer last reported about itself (undefined until it has polled since the hub started). */
+export const nodeInfo = (nodeId: string) => live.get(nodeId)?.info;
 const isOnline = (nodeId: string) => Date.now() - (live.get(nodeId)?.lastSeen ?? 0) < ONLINE_MS;
 
 /** Everything the Computers page shows. */

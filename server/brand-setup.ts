@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { brandDir } from './brand-theme.js';
+import { HOST_KIND } from './chatgpt-images.js';
 
 const exec = promisify(execFile);
 
@@ -245,8 +246,8 @@ export async function defaultFlowAccount() {
 /** What the browser session is told for animating the keyframes in Google Flow (from story-reels' flow.md). */
 export function flowPrompt(options: { clips: Array<{ id: string; upload: string; output: string; motion: string }>; account: string; downloads: string }) {
   return [
-    'Animate end-screen pictures in Google Flow (https://labs.google/fx/tools/flow) in Chrome on THIS Linux computer, through Claude in Chrome, and save each clip to its exact path.',
-    'Browser: list_connected_browsers and select the Linux browser on this computer; tabs_context_mcp; open ONE new tab and close it at the end.',
+    `Animate end-screen pictures in Google Flow (https://labs.google/fx/tools/flow) in Chrome on THIS ${HOST_KIND}, through Claude in Chrome, and save each clip to its exact path.`,
+    `Browser: list_connected_browsers and select the ${HOST_KIND} browser on this computer; tabs_context_mcp; open ONE new tab and close it at the end.`,
     `1. Account: click the avatar (top right) and read the email and the Flow credits. ${options.account ? `Use ONLY ${options.account}: if another account shows, use "Switch account" to that exact email (already signed in in this Chrome). If it is not signed in or has fewer than ${options.clips.length * 6 * 2} credits, stop and report it; never use another account.` : 'Any signed-in account with enough credits may be used.'} Close the menu. Create a "New project".`,
     '2. Settings chip in the bottom bar: Video, Frames, 9:16, model "Omni 1.2 Flash" (or the newest Omni Flash), 720p, outputs x1, length 6 s. Length is a slider input[type=range] (value = seconds - 3): focus it in JS and press ArrowLeft/ArrowRight; clicking moves it to the click point. Read the chip text before every generation and never generate with wrong settings.',
     '3. Upload the pictures: Flow\'s file input is made on demand. Add a helper input[type=file] (id claudeHelper, multiple, fixed position, aria-label "claude helper files"), fill it with file_upload with the files listed below (they are inside this session\'s folder), then patch HTMLInputElement.prototype.click so a click on any other file input fills it from window.__claudeFile and dispatches change instead of opening the picker. Click the "Start" frame slot, then for each file set window.__claudeFile and click "Upload media"; wait ~7 s each. Close the picker.',

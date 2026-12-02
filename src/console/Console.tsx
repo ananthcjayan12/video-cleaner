@@ -546,7 +546,7 @@ function ComputersPage({ act }: { act: (work: () => Promise<string>) => Promise<
   return (
     <>
       <header className="oc-head"><h1>Computers</h1></header>
-      <p className="oc-muted">Reels are rendered one at a time per computer. This laptop keeps all reels, accounts and settings; other computers only render (cutting, captions, the final video and stick-figure videos) and send the result back.</p>
+      <p className="oc-muted">Reels are rendered one at a time per computer. This laptop keeps all reels, accounts and settings; other computers render (cutting, captions, the final video and stick-figure videos) and send the result back. When a reel names one computer, that computer also makes the reel's ChatGPT pictures and draws its stick scenes, if it shows "ChatGPT" below (Chrome signed in to ChatGPT, with Claude in Chrome).</p>
       <section className="oc-card">
         <div className="oc-card-head"><h2>Where new reels render</h2>{data.waiting > 0 && <span className="oc-pill">{data.waiting} waiting</span>}</div>
         <select value={data.defaultRenderOn} aria-label="Default render computer" onChange={(e) => void run(async () => { await api.setRenderDefault(e.target.value); return 'Saved.'; })}>
@@ -554,7 +554,7 @@ function ComputersPage({ act }: { act: (work: () => Promise<string>) => Promise<
           <option value="hub">Only this laptop</option>
           {data.computers.filter((c) => !c.hub).map((c) => <option key={c.id} value={c.id}>Only {c.name}</option>)}
         </select>
-        <small className="oc-muted"> "Any free computer" uses the next free one, and keeps a reel's steps on the computer that already has its files.</small>
+        <small className="oc-muted"> "Any free computer" uses the next free one, and keeps a reel's steps on the computer that already has its files. "Only …" a render computer also sends it the ChatGPT pictures and stick drawing.</small>
       </section>
       <section className="oc-card">
         <div className="oc-card-head"><h2>Render computers</h2></div>
@@ -567,7 +567,7 @@ function ComputersPage({ act }: { act: (work: () => Promise<string>) => Promise<
               <tr key={c.id}>
                 <td><b>{c.name}</b>{c.info && <><br /><small className="oc-muted">{OS_LABEL[c.info.platform] ?? c.info.platform} · {c.info.hostname}</small></>}</td>
                 <td><span className={`oc-status ${state.tone}`}>{state.label}</span>{outdated && <><br /><small className="oc-muted">⚠ app version {c.info!.version}, hub {hubVersion}: update it</small></>}</td>
-                <td>{c.info ? <small>{ENCODER_LABEL[c.info.encoder] ?? c.info.encoder} · {c.info.cpus} cores · {c.info.memoryGb} GB<br /><span className="oc-muted">{c.info.cpuModel}</span></small> : <small className="oc-muted">—</small>}</td>
+                <td>{c.info ? <small>{ENCODER_LABEL[c.info.encoder] ?? c.info.encoder} · {c.info.cpus} cores · {c.info.memoryGb} GB{c.info.chatgpt ? ` · ChatGPT (${(c.info.chatgptEngines ?? []).join(', ')})` : ''}<br /><span className="oc-muted">{c.info.cpuModel}</span></small> : <small className="oc-muted">—</small>}</td>
                 <td><small>{c.tasks.map((t, i) => <span key={i}>{t.detail || t.kind}{typeof t.progress === 'number' && t.progress > 0 && t.progress < 1 ? ` · ${Math.round(t.progress * 100)}%` : ''}<br /></span>)}</small></td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   <button type="button" className="oc-btn small" onClick={() => void run(async () => { await api.updateComputer(c.id, { enabled: !c.enabled }); return c.enabled ? `${c.name} will not get new renders.` : `${c.name} is on.`; })}>{c.enabled ? 'Turn off' : 'Turn on'}</button>

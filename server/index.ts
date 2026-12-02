@@ -1,4 +1,4 @@
-import { listStickFacePacks, loadStickDraft, makeStickDraft, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, type StickRender } from './stick-reel.js';
+import { listStickFacePacks, loadStickDraft, makeStickDraft, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, type StickDraft, type StickRender } from './stick-reel.js';
 import { planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs } from './stick-source.js';
@@ -8,7 +8,7 @@ import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, typ
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
-import { addNode, computersView, configureHub, machineInfo, NodeLostError, nodeName, nodeRoutes, pool as renderPool, renderChoices, runOnNode, updateRegistry, type Roots } from './nodes.js';
+import { addNode, computersView, configureHub, machineInfo, NodeLostError, nodeInfo, nodeName, nodeRoutes, pool as renderPool, renderChoices, runOnNode, toReal, toVirtual, updateRegistry, type Roots } from './nodes.js';
 import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -93,7 +93,7 @@ import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { addExtraReels, limitThisMonth, addMember, allowedProfiles, createWorkspace, effectiveProfile, loadWorkspaces, memberAuth, memberRoute, normalizeUsername, PERSONAL_WORKSPACE, reelsThisMonth, removeMember, saveWorkspaces, sessionUsername, updateWorkspace, type SessionUser, type Workspace } from './workspaces.js';
 import { verifyAccessJwt } from './access.js';
-import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, runBrowserSession, type BrowserEngine, type ChatGptImageRequest } from './chatgpt-images.js';
+import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHere, runBrowserSession, setChatGptRouter, type BrowserEngine, type ChatGptImageRequest } from './chatgpt-images.js';
 import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, readCookie, SESSION_COOKIE, SESSION_DAYS, verifySession } from './auth.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
 import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage } from './auto-reel.js';
@@ -1936,8 +1936,9 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
         draft = await saveStickDraft(project, { ...draft, ...(account ? { faces: accountFacePack(account.id) } : {}) });
         if ((draft.style ?? 'classic') === 'cinematic' && !draft.set) { say('Stick set and photos in ChatGPT…'); await (await startStickPictures(project)).done; draft = await loadStickDraft(project); }
         say('Drawing the stick scenes…');
-        await renderStickReel({ project, draft, visual: path.join(dir, 'hybrid-stick-visual.mp4'), output, chromeBin: await detectChromeBin(), assetBase: stickAssetBase(project.id), bare: true, accent: (await loadBrandTheme(projectWorkspaceId(project), pack)).ribbon,
-          ffmpeg: (args) => run(settings.ffmpegBin!, args, undefined, 600_000), progress: (value, detail) => note(`Stick scenes ${Math.round(value * 100)}%${detail ? ` · ${detail}` : ''}`) });
+        const accent = (await loadBrandTheme(projectWorkspaceId(project), pack)).ribbon;
+        const drawn = await onChosenComputer(project, 'stick scenes', { kind: 'hybrid-stick', payload: { accent, workspace: await workspaceFor(projectWorkspaceId(project)) } }, (detail) => note(`Stick scenes · ${detail}`));
+        if (!drawn) await drawHybridStick(project, draft, accent, settings.ffmpegBin!, (value, detail) => note(`Stick scenes ${Math.round(value * 100)}%${detail ? ` · ${detail}` : ''}`));
       }
       for (const seg of stick) { seg.file = output; }
     }
@@ -1947,6 +1948,71 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     note(`${p.segments.length - missing}/${p.segments.length} visuals ready${missing ? ` (${missing} on the plain background)` : ''}`);
   }, async () => { plan = await loadHybridPlan(dir); });
 }
+
+/** Hybrid reels: draw the planned stick scenes bare (no chapter tracker) on this computer, to auto/hybrid-stick.mp4. */
+async function drawHybridStick(project: Project, draft: StickDraft, accent: string | undefined, ffmpegBin: string, progress: (value: number, detail?: string) => void, signal?: AbortSignal) {
+  const dir = path.join(project.workDir, 'auto');
+  await renderStickReel({ project, draft, visual: path.join(dir, 'hybrid-stick-visual.mp4'), output: path.join(dir, 'hybrid-stick.mp4'), chromeBin: await detectChromeBin(), assetBase: stickAssetBase(project.id), bare: true, accent, signal,
+    ffmpeg: (args) => run(ffmpegBin, args, undefined, 600_000), progress });
+}
+
+// ---- Heavy steps on the computer the owner picked
+// When a reel's "Render on" (or the Computers page default) names a render computer, that computer also makes the
+// reel's ChatGPT pictures (in its own Chrome) and draws its stick scenes; the hub keeps the light work (director, Modal,
+// transcription). "Any free computer" and "This laptop" keep everything except the render steps on the hub, as before.
+/** A stick render's "Render on" while it runs, so its ChatGPT pictures follow it. */
+const stickRenderOn = new Map<string, string>();
+/** The render computer the owner picked for this reel, or undefined (any free computer / the hub / switched off). */
+async function chosenComputer(project: Project, needs?: { chatgpt: BrowserEngine['provider'] }) {
+  if (IS_NODE) return undefined;
+  const choices = await renderChoices();
+  let want = autoJobs.get(project.id)?.options.renderOn || stickRenderOn.get(project.id) || choices.defaultRenderOn;
+  if (want === 'default') want = choices.defaultRenderOn;
+  if (!want || want === 'auto' || want === 'hub') return undefined;
+  if (!choices.options.some((option) => option.id === want)) return undefined; // removed or switched off
+  if (needs) { // no Chrome, or not the CLI the hub drives ChatGPT with: make the pictures here
+    const info = nodeInfo(want);
+    if (info?.chatgpt === false || (info?.chatgptEngines && !info.chatgptEngines.includes(needs.chatgpt))) return undefined;
+  }
+  return want;
+}
+/** Runs one heavy step on the chosen computer and waits for its files; false = no computer chosen (or it went away): do it here. */
+async function onChosenComputer(project: Project, label: string, spec: { kind: string; payload: unknown; include?: string[] }, onUpdate: (detail: string) => void, options: { needs?: { chatgpt: BrowserEngine['provider'] }; signal?: AbortSignal } = {}) {
+  const nodeId = await chosenComputer(project, options.needs); if (!nodeId) return false as const;
+  const name = await nodeName(nodeId);
+  const lease = await renderPool.acquire(nodeId, { label: `${project.name} · ${label}`, stopped: () => Boolean(options.signal?.aborted), onPosition: (ahead) => { if (ahead) onUpdate(`Waiting for ${name} (online and free)…`); } });
+  if (lease.slot !== nodeId) { lease.release(); return false as const; }
+  try {
+    onUpdate(`On ${name}…`);
+    const include = [...new Set([...await nodeFilesFor(project), ...(spec.include ?? [])])];
+    const { result } = await runOnNode(nodeId, { kind: spec.kind, projectId: project.id, payload: spec.payload, include, writable: [projectVirtual(project)] },
+      { signal: options.signal, onUpdate: (detail) => { if (detail) onUpdate(`${name}: ${detail}`); } });
+    return { result, name };
+  } catch (error) {
+    if (error instanceof NodeLostError && !options.signal?.aborted) { console.error(`Reel ${project.id}: ${error.message} Doing ${label} on the hub.`); onUpdate(`${name} stopped answering: doing it here`); return false as const; }
+    throw error;
+  } finally { lease.release(); }
+}
+type RemotePictureRequest = Omit<ChatGptImageRequest, 'outputPath' | 'references'> & { outputPath: string; references?: string[] };
+/** Every ChatGPT picture job for a reel goes through here: sent to the chosen computer, or made on this one. */
+setChatGptRouter(async (options) => {
+  if (IS_NODE) return undefined;
+  const inside = (dir: string, file: string) => { const rel = path.relative(dir, file); return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel); };
+  const project = [...projects.values()].find((candidate) => options.requests.every((request) => inside(candidate.workDir, request.outputPath)));
+  if (!project) return undefined; // not a reel's pictures (brand setup, a customer's faces): stay on the hub
+  const roots = localRoots(); const virtual = (file: string) => toVirtual(roots, file);
+  const requests = options.requests.map((request) => ({ ...request, outputPath: virtual(request.outputPath), references: request.references?.map(virtual) }));
+  if (requests.some((request) => !request.outputPath || request.references?.some((file) => !file))) return undefined;
+  const sent = await onChosenComputer(project, 'ChatGPT pictures', {
+    kind: 'chatgpt-images', include: requests.flatMap((request) => (request.references ?? []) as string[]),
+    payload: { engine: { provider: options.engine.provider, model: options.engine.model, effort: options.engine.effort }, requests, batch: options.batch, timeoutMs: options.timeoutMs, workDir: virtual(options.workDir) },
+  }, (detail) => options.onLine?.(detail), { needs: { chatgpt: options.engine.provider }, signal: options.signal });
+  if (!sent) return undefined;
+  const back = sent.result as { made: string[]; lastMessage: string; logPath?: string };
+  const made: ChatGptImageRequest[] = [];
+  for (const request of options.requests) if (back.made.includes(request.id) && await fs.stat(request.outputPath).then((stat) => stat.size > 50_000, () => false)) made.push(request);
+  return Object.assign(made, { lastMessage: back.lastMessage ?? '', logPath: back.logPath ? toReal(roots, back.logPath) : '' });
+});
 
 /** The hybrid reel's edit step: segments -> auto/video.mp4, the narration mastered once, and the files the finish reads. */
 async function buildHybridBase(project: Project, dir: string, python: string, ffmpegBin: string, W: number, H: number, note: (detail: string) => void) {
@@ -2811,6 +2877,7 @@ async function startStickRender(project: Project, input?: unknown, options: { he
         // One render per computer: this laptop or a render computer (owner console → Computers).
         if (!IS_NODE && !options.here) {
           const want = options.renderOn || (await renderChoices()).defaultRenderOn;
+          if (options.renderOn) stickRenderOn.set(project.id, options.renderOn);
           const lease = await renderPool.acquire(want, { label: `${project.name} · stick reel`, stopped: () => abort.signal.aborted, onPosition: (ahead) => { if (ahead) job.stage = `Waiting for a free computer (${ahead} in line)…`; } });
           release = lease.release;
           if (lease.slot !== 'hub') {
@@ -2845,7 +2912,7 @@ async function startStickRender(project: Project, input?: unknown, options: { he
       } finally {
         release();
         await fs.rm(temporary, { force: true }).catch(() => undefined);
-        if (stickRenderAborts.get(project.id) === abort) stickRenderAborts.delete(project.id);
+        if (stickRenderAborts.get(project.id) === abort) { stickRenderAborts.delete(project.id); stickRenderOn.delete(project.id); }
       }
     })();
     return { job, done };
@@ -2872,8 +2939,9 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
     // Owner only: which computer renders it (owner console → Computers); customers' reels use the owner's default.
     renderOn: isAdmin(res) && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : undefined,
   };
-  // Hybrid AI reel (owner only for now): a narration, no camera; made on this computer (Modal + ChatGPT + stick render).
-  if (req.body?.hybrid && isAdmin(res)) Object.assign(options, { hybrid: hybridSwitchesFrom(req.body.hybrid), broll: false, review: false, imageProvider: 'chatgpt', renderOn: 'hub' });
+  // Hybrid AI reel (owner only for now): a narration, no camera. Modal and the director run on the hub; ChatGPT, the stick
+  // drawing and the render steps run on the computer the owner picked (else the hub).
+  if (req.body?.hybrid && isAdmin(res)) Object.assign(options, { hybrid: hybridSwitchesFrom(req.body.hybrid), broll: false, review: false, imageProvider: 'chatgpt', renderOn: options.renderOn ?? 'hub' });
   const job = newAutoJob(options); job.profile = context.profile;
   startAutoRun(project, job, context);
   res.status(202).json(jobView(res, job));
@@ -3208,6 +3276,25 @@ async function reloadProject(id: string) { projects.delete(id); brollPlans.delet
 const NODE_JOB_FIELDS = ['finalSeconds', 'sourceSeconds', 'outputPath', 'downloadUrl', 'previewUrl', 'coverSeconds', 'outroSeconds'] as const;
 /** What a render computer can do for the hub (server/node-agent.ts calls these after copying the files). */
 const nodeHandlers: Record<string, TaskHandler> = {
+  // ChatGPT pictures for a reel whose owner picked this computer (Chrome here, signed in to ChatGPT, with Claude in Chrome).
+  'chatgpt-images': async (task, ctx) => {
+    const { engine, requests, batch, timeoutMs, workDir } = task.payload as { engine: Pick<BrowserEngine, 'provider' | 'model' | 'effort'>; requests: RemotePictureRequest[]; batch?: boolean; timeoutMs?: number; workDir?: string | null };
+    const project = await reloadProject(task.projectId);
+    const roots = localRoots(); const here = picturesEngine(await resolvedSettings());
+    const local = requests.map((request) => ({ ...request, outputPath: toReal(roots, request.outputPath), references: request.references?.map((file) => toReal(roots, file)) }));
+    const made = await generateChatGptImagesHere({ engine: { ...here, provider: engine.provider, model: engine.model, effort: engine.effort }, workDir: workDir ? toReal(roots, workDir) : project.workDir,
+      requests: local, batch, timeoutMs, signal: ctx.signal, onLine: (line) => ctx.update(line.slice(0, 160)) });
+    return { made: made.map((request) => request.id), lastMessage: made.lastMessage, logPath: made.logPath ? toVirtual(roots, made.logPath) ?? '' : '' };
+  },
+  // A hybrid reel's stick scenes, drawn here (Chrome + Remotion are the memory-heavy part of a hybrid reel).
+  'hybrid-stick': async (task, ctx) => {
+    const { accent, workspace } = task.payload as { accent?: string; workspace?: Workspace };
+    if (workspace?.id) nodeWorkspaces.set(workspace.id, workspace);
+    const project = await reloadProject(task.projectId);
+    const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found on this computer.');
+    await drawHybridStick(project, await loadStickDraft(project), accent, settings.ffmpegBin, (value, detail) => ctx.update(`${Math.round(value * 100)}%${detail ? ` · ${detail}` : ''}`, value), ctx.signal);
+    return { ok: true };
+  },
   'auto-stage': async (task, ctx) => {
     const { job, workspace } = task.payload as { job: AutoJob; workspace?: Workspace };
     if (workspace?.id) nodeWorkspaces.set(workspace.id, workspace);
@@ -3249,7 +3336,11 @@ for (const project of projects.values()) {
 }
 // A second copy of the app (a test on another port) shares the projects folder and must not pick up the live app's reels.
 if (!process.env.VIDEO_CLEANER_NO_RESUME && !IS_NODE) { await resumeAutoJobs(); void backfillPhonePreviews(); }
-if (IS_NODE) startNodeAgent({ hubUrl: HUB_URL, token: NODE_TOKEN, roots: localRoots(), handlers: nodeHandlers, info: async () => machineInfo((await resolvedSettings()).ffmpegBin, REPO_DIR) });
+if (IS_NODE) startNodeAgent({ hubUrl: HUB_URL, token: NODE_TOKEN, roots: localRoots(), handlers: nodeHandlers, info: async () => {
+  const settings = await resolvedSettings();
+  const engines = await detectChromeBin() ? [...(settings.claudeBin ? ['claude'] : []), ...(settings.codexBin ? ['codex'] : [])] : [];
+  return { ...await machineInfo(settings.ffmpegBin, REPO_DIR), chatgpt: engines.length > 0, chatgptEngines: engines };
+} });
 warmCaptionRenderer(os.tmpdir());
 if (process.env.NODE_ENV === 'production') { const distDir = path.resolve('dist'); app.use(express.static(distDir)); app.use((_req, res) => res.sendFile(path.join(distDir, 'index.html'))); }
 app.listen(PORT, '127.0.0.1', () => { console.log(`Video Cleaner local server: http://127.0.0.1:${PORT} · ${projects.size} local project${projects.size === 1 ? '' : 's'} restored`); });

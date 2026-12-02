@@ -144,12 +144,15 @@ export function startNodeAgent(options: { hubUrl: string; token: string; roots: 
       const manifest = await mirror(task, ctx);
       const now = new Date(); await fs.utimes(path.join(options.roots.data, 'projects', task.projectId), now, now).catch(() => undefined); // keeps the copy from the 3-day sweep
       const before = await buildManifest(options.roots, manifest.mirror, SKIP_UP);
+      const copied = Date.now();
       const result = await handler(task, ctx);
       if (abort.signal.aborted) throw new Error('Stopped');
+      const ran = Date.now();
       await sendBack(task, ctx, before, manifest.mirror);
       const mapped = result === undefined ? undefined : JSON.parse(ctx.toHubText(JSON.stringify(result)));
       await call('POST', `/api/node/tasks/${task.id}/finish`, { ok: true, result: mapped });
-      log(`task ${task.id.slice(0, 8)}: done in ${Math.round((Date.now() - started) / 1000)} s`);
+      const seconds = (from: number, to: number) => Math.round((to - from) / 1000);
+      log(`task ${task.id.slice(0, 8)}: done in ${seconds(started, Date.now())} s (copy ${seconds(started, copied)} s, ${task.kind} ${seconds(copied, ran)} s, send ${seconds(ran, Date.now())} s)`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error); log(`task ${task.id.slice(0, 8)}: failed: ${message.slice(0, 500)}`);
       await call('POST', `/api/node/tasks/${task.id}/finish`, { ok: false, error: `${message}`.slice(0, 2000) }).catch(() => undefined);

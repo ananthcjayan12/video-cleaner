@@ -16,8 +16,12 @@ export type ChatGptImageRequest = {
   designed?: boolean;
 };
 
+/** What to call this computer in browser prompts ("Mac", "Linux computer"), so the session picks the right Chrome. */
+export const HOST_KIND = process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows PC' : 'Linux computer';
+const HOST_SHORT = process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows' : 'Linux';
+
 const BROWSER_NOTES = `ChatGPT tricks that work (learned the hard way):
-- Use Chrome on THIS Linux computer (the one whose Downloads folder is ${path.join(os.homedir(), 'Downloads')}). If several browsers are connected, select the Linux one.
+- Use Chrome on THIS ${HOST_KIND} (the one whose Downloads folder is ${path.join(os.homedir(), 'Downloads')}). If several browsers are connected, select the ${HOST_SHORT} one.
 - Open one new tab at https://chatgpt.com and use it for the whole job; close it at the end. Use the normal Chat mode (not Codex/Work).
 - The message box may hold a half-typed draft: clear it first. For long prompts focus #prompt-textarea (or [contenteditable=true]) and use document.execCommand('insertText', false, text), then press Return.
 - Ask for exactly ONE image per message and wait until it has finished rendering (poll every ~20-40 s; one javascript call must not wait longer than ~40 s).
@@ -90,7 +94,7 @@ export type BrowserEngine = { provider: 'claude' | 'codex'; model?: string; effo
 export const DEFAULT_PICTURES_ENGINE = { provider: 'claude' as const, model: 'claude-sonnet-5-5', effort: 'medium' };
 
 const CODEX_BROWSER = `You are running this job in Codex. Use the installed Codex Chrome/browser plugin and its documented tools for all
-browser work. Select the owner's Chrome on this Linux machine with ChatGPT signed in. The notes below were written for
+browser work. Select the owner's Chrome on this ${HOST_KIND} with ChatGPT signed in. The notes below were written for
 Claude in Chrome; use the equivalent Codex browser operations. Use one new tab for the job and close it at the end. If
 Codex's browser connection is unavailable, stop with a clear error naming that connection; never claim images were
 generated without checking the actual saved files.`;
@@ -106,9 +110,27 @@ export function browserEngineArgs(engine: BrowserEngine, prompt: string) {
     ...(engine.model ? ['--model', engine.model] : []), ...(engine.effort ? ['--effort', engine.effort] : [])] };
 }
 
-export async function generateChatGptImages(options: { engine: BrowserEngine; workDir: string; requests: ChatGptImageRequest[]; timeoutMs?: number; onLine?: (text: string) => void; signal?: AbortSignal;
+export type ChatGptImageOptions = { engine: BrowserEngine; workDir: string; requests: ChatGptImageRequest[]; timeoutMs?: number; onLine?: (text: string) => void; signal?: AbortSignal;
   /** One message for up to 10 separate pictures (see chatGptBatchPrompt); ignored when a request has references. */
-  batch?: boolean }) {
+  batch?: boolean };
+export type ChatGptImageResult = ChatGptImageRequest[] & { lastMessage: string; logPath: string };
+/**
+ * The hub can send a picture job to the render computer the owner picked (its Chrome and ChatGPT do the work there).
+ * The router resolves with the result when it sent the job, or undefined to make the pictures on this computer.
+ */
+export type ChatGptRouter = (options: ChatGptImageOptions) => Promise<ChatGptImageResult | undefined>;
+let router: ChatGptRouter | undefined;
+export function setChatGptRouter(next: ChatGptRouter | undefined) { router = next; }
+
+export async function generateChatGptImages(options: ChatGptImageOptions): Promise<ChatGptImageResult> {
+  if (!options.requests.length) return Object.assign([] as ChatGptImageRequest[], { lastMessage: '', logPath: '' });
+  const routed = router ? await router(options) : undefined;
+  if (routed) return routed;
+  return generateChatGptImagesHere(options);
+}
+
+/** Make the pictures in Chrome on this computer. */
+export async function generateChatGptImagesHere(options: ChatGptImageOptions): Promise<ChatGptImageResult> {
   if (!options.requests.length) return Object.assign([] as ChatGptImageRequest[], { lastMessage: '', logPath: '' });
   await Promise.all(options.requests.map((r) => fs.mkdir(path.dirname(r.outputPath), { recursive: true })));
   // Every run keeps its full transcript next to the pictures, so a failure can always be explained.

@@ -67,9 +67,11 @@ async function madeByX264(ffmpegBin: string, file: string) {
   return stdout.includes('x264');
 }
 const VAAPI = process.env.VIDEO_CLEANER_VAAPI_DEVICE ?? '/dev/dri/renderD128';
-/** Encoder arguments matching how `like` was made (Quick Sync at `qp`, or x264 superfast at `crf`), so the parts can be joined without re-encoding. */
+/** Encoder arguments matching how `like` was made (Quick Sync at `qp`, VideoToolbox on a Mac, or x264 superfast at `crf`), so the parts can be joined without re-encoding. */
 async function encoderLike(ffmpegBin: string, like: string, quality: number) {
   if (await madeByX264(ffmpegBin, like)) return { pre: [] as string[], up: '', out: ['-c:v', 'libx264', '-preset', 'superfast', '-crf', String(quality), '-pix_fmt', 'yuv420p'] };
+  // A Mac render computer made it with VideoToolbox (same bit rates as auto_edit.py shots / auto_composite.py full).
+  if (process.platform === 'darwin') return { pre: [] as string[], up: '', out: ['-c:v', 'h264_videotoolbox', '-b:v', quality <= 17 ? '24M' : '14M', '-allow_sw', '1', '-pix_fmt', 'yuv420p'] };
   return { pre: ['-vaapi_device', VAAPI], up: ',format=nv12,hwupload', out: ['-c:v', 'h264_vaapi', '-qp', String(quality)] };
 }
 /** The H.264 headers (SPS/PPS) of a file, to check that two parts can be joined by copying. */

@@ -792,6 +792,8 @@ export async function renderStickReel(options: {
     inputProps,
     browserExecutable,
     codec: 'h264',
+    // Mac: encode the drawn frames with VideoToolbox (Apple's media engine) instead of x264 on the CPU.
+    ...(process.platform === 'darwin' && process.env.VIDEO_CLEANER_NO_HW_ENCODE !== '1' ? { hardwareAcceleration: 'if-possible' as const } : {}),
     muted: true,
     scale,
     chromiumOptions: withGl ? { gl: withGl } : undefined,

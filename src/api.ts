@@ -182,7 +182,7 @@ export type MotionScenePatch = {
   headline?: string; subhead?: string; items?: MotionItem[]; designBrief?: string;
 };
 
-export type ComputerInfo = { platform: string; arch: string; cpus: number; cpuModel: string; memoryGb: number; hostname: string; encoder: string; version: string; busy?: boolean };
+export type ComputerInfo = { platform: string; arch: string; cpus: number; cpuModel: string; memoryGb: number; hostname: string; encoder: string; version: string; busy?: boolean; chatgpt?: boolean; chatgptEngines?: string[] };
 export type Computer = { id: string; name: string; hub: boolean; enabled: boolean; online: boolean; busy: boolean; info: ComputerInfo | null; lastSeen: number | null; createdAt?: string; tasks: Array<{ kind: string; projectId?: string; detail?: string; progress?: number }> };
 export type ComputersData = { defaultRenderOn: string; waiting: number; computers: Computer[]; publicUrl: string };
 export type RenderChoices = { defaultRenderOn: string; options: Array<{ id: string; name: string; online?: boolean }> };

@@ -145,7 +145,7 @@ cat > ~/Library/LaunchAgents/in.practireel.render-node.plist <<EOF
   <key>WorkingDirectory</key><string>$HOME/video-cleaner</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>$HOME/Library/Logs/practireel-render-node.log</string>
   <key>StandardErrorPath</key><string>$HOME/Library/Logs/practireel-render-node.log</string>
 </dict>
@@ -160,6 +160,8 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/in.practireel.render-nod
 launchctl print gui/$(id -u)/in.practireel.render-node | grep -E 'state|pid'
 tail -f ~/Library/Logs/practireel-render-node.log
 ```
+
+Keep `ProcessType` as `Interactive`. With `Background`, macOS keeps the job on the slow efficiency cores: on an M1 a 53 s stick reel took 15 minutes instead of 2.
 
 The service keeps the Mac awake while it runs (`caffeinate`), but only while you're logged in. If the lid is closed on battery, the Mac still sleeps. Keep it plugged in for long renders.
 
@@ -199,4 +201,9 @@ launchctl kickstart -k gui/$(id -u)/in.practireel.render-node
   - with "Any free computer", the hub renders that step itself;
   - with a fixed choice, the step fails and the reel can be started again.
 - **Forcing CPU encoding:** set `VIDEO_CLEANER_NO_HW_ENCODE=1` in `~/.practireel-node.env`.
-- **What stays on the hub:** all AI steps, ChatGPT pictures and covers (they use the hub's logged-in Chrome and Claude/Codex). A render computer needs no AI logins or API keys.
+- **What stays on the hub:** the director and other text AI, transcription, Modal talking heads and voice. A render computer needs no API keys.
+- **ChatGPT pictures on a render computer:** when a reel (or the Computers page default) is set to **Only** one render computer, that computer also makes the reel's ChatGPT pictures and covers and draws a hybrid reel's stick scenes. It needs:
+  - Google Chrome signed in to chatgpt.com, with the **Claude in Chrome** extension connected, and kept open;
+  - the Claude Code CLI (`npm i -g @anthropic-ai/claude-code`, then run `claude` once to log in).
+
+  The Computers page shows **ChatGPT** next to a computer that has Chrome and the CLI. A computer without them, "Any free computer" and "Only this laptop" keep the pictures on the hub. If the render computer stops answering during a picture job, the hub makes the pictures itself.
