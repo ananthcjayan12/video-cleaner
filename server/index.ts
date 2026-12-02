@@ -1,8 +1,10 @@
+import { appendThumbnail, availablePoses, buildThumbReviewPrompt, buildThumbWriterPrompt, cleanHeadline, cleanHeadlineOptions, cleanThumbPlan, drawStickThumbnail, stickScriptText, THUMB_REVIEW_SCHEMA, THUMB_WRITER_SCHEMA, thumbTextFrom, type HeadlineOption, type StickThumbText, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, type StickDraft, type StickRender } from './stick-reel.js';
-import { planStickReelWithAi } from './stick-planner.js';
+import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
+import { cleanDuoLines, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs } from './stick-source.js';
-import { accountFacePack, BUSINESS_AI_STYLE, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, MALE_VOICES, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, MALE_VOICES, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, type HybridPlan } from './hybrid-reel.js';
 import { EMOTIONS } from './emotion-sfx.js';
@@ -97,7 +99,7 @@ import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHe
 import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, readCookie, SESSION_COOKIE, SESSION_DAYS, verifySession } from './auth.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
 import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage } from './auto-reel.js';
-import { buildPackagePrompt, cleanPackage, extractCandidateFrames, FRAME_COUNT, framePaths, PACKAGE_SCHEMA } from './reel-package.js';
+import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, extractCandidateFrames, FRAME_COUNT, framePaths, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
 import { buildCaptionPhrases, type CaptionWordIn } from './captions.js';
 import { buildCleanPrompt, cleanIntensityValue, keptDuration, targetDurationValue, targetFeedback, type CleanNotes } from './clean.js';
 import { DEFAULT_GEMINI_STT_MODEL, sttProviderValue, transcribeAudio, type SttProvider } from './stt.js';
@@ -1555,10 +1557,34 @@ async function persistAutoJob(project: Project, job: AutoJob) {
 /** What the reel list shows for each reel: state, the step it is on, and the cover once it exists. */
 async function reelStatus(project: Project) {
   const job = autoJobs.get(project.id) ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
-  if (!job) return null;
+  if (!job) return stickReelStatus(project);
   const current = job.stages?.find((item) => item.state === 'running');
   const interrupted = !autoJobs.has(project.id) && (job.state === 'running' || job.state === 'review');
   return { state: interrupted ? 'failed' : job.state, step: current?.label, queuePosition: job.queuePosition, finishedAt: job.finishedAt, coverUrl: job.package?.thumbnailUrl, previewUrl: job.previewUrl };
+}
+/**
+ * Stick reels in the phone "My reels" list (2026-12-02: they showed as "Not started" with no cover): their render
+ * state, the video, and a cover still cut once from the finished video.
+ */
+async function stickReelStatus(project: Project) {
+  if (!await fs.access(path.join(project.workDir, 'stick-draft.json')).then(() => true, () => false)) return null;
+  const saved = stickJobs.get(project.id) ?? await fs.readFile(path.join(project.workDir, 'stick-render.json'), 'utf8').then((text) => JSON.parse(text) as StickRender).catch(() => null);
+  const working = stickPlans.get(project.id)?.state === 'running' || stickPictureJobs.get(project.id)?.state === 'running' || stickPlanAborts.has(project.id) || saved?.state === 'running';
+  const state = working ? 'running' as const : saved?.state === 'ready' ? 'completed' as const : saved?.state === 'failed' ? 'failed' as const : undefined;
+  const step = working ? (saved?.state === 'running' ? saved.stage : stickPictureJobs.get(project.id)?.state === 'running' ? 'Making the pictures' : 'Planning') : undefined;
+  let coverUrl: string | undefined;
+  const videoName = saved?.state === 'ready' && saved.url ? decodeURIComponent(saved.url.split('/').pop()!.split('?')[0]) : '';
+  if (videoName) {
+    const cover = path.join(exportsDir(project), 'stick-cover.jpg');
+    const video = path.join(exportsDir(project), path.basename(videoName));
+    const ffmpegBin = (await resolvedSettings()).ffmpegBin;
+    if (ffmpegBin && !await fs.access(cover).then(() => true, () => false) && await fs.access(video).then(() => true, () => false)) {
+      await run(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', '2', '-i', video, '-frames:v', '1', '-vf', 'scale=360:-2', cover], undefined, 30_000).catch(() => undefined);
+    }
+    if (await fs.access(cover).then(() => true, () => false)) coverUrl = `/api/projects/${project.id}/exports/stick-cover.jpg?inline=1`;
+    const thumb = await loadStickThumb(project); if (thumb?.state === 'ready' && thumb.approved && thumb.url) coverUrl = `${thumb.url}?inline=1`;
+  }
+  return { kind: 'stick' as const, state, step, coverUrl, previewUrl: saved?.state === 'ready' ? saved.url : undefined };
 }
 /** Customers do not see costs. */
 function jobView(res: express.Response, job: AutoJob): AutoJob { if (isAdmin(res)) return job; const { cost: _cost, ...rest } = job; return rest; }
@@ -2442,6 +2468,8 @@ async function saveAccountDraft(project: Project, input: unknown) {
 const scriptFromBody = (value: unknown): StickScript | undefined => {
   const input = value as { title?: unknown; lines?: unknown } | undefined;
   if (!input || !Array.isArray(input.lines)) return undefined;
+  const duo = cleanDuoLines((input as { duo?: unknown }).duo);
+  if (duo.length) return { title: String(input.title ?? '').slice(0, 80), lines: duo.map((l) => l.text), duo };
   const lines = input.lines.map((line) => String(line ?? '').trim()).filter(Boolean).slice(0, 30).map((line) => line.slice(0, 300));
   return lines.length ? { title: String(input.title ?? '').slice(0, 80), lines } : undefined;
 };
@@ -2538,12 +2566,18 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
   for (const [key, old] of scriptJobs) if (Date.now() - old.startedAt > 6 * 3600_000) scriptJobs.delete(key);
   const job: ScriptJob = { id: randomUUID(), state: 'running', startedAt: Date.now(), abort: new AbortController() }; scriptJobs.set(job.id, job);
   const concept = typeof req.body?.concept === 'string' ? req.body.concept.slice(0, 3000) : '';
-  const script = writeStickScript({
+  const previous = scriptFromBody(req.body?.previous);
+  const sourceText = (() => { const source = sourceFromBody(req.body?.source); return source ? sourceBrief(source) : undefined; })();
+  const script = req.body?.duo === true
+    ? writeDuoScript({ concept, seconds: Math.max(20, Math.min(90, Number(req.body?.seconds) || studio.scriptSeconds)), settings: studio, sourceText,
+      previous: previous?.duo ? { title: previous.title, duo: previous.duo as never } : undefined, feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
+      textConfig: settings, choice: textEngines(settings).script, workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal })
+    : writeStickScript({
     concept, seconds: Number(req.body?.seconds) || undefined,
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
     previous: scriptFromBody(req.body?.previous),
     sourceText: (() => { const source = sourceFromBody(req.body?.source); return source ? sourceBrief(source) : undefined; })(),
-    settings: studio, textConfig: settings, choice: textEngines(settings).script, workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal,
+    jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: textEngines(settings).script, workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal,
   });
   res.status(202).json({ job: { ...job, abort: undefined } });
   void script.then((value) => { if (job.state === 'running') Object.assign(job, { state: 'ready', script: value }); }, (error) => { if (job.state === 'running') Object.assign(job, { state: 'failed', error: job.abort?.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : String(error) }); });
@@ -2571,10 +2605,16 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
     try {
       const wav = path.join(work, 'voice.wav');
       job.stage = 'Recording the voice…';
-      await narrateScript({ lines: script.lines, settings: studio, apiKey: settings.geminiApiKey, outWav: wav, signal: job.abort!.signal, progress: (done, total) => { job.progress = Math.max(0.1, done / total * 0.9); job.stage = done < total ? (total > 1 ? `Recording part ${done + 1} of ${total}…` : 'Recording the voice…') : 'Finishing the voice…'; } });
+      if (script.duo?.length) {
+        // Duo: Jithu on Gemini (one take, studio settings), Vackachan on ElevenLabs v3 at 1.3x. Speed is already inside.
+        const dialogue = await makeDuoDialogue({ lines: cleanDuoLines(script.duo), studio, geminiApiKey: settings.geminiApiKey, elevenLabsApiKey: settings.elevenLabsApiKey ?? '',
+          cacheDir: path.join(ctx.dir, 'duo-takes'), outWav: wav, progress: (stage, done) => { job.stage = stage; job.progress = Math.max(0.05, done * 0.9); },
+          log: (message) => console.log(`[stick duo] ${job.id}: ${message}`) });
+        await fs.writeFile(path.join(work, 'duo.json'), JSON.stringify({ scenes: dialogue.scenes, words: dialogue.words, seconds: dialogue.seconds }));
+      } else await narrateScript({ lines: script.lines, settings: studio, apiKey: settings.geminiApiKey, outWav: wav, signal: job.abort!.signal, progress: (done, total) => { job.progress = Math.max(0.1, done / total * 0.9); job.stage = done < total ? (total > 1 ? `Recording part ${done + 1} of ${total}…` : 'Recording the voice…') : 'Finishing the voice…'; } });
       const slug = (script.title || 'ai-voice').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'ai-voice';
       const m4a = path.join(work, `${slug}.m4a`);
-      const tempo = Math.abs(studio.speed - 1) > 0.005 ? ['-af', `atempo=${studio.speed.toFixed(3)}`] : [];
+      const tempo = !script.duo?.length && Math.abs(studio.speed - 1) > 0.005 ? ['-af', `atempo=${studio.speed.toFixed(3)}`] : [];
       await run(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', wav, ...tempo, '-ar', '48000', '-c:a', 'aac', '-b:a', '160k', m4a], undefined, 120_000);
       await fs.writeFile(path.join(work, 'script.json'), JSON.stringify(script, null, 2));
       const size = (await fs.stat(m4a)).size;
@@ -2629,6 +2669,15 @@ app.get('/api/stick/narrate/:jobId/audio', studioRoute(async (req, res, ctx) => 
   res.setHeader('Accept-Ranges', 'bytes'); res.sendFile((await readUpload(await uploadsDir(), job.uploadId)).file);
 }));
 
+/** Duo voice → reel: put the dialogue's own scenes and word timings on the new project's draft (no transcription). */
+app.post('/api/stick/duo-draft', studioRoute(async (req, res, ctx) => {
+  const project = getProject(String(req.body?.projectId ?? '')); const id = String(req.body?.narrationId ?? '');
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('That duo voice was not found.');
+  const duo = JSON.parse(await fs.readFile(path.join(ctx.dir, 'narration', id, 'duo.json'), 'utf8')) as { scenes: unknown[]; words: unknown[] };
+  const studio = await loadStudioSettings(ctx.account); const current = await loadStickDraft(project);
+  res.json({ draft: await saveStickDraft(project, { ...current, version: 2, style: 'vackachan-jithu', faces: studio.faces, scenes: duo.scenes, words: duo.words,
+    music: studio.music, sfx: studio.sfx, useOpenverse: true, themeId: studio.themeId }) });
+}));
 /** Stop a background step: kind = source | script | narrate. Already-finished jobs are left as they are. */
 app.post('/api/stick/:kind/:jobId/cancel', studioRoute(async (req, res, ctx) => {
   const kind = routeParam(req.params.kind); const id = routeParam(req.params.jobId);
@@ -2675,6 +2724,189 @@ const stickRoute = (handler: (req: express.Request, res: express.Response, proje
     await handler(req, res, project);
   });
 
+// ---- Stick reel post caption (like clinic reels): written after each render, editable, copied/shared with the video.
+type StickCaption = { state: 'running' | 'ready' | 'failed'; caption: string; hashtags: string[]; credits?: string; error?: string };
+const stickCaptions = new Map<string, StickCaption>();
+const stickCaptionFile = (project: Project) => path.join(project.workDir, 'stick-caption.json');
+async function loadStickCaption(project: Project): Promise<StickCaption | null> {
+  const live = stickCaptions.get(project.id); if (live) return live;
+  const saved = await fs.readFile(stickCaptionFile(project), 'utf8').then((text) => JSON.parse(text) as StickCaption).catch(() => null);
+  if (saved?.state === 'running') Object.assign(saved, { state: 'failed', error: 'Interrupted by a restart of the app.' });
+  return saved;
+}
+/** The Openverse sound credits of the current render, as caption lines (CC BY needs them in the post). */
+async function stickRenderCredits(project: Project) {
+  const render = await fs.readFile(path.join(project.workDir, 'stick-render.json'), 'utf8').then((text) => JSON.parse(text) as StickRender).catch(() => null);
+  const id = render?.state === 'ready' ? render.url?.match(/stick-reel-([0-9a-f-]{36})\.mp4/)?.[1] : undefined;
+  if (!id) return '';
+  const text = await fs.readFile(path.join(exportsDir(project), `stick-reel-${id}-credits.txt`), 'utf8').catch(() => '');
+  const lines = text.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2).trim());
+  return lines.length ? `Sounds: ${lines.join('; ')}` : '';
+}
+async function makeStickCaption(project: Project, notes?: string) {
+  const previous = await loadStickCaption(project);
+  if (previous?.state === 'running') return previous;
+  const job: StickCaption = { caption: previous?.caption ?? '', hashtags: previous?.hashtags ?? [], state: 'running' };
+  stickCaptions.set(project.id, job);
+  const done = (async () => {
+    try {
+      const draft = await loadStickDraft(project);
+      const duo = draft.style === 'vackachan-jithu';
+      const script = stickScriptText(draft);
+      const settings = await resolvedSettings();
+      const raw = await generateStructuredText({ choice: textEngines(settings).planning, config: settings, workDir: project.workDir, outputName: 'stick-caption',
+        prompt: buildStickCaptionPrompt(script, duo, notes, packWriterNotes(await projectPack(project))), schema: STICK_CAPTION_SCHEMA as unknown as Record<string, unknown> });
+      Object.assign(job, cleanStickCaption(raw), { credits: await stickRenderCredits(project) || undefined, state: 'ready', error: undefined });
+    } catch (error) {
+      Object.assign(job, { state: 'failed', error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      if (projects.has(project.id)) await atomicWriteJson(stickCaptionFile(project), job).catch(() => undefined);
+      if (stickCaptions.get(project.id) === job) stickCaptions.delete(project.id);
+    }
+  })();
+  void runWithUsage({ ...await projectUsageContext(project), task: 'package' }, () => done).catch(() => undefined);
+  return job;
+}
+// ---- Jithu thumbnails (owner, 2026-12-02) for every Jithu reel (solo in the owner's studio and all duo reels):
+//  1. writing:  AI pass 1 (script engine) plans the pose and icons and writes 6 Manglish headlines; pass 2 (planning
+//               engine, as a Kerala Instagram editor) keeps the 3 most natural ones. Starts with the render.
+//  2. choosing: the owner picks or edits a headline. Nothing is drawn until then.
+//  3. drawing:  Codex draws the scene, we cut Jithu out and set the headline behind his head.
+//  4. ready:    the owner approves it; only then is it added to the end of the video (and redone after a re-render).
+type StickThumb = {
+  state: 'writing' | 'choosing' | 'drawing' | 'ready' | 'failed';
+  plan?: ThumbPlan; text?: StickThumbText; url?: string; file?: string; approved?: boolean; appendedTo?: string; appendedAt?: number; error?: string;
+  /** The approved drawing still in the video while a newer one waits for approval. */
+  previousFile?: string;
+};
+const stickThumbs = new Map<string, StickThumb>();
+const stickThumbFile = (project: Project) => path.join(project.workDir, 'stick-thumb.json');
+async function loadStickThumb(project: Project): Promise<StickThumb | null> {
+  const live = stickThumbs.get(project.id); if (live) return live;
+  const saved = await fs.readFile(stickThumbFile(project), 'utf8').then((text) => JSON.parse(text) as StickThumb & { state: string }).catch(() => null);
+  if (!saved) return null;
+  if (saved.state === 'drawing') Object.assign(saved, { state: 'choosing', error: 'The drawing was interrupted by a restart of the app. Pick the headline again.' });
+  if (saved.state === 'writing' || (saved.state as string) === 'running') Object.assign(saved, { state: 'failed', error: 'Interrupted by a restart of the app.' });
+  if (saved.state === 'ready' && !saved.url) Object.assign(saved, { state: saved.plan ? 'choosing' : 'failed' });
+  return saved;
+}
+async function saveStickThumb(project: Project, thumb: StickThumb) { if (projects.has(project.id)) await atomicWriteJson(stickThumbFile(project), thumb).catch(() => undefined); }
+/** Jithu is in the reel: every duo reel, and solo reels in the owner's own studio with his faces. */
+async function isJithuReel(project: Project, draft?: StickDraft) {
+  const current = draft ?? await loadStickDraft(project);
+  return current.style === 'vackachan-jithu' || (isJithuStudio(await projectStudioAccount(project)) && current.faces === 'stick-demo');
+}
+/** Add the approved thumbnail to the end of the ready video, once per video (a newer one replaces the older one). */
+const stickAppending = new Map<string, Promise<void>>();
+function appendStickThumb(project: Project): Promise<void> {
+  const previous = stickAppending.get(project.id) ?? Promise.resolve();
+  const next = previous.then(async () => {
+    const thumb = await loadStickThumb(project);
+    const render = await fs.readFile(path.join(project.workDir, 'stick-render.json'), 'utf8').then((text) => JSON.parse(text) as StickRender).catch(() => null);
+    if (thumb?.state !== 'ready' || !thumb.approved || !thumb.file || render?.state !== 'ready' || !render.url || stickJobs.get(project.id)?.state === 'running') return;
+    const key = `${render.url}#${thumb.file}`; if (thumb.appendedTo === key) return;
+    const settings = await resolvedSettings(); if (!settings.ffmpegBin || !settings.ffprobeBin) return;
+    const reel = path.join(exportsDir(project), path.basename(decodeURIComponent(render.url.split('?')[0])));
+    const cover = path.join(exportsDir(project), thumb.file);
+    await appendThumbnail({ ffmpegBin: settings.ffmpegBin, ffprobeBin: settings.ffprobeBin, reel, cover, seconds: 1, replaceSeconds: thumb.appendedTo?.startsWith(`${render.url}#`) ? 1 : 0 });
+    Object.assign(thumb, { appendedTo: key, appendedAt: Date.now() });
+    await saveStickThumb(project, thumb);
+  }).catch((error) => console.warn(`[stick-thumb] ${project.id}: could not add the thumbnail to the video: ${error instanceof Error ? error.message : String(error)}`));
+  stickAppending.set(project.id, next); void next.finally(() => { if (stickAppending.get(project.id) === next) stickAppending.delete(project.id); });
+  return next;
+}
+/** Step 1: headline options (two AI passes) and the picture plan. Keeps the current drawing, if any, until a new one is made. */
+async function writeStickThumbOptions(project: Project, notes?: string) {
+  const previous = await loadStickThumb(project);
+  if (previous?.state === 'writing' || previous?.state === 'drawing') return previous;
+  const job: StickThumb = { ...(previous ?? {}), state: 'writing', error: undefined };
+  stickThumbs.set(project.id, job);
+  const done = (async () => {
+    try {
+      const settings = await resolvedSettings();
+      const poses = await availablePoses(); if (!poses.length) throw new Error('Jithu has no thumbnail poses yet.');
+      const draft = await loadStickDraft(project); const script = stickScriptText(draft); const duo = draft.style === 'vackachan-jithu';
+      const engines = textEngines(settings);
+      const written = cleanThumbPlan(await generateStructuredText({ choice: engines.script, config: settings, workDir: project.workDir, outputName: 'stick-thumb-write',
+        prompt: buildThumbWriterPrompt(script, duo, poses, notes), schema: THUMB_WRITER_SCHEMA as unknown as Record<string, unknown> }), poses);
+      // Pass 2: a separate read as a Kerala Instagram editor keeps only headlines a Malayali would really say.
+      const reviewed = await generateStructuredText({ choice: engines.planning, config: settings, workDir: project.workDir, outputName: 'stick-thumb-review',
+        prompt: buildThumbReviewPrompt(script, duo, written.options, notes), schema: THUMB_REVIEW_SCHEMA as unknown as Record<string, unknown> })
+        .then((raw) => cleanHeadlineOptions(raw, 3)).catch((error) => { console.warn(`[stick-thumb] ${project.id}: review pass failed, showing the writer's options: ${error instanceof Error ? error.message : String(error)}`); return [] as HeadlineOption[]; });
+      Object.assign(job, { plan: { ...written, options: reviewed.length ? reviewed : written.options.slice(0, 3) }, state: 'choosing', error: undefined });
+    } catch (error) {
+      Object.assign(job, { state: job.plan ? 'choosing' : 'failed', error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      await saveStickThumb(project, job);
+      if (stickThumbs.get(project.id) === job) stickThumbs.delete(project.id);
+    }
+  })();
+  void runWithUsage({ ...await projectUsageContext(project), task: 'package' }, () => done).catch(() => undefined);
+  return job;
+}
+/** Step 3: draw the picked (or edited) headline. The new drawing waits for the owner's approval. */
+async function drawStickThumb(project: Project, headline: HeadlineOption) {
+  const previous = await loadStickThumb(project);
+  if (!previous?.plan) throw Object.assign(new Error('Write the headline options first.'), { status: 409 });
+  if (previous.state === 'writing' || previous.state === 'drawing') return previous;
+  const job: StickThumb = { ...previous, state: 'drawing', text: thumbTextFrom(previous.plan, headline), error: undefined };
+  stickThumbs.set(project.id, job);
+  const done = (async () => {
+    try {
+      const settings = await resolvedSettings();
+      if (!settings.codexBin) throw new Error('Codex is not set up on this computer.');
+      if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
+      const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found (it sets the thumbnail headline).');
+      await fs.mkdir(exportsDir(project), { recursive: true });
+      const name = `stick-thumbnail-${Date.now().toString(36)}.jpg`; const output = path.join(exportsDir(project), name);
+      await drawStickThumbnail({ codexBin: settings.codexBin, ffmpegBin: settings.ffmpegBin, chromeBin, workDir: project.workDir, text: job.text!, output, log: (line) => console.warn(`[stick-thumb] ${project.id}: ${line}`) });
+      // The approved one stays in the video (and its file) until this one is approved.
+      const keep = previous.approved && previous.appendedTo ? previous.file : undefined;
+      if (previous.file && previous.file !== keep) await fs.rm(path.join(exportsDir(project), previous.file), { force: true }).catch(() => undefined);
+      Object.assign(job, { file: name, url: downloadUrlFor(project, output), state: 'ready', approved: false, error: undefined, ...(keep ? { previousFile: keep } : {}) });
+    } catch (error) {
+      Object.assign(job, { state: 'choosing', text: previous.text, error: `The thumbnail could not be drawn: ${error instanceof Error ? error.message : String(error)}` });
+    } finally {
+      await saveStickThumb(project, job);
+      if (stickThumbs.get(project.id) === job) stickThumbs.delete(project.id);
+    }
+  })();
+  void runWithUsage({ ...await projectUsageContext(project), task: 'package' }, () => done).catch(() => undefined);
+  return job;
+}
+const jithuOnly = async (project: Project, res: express.Response) => { if (await isJithuReel(project)) return true; res.status(400).json({ error: 'Thumbnails are made for Jithu reels.' }); return false; };
+app.post('/api/projects/:id/stick/thumbnail', stickRoute(async (req, res, project) => {
+  if (!await jithuOnly(project, res)) return;
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 2000) : '';
+  res.status(202).json({ thumbnail: await writeStickThumbOptions(project, notes || undefined) });
+}));
+app.post('/api/projects/:id/stick/thumbnail/draw', stickRoute(async (req, res, project) => {
+  if (!await jithuOnly(project, res)) return;
+  const headline = cleanHeadline(req.body?.lines, req.body?.highlight);
+  if (!headline) return void res.status(400).json({ error: 'Write the headline (1 to 3 short lines).' });
+  res.status(202).json({ thumbnail: await drawStickThumb(project, headline) });
+}));
+app.post('/api/projects/:id/stick/thumbnail/approve', stickRoute(async (_req, res, project) => {
+  const thumb = await loadStickThumb(project);
+  if (thumb?.state !== 'ready' || !thumb.file) return void res.status(409).json({ error: 'There is no finished thumbnail to approve.' });
+  const settings = await resolvedSettings();
+  const old = thumb.previousFile;
+  Object.assign(thumb, { approved: true, previousFile: undefined });
+  await saveStickThumb(project, thumb);
+  if (settings.ffmpegBin) await run(settings.ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', path.join(exportsDir(project), thumb.file), '-vf', 'scale=360:-2', path.join(exportsDir(project), 'stick-cover.jpg')], undefined, 30_000).catch(() => undefined);
+  void appendStickThumb(project).then(async () => { if (old && old !== thumb.file) await fs.rm(path.join(exportsDir(project), old), { force: true }).catch(() => undefined); });
+  res.json({ thumbnail: thumb });
+}));
+app.post('/api/projects/:id/stick/caption', stickRoute(async (req, res, project) => {
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 2000) : '';
+  res.status(202).json({ caption: await makeStickCaption(project, notes || undefined) });
+}));
+app.put('/api/projects/:id/stick/caption', stickRoute(async (req, res, project) => {
+  const current = await loadStickCaption(project);
+  if (!current || current.state === 'running') return void res.status(409).json({ error: 'There is no caption to edit yet.' });
+  Object.assign(current, cleanStickCaption({ caption: req.body?.caption ?? current.caption, hashtags: req.body?.hashtags ?? current.hashtags }));
+  await atomicWriteJson(stickCaptionFile(project), current); res.json({ caption: current });
+}));
 app.get('/api/projects/:id/stick', stickRoute(async (_req, res, project) => {
   const saved = await fs.readFile(path.join(project.workDir, 'stick-render.json'), 'utf8')
     .then(text => JSON.parse(text) as StickRender).catch(() => null);
@@ -2694,6 +2926,9 @@ app.get('/api/projects/:id/stick', stickRoute(async (_req, res, project) => {
     plan: stickPlans.get(project.id) ?? null,
     pictures: (() => { const job = stickPictureJobs.get(project.id); return job ? { state: job.state, stage: job.stage, error: job.error } : null; })(),
     assetBase: `/api/projects/${project.id}/stick/asset`,
+    caption: await loadStickCaption(project),
+    thumbnail: await isJithuReel(project) ? (await loadStickThumb(project)) ?? { state: 'none' as const } : null,
+    postedAt: project.postedAt ?? null,
   });
 }));
 app.get('/api/projects/:id/stick/audio', stickRoute(async (_req, res, project) => {
@@ -2798,7 +3033,7 @@ app.post('/api/projects/:id/stick/continue', stickRoute(async (_req, res, projec
 async function continueStickChain(project: Project, signal: AbortSignal) {
   const studio = await loadStudioSettings(await projectStudioAccount(project));
   let draft = await loadStickDraft(project);
-  if ((draft.style ?? 'classic') === 'cinematic' && !draft.set && studio.picturesEngine !== 'none') {
+  if (['cinematic', 'vackachan-jithu'].includes(draft.style ?? 'classic') && !draft.set && studio.picturesEngine !== 'none') {
     await (await startStickPictures(project)).done; // a failed picture job still renders, on a plain set
     if (signal.aborted) return;
     draft = await loadStickDraft(project);
@@ -2820,6 +3055,13 @@ async function planStickInBackground(req: express.Request, project: Project, sig
   const settings = await resolvedSettings();
   const studio = await loadStudioSettings(await projectStudioAccount(project));
   const existing = await loadStickDraft(project);
+  if (existing.style === 'vackachan-jithu' && existing.scenes.some((scene) => scene.speaker)) {
+    // Duo: the dialogue is fixed; the director adds the set, chapters and B-roll pictures around it.
+    const planned = await runWithUsage(context, () => planDuoReelWithAi({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, existing,
+      duration: project.media.duration, brief: typeof req.body?.brief === 'string' ? req.body.brief.trim().slice(0, 1200) : undefined, niche: studio.niche, signal }));
+    if (!signal.aborted) await saveStickDraft(project, planned);
+    return;
+  }
   let words = existing.words;
   if (!words.length) {
     const transcript = await runWithUsage(context, () => transcribeProject(project));
@@ -2866,6 +3108,8 @@ async function startStickRender(project: Project, input?: unknown, options: { he
     const settings = await resolvedSettings();
     if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
     const ffmpegBin = settings.ffmpegBin;
+    // The thumbnail headlines only need the script: write them while the video renders (first render of a Jithu reel).
+    if (!(await loadStickThumb(project)) && await isJithuReel(project, draft)) void writeStickThumbOptions(project).catch(() => undefined);
     const renderId = randomUUID();
     const temporary = path.join(project.workDir, `stick-${renderId}-visual.mp4`);
     const output = path.join(exportsDir(project), `stick-reel-${renderId}.mp4`);
@@ -2914,7 +3158,23 @@ async function startStickRender(project: Project, input?: unknown, options: { he
         await fs.rm(temporary, { force: true }).catch(() => undefined);
         if (stickRenderAborts.get(project.id) === abort) { stickRenderAborts.delete(project.id); stickRenderOn.delete(project.id); }
       }
-    })();
+    })().then(() => {
+      // Post caption for Instagram, refreshed with every finished render (its sound credits change with the render).
+      if (job.state !== 'ready' || !projects.has(project.id)) return;
+      // Jithu reels end with their thumbnail (made while the video rendered, or now).
+      void (async () => {
+        if (!await isJithuReel(project)) return;
+        const thumb = await loadStickThumb(project);
+        if (thumb?.state === 'ready' && thumb.approved) await appendStickThumb(project); // only an approved one goes in the video
+        else if (!thumb || thumb.state === 'failed') await writeStickThumbOptions(project);
+      })().catch(() => undefined);
+      void (async () => {
+        const current = await loadStickCaption(project);
+        if (current?.state !== 'ready') return void await makeStickCaption(project);
+        current.credits = await stickRenderCredits(project) || undefined; // keep the owner's edited text
+        await atomicWriteJson(stickCaptionFile(project), current);
+      })().catch(() => undefined);
+    });
     return { job, done };
   } catch (error) {
     stickJobs.delete(project.id);

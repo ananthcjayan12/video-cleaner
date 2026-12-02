@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type ReelSource, type StickPicturesState, type StickPlanState, type StudioInfo } from '../api';
+import { api, type ReelSource, type StickCaption, type StickPicturesState, type StickThumb, type StickPlanState, type StudioInfo } from '../api';
 import { chooseFiles, uploadAll } from '../device-files';
 import type { StickDraft, StickRender, StickTheme } from '../../server/stick-reel';
 import type { NarrationJob, StickScript, StickStudioSettings } from '../../server/stick-narration';
+import { PostPanel } from './PostPanel';
 import { SceneEditor } from './SceneEditor';
 import { StudioSettings } from './StudioSettings';
 import '../phone/phone.css';
@@ -15,9 +16,9 @@ import './stick.css';
  * Both end in the same pipeline: captions + AI scene plan (background) -> render -> edit & render again.
  */
 
-type Flow = { concept: string; seconds: number; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number };
+type Flow = { concept: string; seconds: number; duo?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number };
 type View = 'home' | 'write' | 'script' | 'voice' | 'reel' | 'settings';
-type StickData = { draft: StickDraft; render: StickRender | null; duration: number; audioUrl: string; customMusic: boolean; facePacks: string[]; themes: StickTheme[]; planned?: boolean; chain?: boolean; plan: StickPlanState; pictures: StickPicturesState; assetBase: string };
+type StickData = { draft: StickDraft; render: StickRender | null; duration: number; audioUrl: string; customMusic: boolean; facePacks: string[]; themes: StickTheme[]; planned?: boolean; chain?: boolean; plan: StickPlanState; pictures: StickPicturesState; assetBase: string; caption: StickCaption | null; thumbnail: StickThumb | null; postedAt: string | null };
 
 const FLOW_KEY = 'practireel:stickFlow';
 const PROJECT_KEY = 'video-cleaner:stickProject';
@@ -30,7 +31,12 @@ const wordsOf = (lines: string[]) => lines.join(' ').split(/\s+/).filter(Boolean
 export function StickStudio() {
   const [info, setInfo] = useState<StudioInfo | null>(null);
   const [flow, setFlowState] = useState<Flow>(() => { const shared = new URLSearchParams(window.location.search).get('link'); return shared ? { concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared } : loadFlow(); });
-  const [projectId, setProjectId] = useState(() => localStorage.getItem(PROJECT_KEY) || '');
+  // Opened from "My reels" (?project=<id>): show that stick reel.
+  const [projectId, setProjectId] = useState(() => {
+    const opened = new URLSearchParams(window.location.search).get('project');
+    if (opened && /^[\w-]{1,64}$/.test(opened)) { localStorage.setItem(PROJECT_KEY, opened); window.history.replaceState(null, '', '/?mode=stick-reel'); }
+    return localStorage.getItem(PROJECT_KEY) || '';
+  });
   const [view, setView] = useState<View>(() => {
     const shared = new URLSearchParams(window.location.search).get('link');
     if (shared) {
@@ -127,14 +133,15 @@ export function StickStudio() {
 
   const useSource = flow.mode === 'link' && flow.source;
   const writeScript = (withFeedback?: boolean) => act('Starting…', async () => {
-    const { job } = await api.writeScript({ concept: flow.concept, seconds, ...(useSource ? { source: flow.source } : {}), ...(withFeedback && flow.script ? { feedback, previous: flow.script } : {}) });
+    const { job } = await api.writeScript({ concept: flow.concept, seconds, ...(flow.duo ? { duo: true } : {}), ...(useSource ? { source: flow.source } : {}), ...(withFeedback && flow.script ? { feedback, previous: flow.script } : {}) });
     setFlow({ scriptJobId: job.id, ...(withFeedback ? {} : { script: undefined }) });
     show('script');
   });
 
   const makeVoice = () => act('Starting the voice…', async () => {
     if (!flow.script) return;
-    const script = { ...flow.script, lines: flow.script.lines.map((line) => line.trim()).filter(Boolean) };
+    const duo = flow.script.duo?.map((line) => ({ ...line, text: line.text.trim() })).filter((line) => line.text);
+    const script = duo ? { ...flow.script, duo, lines: duo.map((line) => line.text) } : { ...flow.script, lines: flow.script.lines.map((line) => line.trim()).filter(Boolean) };
     const { job } = await api.narrate(script);
     setNarration(job);
     setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined });
@@ -148,6 +155,12 @@ export function StickStudio() {
     const current = await api.stick(project.id);
     // This voice already has a reel (planned, in progress or done): just open it.
     if (current.planned || current.chain || current.render) { setProjectId(project.id); show('reel'); return; }
+    if (flow.script?.duo?.length && flow.narrationJobId) {
+      // Duo: the dialogue's own scenes and timings go on the draft; the director then adds the set and B-roll.
+      await api.duoDraft(project.id, flow.narrationJobId);
+      await api.planStick(project.id, { brief, auto: true });
+      setProjectId(project.id); show('reel'); return;
+    }
     const draft: StickDraft = studio ? { ...current.draft, style: studio.look, themeId: studio.themeId, faces: studio.faces, music: studio.music, sfx: studio.sfx, useOpenverse: studio.useOpenverse, ...(studio.badge ? { badge: studio.badge } : {}) } : current.draft;
     await api.saveStick(project.id, draft);
     await api.planStick(project.id, { brief, themeId: draft.themeId, auto: true }); // the server goes on to pictures + render by itself
@@ -179,7 +192,8 @@ export function StickStudio() {
     setProjectId(''); setNarration(null); setFeedback(''); show('home');
   }
 
-  const voiceLabel = info?.voices.find((v) => v.id === info.settings.voice)?.label ?? info?.settings.voice ?? '';
+  const soloVoice = info?.voices.find((v) => v.id === info.settings.voice)?.label ?? info?.settings.voice ?? '';
+  const voiceLabel = flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
   const header = (title: string, onBack?: () => void, backLabel = 'Back') => (
     <>
       <div className="pr-top">
@@ -245,6 +259,11 @@ export function StickStudio() {
             <button type="button" className={`pr-chip${flow.mode !== 'link' ? ' on' : ''}`} onClick={() => { if (flow.mode === 'link') setFlow({ mode: 'idea', concept: '' }); }}>Type an idea</button>
             <button type="button" className={`pr-chip${flow.mode === 'link' ? ' on' : ''}`} onClick={() => { if (flow.mode !== 'link') setFlow({ mode: 'link', concept: '' }); }}>From a link</button>
           </div>
+          <div className="pr-chips">
+            <button type="button" className={`pr-chip${!flow.duo ? ' on' : ''}`} onClick={() => setFlow({ duo: false })}>Solo (Jithu)</button>
+            <button type="button" className={`pr-chip${flow.duo ? ' on' : ''}`} onClick={() => setFlow({ duo: true })}>Comedy: Jithu &amp; Vackachan</button>
+          </div>
+          {flow.duo && <small className="muted">Vackachan, the Kottayam achayan, hijacks the reel and teaches it his way. Jithu speaks with his usual Gemini voice, Vackachan with ElevenLabs v3.</small>}
           {flow.mode === 'link' && (
             <section className="pr-card pr-options">
               <label className="pr-field">Instagram or YouTube link
@@ -299,14 +318,18 @@ export function StickStudio() {
                 <div className="st-lines">
                   {flow.script.lines.map((line, i) => (
                     <div className="st-line" key={i}>
-                      <span className="n">{i + 1}</span>
-                      <textarea rows={Math.max(2, Math.ceil(line.length / 26))} value={line} aria-label={`Line ${i + 1}`} onChange={(e) => setFlow({ script: { ...flow.script!, lines: flow.script!.lines.map((l, j) => (j === i ? e.target.value : l)) } })} />
-                      <button type="button" className="x" aria-label={`Delete line ${i + 1}`} onClick={() => setFlow({ script: { ...flow.script!, lines: flow.script!.lines.filter((_, j) => j !== i) } })}>×</button>
+                      {flow.script!.duo?.[i]
+                        ? <button type="button" className={`pr-pill ${flow.script!.duo[i].speaker === 'vackachan' ? 'making' : 'ready'}`} title="Tap to switch speaker"
+                            onClick={() => setFlow({ script: { ...flow.script!, duo: flow.script!.duo!.map((l, j) => (j === i ? { ...l, speaker: l.speaker === 'jithu' ? 'vackachan' : 'jithu' } : l)) } })}>
+                            {flow.script!.duo[i].speaker === 'vackachan' ? `Vackachan${flow.script!.duo[i].offscreen ? ' (off)' : ''}` : 'Jithu'}</button>
+                        : <span className="n">{i + 1}</span>}
+                      <textarea rows={Math.max(2, Math.ceil(line.length / 26))} value={line} aria-label={`Line ${i + 1}`} onChange={(e) => setFlow({ script: { ...flow.script!, lines: flow.script!.lines.map((l, j) => (j === i ? e.target.value : l)), ...(flow.script!.duo ? { duo: flow.script!.duo.map((l, j) => (j === i ? { ...l, text: e.target.value } : l)) } : {}) } })} />
+                      <button type="button" className="x" aria-label={`Delete line ${i + 1}`} onClick={() => setFlow({ script: { ...flow.script!, lines: flow.script!.lines.filter((_, j) => j !== i), ...(flow.script!.duo ? { duo: flow.script!.duo.filter((_, j) => j !== i) } : {}) } })}>×</button>
                     </div>
                   ))}
                 </div>
                 <div className="st-meta">
-                  <button type="button" className="pr-btn small" onClick={() => setFlow({ script: { ...flow.script!, lines: [...flow.script!.lines, ''] } })}>+ Add line</button>
+                  <button type="button" className="pr-btn small" onClick={() => setFlow({ script: { ...flow.script!, lines: [...flow.script!.lines, ''], ...(flow.script!.duo ? { duo: [...flow.script!.duo, { speaker: 'vackachan' as const, text: '' }] } : {}) } })}>+ Add line</button>
                   <span className="pr-stat">≈ {Math.round(wordsOf(flow.script.lines) / ((info?.settings.scriptLanguage === 'english' ? 2.5 : 2.2) * (info?.settings.speed ?? 1)))} s</span>
                   <span className="pr-stat">{flow.script.lines.length} lines</span>
                 </div>
@@ -453,6 +476,9 @@ function ReelView({ projectId, info, onNew, onSettings, onLost, onHome }: { proj
   }
 
   const ready = data.render?.state === 'ready' && data.render.url;
+  // The video file changes when the thumbnail is added to its end: a new address, so the browser does not show the cached one.
+  const version = data.thumbnail?.appendedAt ? `v=${data.thumbnail.appendedAt}` : '';
+  const videoUrl = ready ? `${data.render!.url}${version ? `?${version}` : ''}` : '';
   const making = planning || rendering || picturing;
   const stepClass = (state: 'done' | 'running' | 'todo' | 'failed') => `pr-step ${state === 'todo' ? '' : state}`;
   const planState = planning ? 'running' : data.plan?.state === 'failed' ? 'failed' : data.planned === false ? 'todo' : 'done';
@@ -492,14 +518,15 @@ function ReelView({ projectId, info, onNew, onSettings, onLost, onHome }: { proj
 
       {ready && (
         <section className="pr-card">
-          <video ref={video} className="pr-video" src={`${data.render!.url}?inline=1`} controls playsInline preload="metadata" />
+          <video ref={video} className="pr-video" src={`${data.render!.url}?inline=1${version ? `&${version}` : ''}`} controls playsInline preload="metadata" />
           <div className="pr-actions">
-            <a className="pr-btn primary" href={data.render!.url}>Download MP4</a>
+            <a className="pr-btn primary" href={videoUrl}>Download MP4</a>
             <button type="button" className="pr-btn" disabled={making} onClick={() => { setEditing(!editing); setDraft(data.draft); }}>{editing ? 'Close editing' : 'Edit scenes & look'}</button>
           </div>
           {data.render!.creditsUrl && <a className="pr-btn small text" href={data.render!.creditsUrl}>Sound credits (credits.txt)</a>}
         </section>
       )}
+      {ready && !making && <PostPanel key={videoUrl} projectId={projectId} videoUrl={videoUrl} initial={data.caption} thumbnail={data.thumbnail} onVideoChanged={() => void refresh()} postedAt={data.postedAt} />}
 
       {(editing || (!ready && !making)) && (
         <>
@@ -511,6 +538,11 @@ function ReelView({ projectId, info, onNew, onSettings, onLost, onHome }: { proj
                 <button type="button" className={`pr-chip${(draft.style ?? 'classic') === 'classic' ? ' on' : ''}`} onClick={() => setDraft({ ...draft, style: 'classic' })}>Classic cards</button>
                 {draft.scenes.some(scene => scene.speaker) && <button type="button" className={`pr-chip${draft.style === 'vackachan-jithu' ? ' on' : ''}`} onClick={() => setDraft({ ...draft, style: 'vackachan-jithu' })}>Vackachan &amp; Jithu</button>}
               </div>
+              {(draft.style ?? 'classic') !== 'classic' && <div className="pr-chips" style={{ marginTop: 8 }}>
+                {([['mix', 'B-roll: float + plate'], ['float', 'Float only'], ['plate', 'Plate only'], ['cutaway', 'Full-screen cutaway']] as const).map(([look, label]) => (
+                  <button key={look} type="button" className={`pr-chip${(draft.brollLook ?? 'mix') === look ? ' on' : ''}`} onClick={() => setDraft({ ...draft, brollLook: look })}>{label}</button>
+                ))}
+              </div>}
             </div>
             {(draft.style ?? 'classic') === 'cinematic' && (
               <>

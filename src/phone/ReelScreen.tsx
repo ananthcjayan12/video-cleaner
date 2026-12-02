@@ -233,7 +233,7 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
  * Save on a phone. iPhone Safari ignores <a download> for videos, so the file is fetched as soon as the screen opens and
  * handed to the share sheet on tap ("Save Video" puts it in Photos). Elsewhere it is a normal download.
  */
-function SaveFile({ url, type, label, primary, onToast }: { url: string; type: 'video/mp4' | 'image/jpeg'; label: string; primary?: boolean; onToast: (text: string) => void }) {
+export function SaveFile({ url, type, label, primary, onToast }: { url: string; type: 'video/mp4' | 'image/jpeg'; label: string; primary?: boolean; onToast: (text: string) => void }) {
   const name = `${type === 'video/mp4' ? 'reel' : 'cover'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && (() => { try { return navigator.canShare({ files: [new File([], name, { type })] }); } catch { return false; } })();
   const [file, setFile] = useState<File | null>(null);

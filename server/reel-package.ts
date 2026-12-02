@@ -89,3 +89,31 @@ export function cleanPackage(raw: unknown): PackageText {
     hashtags: (Array.isArray(value.hashtags) ? value.hashtags : []).map((tag: unknown) => text(tag, 40).replace(/\s+/g, '')).filter(Boolean).map((tag: string) => tag.startsWith('#') ? tag : `#${tag}`).slice(0, 12),
   };
 }
+
+// ---- Stick reels (solo Jithu and the Jithu & Vackachan duo): post caption + hashtags, no cover frames.
+export const STICK_CAPTION_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['caption', 'hashtags'],
+  properties: { caption: { type: 'string' }, hashtags: { type: 'array', maxItems: 12, items: { type: 'string' } } },
+} as const;
+
+/** script: what is said in the reel (duo: one "SPEAKER: line" per row). field: the account's niche-pack notes. */
+export function buildStickCaptionPrompt(script: string, duo: boolean, notes?: string, field?: string) {
+  return `You write the Instagram post caption for a finished Reel: ${duo
+    ? 'a Malayalam comedy sketch where two animated stick figures argue: JITHU, a young marketing guy, and VACKACHAN, a loud Kottayam achayan. The joke carries a real tip.'
+    : 'an animated stick-figure explainer reel narrated by Jithu.'}
+
+WHAT IS SAID IN THE REEL:
+"""${script}"""
+
+POST CAPTION:
+- caption: the text posted under the reel, in the reel's language: Malayalam words in Malayalam script and English words in English letters (as people write them). First line is a scroll-stopping hook${duo ? ' that plays on the joke (a Vackachan-style line works well)' : ''}.
+  Then 2-5 short lines with the key tip(s) from the reel, and a last line that asks a question or invites a save/share${duo ? ' or a tag ("tag your achayan")' : ''}. Line breaks between lines. 0-3 emoji in total. No hashtags here.
+- hashtags: 6-10 relevant hashtags without spaces, each starting with #, mixing broad and niche (English, plus Malayalam-audience tags like #malayalam${duo ? ', #malayalamcomedy' : ''} where they fit).
+
+RULES: only claims the reel actually makes; no invented numbers; no "guaranteed", "best", "painless", "100%" or miracle promises; no patient names.${field ? `\n\n${field}` : ''}${notes ? `\n\nTHE OWNER ASKED FOR THIS (follow it): ${notes}` : ''}`;
+}
+
+export function cleanStickCaption(raw: unknown) {
+  const { caption, hashtags } = cleanPackage(raw);
+  return { caption, hashtags };
+}

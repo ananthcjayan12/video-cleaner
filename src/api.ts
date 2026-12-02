@@ -269,7 +269,17 @@ export type AdminWorkspace = Workspace & { members: Array<{ username: string; cr
 export type Me = { username: string; role: 'admin' | 'member'; workspace?: Workspace; workspaces?: Workspace[]; allowedProfiles: EngineProfile[] };
 export type Idea = { id: string; kind: string; title: string; hook: string; points: string[]; seconds: number };
 export type ClaimFlag = { from: number; to: number; match: string; title: string; fix: string };
-export type ReelStatus = { state: AutoJob['state']; step?: string; queuePosition?: number; finishedAt?: number; coverUrl?: string; previewUrl?: string };
+/** kind 'stick': a stick-figure reel (opens in Stick Studio; state is missing while it is still a draft). */
+export type ReelStatus = { kind?: 'stick'; state?: AutoJob['state']; step?: string; queuePosition?: number; finishedAt?: number; coverUrl?: string; previewUrl?: string };
+/** Instagram post caption of a stick reel (credits: Openverse sound credits to paste under it). */
+/** One headline option for a Jithu thumbnail. */
+export type ThumbHeadline = { lines: string[]; highlight: string[]; why?: string };
+/**
+ * A Jithu reel's thumbnail: headline options (choosing) → the owner picks one → drawn (ready) → approved → added to the
+ * end of the video (appendedAt changes then: the video file changed).
+ */
+export type StickThumb = { state: 'none' | 'writing' | 'choosing' | 'drawing' | 'ready' | 'failed'; plan?: { options: ThumbHeadline[]; pose: string }; text?: { lines: string[]; highlight: string[]; pose: string }; url?: string; approved?: boolean; appendedAt?: number; error?: string };
+export type StickCaption = { state: 'running' | 'ready' | 'failed'; caption: string; hashtags: string[]; credits?: string; error?: string };
 export type AutoJob = { look?: ReelLook; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; options?: AutoOptions; package?: ReelPackage };
 
 export const api = {
@@ -294,7 +304,12 @@ export const api = {
   addMember: (workspaceId: string, username: string, password: string) => request<{ username: string }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/members`, { method: 'POST', body: JSON.stringify({ username, password }) }),
   removeMember: (username: string) => request<{ ok: true }>(`/api/admin/members/${encodeURIComponent(username)}`, { method: 'DELETE' }),
   createStick: (uploadId: string) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds: [uploadId], stick: true }) }),
-  stick: (id: string) => request<{ draft: StickDraft; render: StickRender | null; duration: number; audioUrl: string; customMusic: boolean; facePacks: string[]; themes: StickTheme[]; planned?: boolean; chain?: boolean; plan: StickPlanState; pictures: StickPicturesState; assetBase: string }>(`/api/projects/${id}/stick`),
+  stick: (id: string) => request<{ draft: StickDraft; render: StickRender | null; duration: number; audioUrl: string; customMusic: boolean; facePacks: string[]; themes: StickTheme[]; planned?: boolean; chain?: boolean; plan: StickPlanState; pictures: StickPicturesState; assetBase: string; caption: StickCaption | null; thumbnail: StickThumb | null; postedAt: string | null }>(`/api/projects/${id}/stick`),
+  stickCaption: (id: string, notes?: string) => request<{ caption: StickCaption }>(`/api/projects/${id}/stick/caption`, { method: 'POST', body: JSON.stringify({ notes }) }),
+  stickThumbnail: (id: string, notes?: string) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail`, { method: 'POST', body: JSON.stringify({ notes }) }),
+  drawStickThumbnail: (id: string, headline: { lines: string[]; highlight: string[] }) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail/draw`, { method: 'POST', body: JSON.stringify(headline) }),
+  approveStickThumbnail: (id: string) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail/approve`, { method: 'POST', body: '{}' }),
+  editStickCaption: (id: string, edit: { caption: string; hashtags: string[] }) => request<{ caption: StickCaption }>(`/api/projects/${id}/stick/caption`, { method: 'PUT', body: JSON.stringify(edit) }),
   makeStickPictures: (id: string) => request<{ pictures: StickPicturesState }>(`/api/projects/${id}/stick/pictures`, { method: 'POST' }),
   stickMusic: (id: string, uploadId?: string) => request<{ customMusic: boolean }>(`/api/projects/${id}/stick/music`, uploadId
     ? { method: 'PUT', body: JSON.stringify({ uploadId }) } : { method: 'DELETE' }),
@@ -309,9 +324,10 @@ export const api = {
   stickReels: () => request<{ reels: Array<{ id: string; name: string; updatedAt: string; duration: number; state: 'planning' | 'pictures' | 'rendering' | 'ready' | 'failed' | 'draft'; url?: string }> }>('/api/stick/reels'),
   fetchSource: (url: string) => request<{ job: SourceJob }>('/api/stick/source', { method: 'POST', body: JSON.stringify({ url }) }),
   sourceJob: (jobId: string) => request<{ job: SourceJob }>(`/api/stick/source/${jobId}`),
-  writeScript: (body: { concept: string; seconds?: number; feedback?: string; previous?: StickScript; source?: ReelSource }) => request<{ job: ScriptJob }>('/api/stick/script', { method: 'POST', body: JSON.stringify(body) }),
+  writeScript: (body: { concept: string; seconds?: number; feedback?: string; previous?: StickScript; source?: ReelSource; duo?: boolean }) => request<{ job: ScriptJob }>('/api/stick/script', { method: 'POST', body: JSON.stringify(body) }),
   scriptJob: (jobId: string) => request<{ job: ScriptJob }>(`/api/stick/script/${jobId}`),
   previewVoice: (body: { voice?: string; voiceStyle?: string; line?: string }) => request<{ url: string }>('/api/stick/voice-preview', { method: 'POST', body: JSON.stringify(body) }),
+  duoDraft: (projectId: string, narrationId: string) => request<{ draft: unknown }>('/api/stick/duo-draft', { method: 'POST', body: JSON.stringify({ projectId, narrationId }) }),
   narrate: (script: StickScript) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script }) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),

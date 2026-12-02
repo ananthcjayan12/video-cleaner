@@ -132,6 +132,8 @@ export type StickTimedText = { text: string; at: number; wordId?: string };
 export type StickActor = { castId: string; pose: StickPose; bubble?: StickTimedText };
 export type StickCastMember = { id: string; label: string };
 export const stickStyles = ['cinematic', 'classic', 'vackachan-jithu'] as const;
+export const stickBrollLooks = ['mix', 'plate', 'float', 'cutaway'] as const;
+export type StickBrollLook = typeof stickBrollLooks[number];
 export type StickStyle = typeof stickStyles[number];
 
 /** Legacy v1 tuple format retained for automatic migration of saved drafts & JSON imports. */
@@ -153,6 +155,8 @@ export type StickDraft = {
   style?: StickStyle;
   /** Three chapter labels shown as a progress tracker at the top, e.g. ["MYTH", "WHY", "FIX"]. */
   tracker?: string[];
+  /** How B-roll pictures appear: mix (default: float and plate alternate), film plate, floating window, or full-screen cutaway. */
+  brollLook?: StickBrollLook;
   cast?: StickCastMember[];
   /** File names inside the project's stick-assets folder. */
   set?: string;
@@ -491,6 +495,7 @@ export function validateStickDraft(value: unknown, duration: number): StickDraft
     useOpenverse: input.useOpenverse !== false,
     ...(Array.isArray(input.notes) ? { notes: input.notes.map(n => clampString(n, 200)).filter(Boolean).slice(0, 10) } : {}),
     style: stickStyles.find(style => style === input.style),
+    ...(stickBrollLooks.includes(input.brollLook as StickBrollLook) ? { brollLook: input.brollLook as StickBrollLook } : {}),
     ...(Array.isArray(input.tracker) ? { tracker: input.tracker.map(n => clampString(n, 18).toUpperCase()).filter(Boolean).slice(0, 3) } : {}),
     ...(Array.isArray(input.cast) ? { cast: input.cast.filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object')).map((c) => ({ id: clampString(c.id, 24), label: clampString(c.label, 20).toUpperCase() })).filter((c) => c.id && c.label).slice(0, 4) } : {}),
     ...(typeof input.set === 'string' && /^[\w.-]{1,80}$/.test(input.set) ? { set: input.set } : {}),
@@ -775,6 +780,7 @@ export async function renderStickReel(options: {
     theme,
     style: draft.style ?? 'classic',
     tracker: draft.tracker ?? [],
+    ...(draft.brollLook ? { brollLook: draft.brollLook } : {}),
     cast: draft.cast ?? [],
     setUrl: draft.set && options.assetBase ? `${options.assetBase}/${draft.set}` : undefined,
     photoUrls: (draft.photos ?? []).map((name) => (options.assetBase ? `${options.assetBase}/${name}` : '')).filter(Boolean),

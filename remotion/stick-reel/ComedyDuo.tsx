@@ -1,6 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Easing, Img, interpolate, spring, useCurrentFrame } from 'remotion';
 import type { StickFace, StickPose, StickSceneV2 } from '../../server/stick-reel';
+import { Broll, type BrollLook } from './Broll';
 import { FallbackSet, NameTag, Tracker, walkTo } from './Cinematic';
 import { STICK_FONT_STACK } from './fonts';
 import type { Word } from './Reel';
@@ -49,8 +50,8 @@ function block(scenes: StickSceneV2[]) {
   });
 }
 
-export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accent = YELLOW }: {
-  scenes: StickSceneV2[]; words: Word[]; duration: number; setUrl?: string; tracker?: string[]; accent?: string;
+export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accent = YELLOW, photoUrls = [], photoKinds = [], brollLook = 'mix' }: {
+  scenes: StickSceneV2[]; words: Word[]; duration: number; setUrl?: string; tracker?: string[]; accent?: string; photoUrls?: string[]; photoKinds?: string[]; brollLook?: BrollLook;
 }) {
   const frame = useCurrentFrame();
   const time = frame / FPS;
@@ -97,12 +98,6 @@ export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accen
 
       {tracker.length > 0 && <Tracker labels={tracker} active={chapter} accent={accent} />}
 
-      {card && (
-        <div style={{ position: 'absolute', top: 214, left: 64, maxWidth: 940, background: accent, color: '#111', fontSize: card.length > 30 ? 40 : 46, fontWeight: 900,
-          lineHeight: 1.12, padding: '12px 22px', borderRadius: 10, transform: `translateX(${((1 - tagIn) * -80).toFixed(1)}px) rotate(-1deg)`, opacity: Math.min(1, tagIn * 1.6), boxShadow: '0 14px 30px rgba(0,0,0,0.45)' }}>
-          {card}
-        </div>
-      )}
 
       <div style={{ position: 'absolute', inset: 0 }}>
         {(['jithu', 'vackachan'] as const).map((role, k) => {
@@ -131,6 +126,15 @@ export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accen
           );
         })}
       </div>
+
+      {scene.photo !== undefined && photoUrls[scene.photo] && <Broll key={index} src={photoUrls[scene.photo]} kind={photoKinds[scene.photo]} local={local} look={brollLook} variant={scene.photo} seed={index + 1} />}
+
+      {card && (
+        <div style={{ position: 'absolute', top: 214, left: 64, maxWidth: 940, background: accent, color: '#111', fontSize: card.length > 30 ? 40 : 46, fontWeight: 900,
+          lineHeight: 1.12, padding: '12px 22px', borderRadius: 10, transform: `translateX(${((1 - tagIn) * -80).toFixed(1)}px) rotate(-1deg)`, opacity: Math.min(1, tagIn * 1.6), boxShadow: '0 14px 30px rgba(0,0,0,0.45)' }}>
+          {card}
+        </div>
+      )}
 
       <div style={{ position: 'absolute', top: 1500, left: 0, right: 0, textAlign: 'center' }}>
         <span style={{ display: 'inline-block', background: 'rgba(255,255,255,0.1)', border: '1.5px solid rgba(255,255,255,0.2)', color: accent, fontSize: 24, fontWeight: 900, letterSpacing: 1.6, padding: '5px 14px', borderRadius: 6 }}>

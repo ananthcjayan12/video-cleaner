@@ -104,7 +104,7 @@ function HomePage({ me, workspaceName, credits, ideas, projects, onUpload }: { m
           : <><strong>{used} reel{used === 1 ? '' : 's'} this month</strong><br /><small>No monthly limit</small></>}</div>
       </div>
       {working.map((project) => (
-        <button key={project.id} type="button" className="pr-inprogress" onClick={() => go(`reel-${project.id}`)}>
+        <button key={project.id} type="button" className="pr-inprogress" onClick={() => { if (project.reel?.kind === 'stick') window.location.href = `/?mode=stick-reel&project=${encodeURIComponent(project.id)}`; else go(`reel-${project.id}`); }}>
           <span className={`pr-pill ${project.reel?.state === 'review' ? 'review' : 'making'}`}>{project.reel?.state === 'review' ? 'Your turn' : 'Making'}</span>
           <span style={{ flex: 1, minWidth: 0 }}><strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{project.name}</strong>
             <small>{project.reel?.state === 'review' ? 'Check what stays' : project.reel?.queuePosition ? `In line · ${project.reel.queuePosition} ahead` : project.reel?.step ?? 'Working…'}</small></span>
@@ -160,6 +160,7 @@ export function reelBadge(project: Project): { cls: string; text: string } {
   const reel = project.reel;
   if (project.postedAt) return { cls: 'posted', text: '✓ Posted' };
   if (!reel) return { cls: 'posted', text: 'Not started' };
+  if (reel.kind === 'stick' && !reel.state) return { cls: 'posted', text: 'Stick reel · draft' };
   if (reel.state === 'completed') return { cls: 'ready', text: 'Ready' };
   if (reel.state === 'review') return { cls: 'review', text: 'Your turn' };
   if (reel.state === 'running') return { cls: 'making', text: reel.queuePosition ? 'In line' : 'Making' };
@@ -184,7 +185,7 @@ function ReelsPage({ projects }: { projects: Project[] | null }) {
           {filter === 'all' && <button type="button" className="pr-btn primary" onClick={() => go('home')}>See this week's ideas</button>}</div>
       )}
       {list.map((project) => { const badge = reelBadge(project); return (
-        <button key={project.id} type="button" className="pr-reel" onClick={() => go(`reel-${project.id}`)}>
+        <button key={project.id} type="button" className="pr-reel" onClick={() => { if (project.reel?.kind === 'stick') window.location.href = `/?mode=stick-reel&project=${encodeURIComponent(project.id)}`; else go(`reel-${project.id}`); }}>
           <span className="pr-thumb" style={project.reel?.coverUrl ? { backgroundImage: `url("${project.reel.coverUrl}")` } : undefined}>{project.reel?.coverUrl ? '' : '▶'}</span>
           <span className="meta"><strong>{project.name}</strong><small>{new Date(project.updatedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}{project.reel?.state === 'running' && project.reel.step ? ` · ${project.reel.step}` : ''}</small>
             <span><span className={`pr-pill ${badge.cls}`}>{badge.text}</span></span></span>

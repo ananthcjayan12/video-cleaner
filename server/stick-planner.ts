@@ -375,3 +375,78 @@ export async function planStickReelWithAi(options: {
 
   throw new Error(`AI Director could not build a valid stick-figure plan: ${lastError}`);
 }
+
+// ---------------------------------------------------------------- duo reels (Jithu & Vackachan)
+
+const DUO_PLAN_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['tracker', 'setPrompt', 'photoPrompts', 'lines'],
+  properties: {
+    tracker: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'string' } },
+    setPrompt: { type: 'string' },
+    photoPrompts: { type: 'array', minItems: 6, maxItems: 6, items: { type: 'object', additionalProperties: false, required: ['kind', 'prompt'], properties: { kind: { type: 'string', enum: ['photo', 'screenshot', 'article'] }, prompt: { type: 'string' } } } },
+    lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['line', 'chapter', 'photo'], properties: { line: { type: 'integer' }, chapter: { type: 'integer' }, photo: { type: 'integer' }, sfx: { type: 'string' }, sfxQuery: { type: 'string' } } } },
+  },
+};
+
+/** The dialogue as the director sees it: one row per line with its speaker and time. */
+export function duoPlanPrompt(scenes: StickSceneV2[], words: Word[], niche?: Niche, brief?: string) {
+  const rows = scenes.map((scene, i) => {
+    const end = scenes[i + 1]?.at ?? Infinity;
+    const text = words.filter((w) => w.start >= scene.at - 0.001 && w.start < end - 0.001).map((w) => w.text).join(' ');
+    return `${i}. [${scene.at.toFixed(1)}s] ${scene.speaker === 'vackachan' ? 'VACKACHAN' : 'JITHU'}${scene.offscreen ? ' (off-screen)' : ''}: ${text}${scene.data?.title ? `   [card: ${scene.data.title}]` : ''}`;
+  });
+  return [
+    'You are the director of a Malayalam comedy reel: two stick figures (JITHU, a young marketing guy, and VACKACHAN, a loud Kottayam achayan) argue on a photo-real set, and B-roll pictures cut in to show what they talk about.',
+    'The dialogue is fixed. Plan only the visuals around it.',
+    brief ? `NOTES: ${brief}` : '',
+    niche === 'business-ai'
+      ? '- setPrompt: ONE photo-real, empty Kerala business location that fits the topic (shop, office, studio), described as a real photograph: natural and practical light, slightly dark and cinematic, wide shot at eye level, open floor in the lower half, no people, no text.'
+      : '- setPrompt: ONE photo-real, empty location that fits the topic (for clinics: a Kerala dental clinic reception or treatment room), described as a real photograph: natural and practical light, slightly dark and cinematic, wide shot at eye level, open floor in the lower half, no people, no text.',
+    '- tracker: exactly 3 short UPPERCASE English chapter labels for the arc (e.g. "MISTAKE", "FIX", "RESULT"); give every line a chapter 0, 1 or 2 in order.',
+    '- photoPrompts: exactly 6 B-roll pictures, each SHOWING what is said on one line, so the viewer sees the situation instead of hearing it. They must feel like stills from a modern Malayalam film, not stock photos and not old-fashioned: describe one specific story moment with Indian (Kerala) people in real places, the action, the light source and the shot size (close-up, over-the-shoulder, insert detail, wide). Make the 6 different from each other in shot size and place. Kinds:',
+    '  * photo: a film-still moment (most pictures).',
+    '  * screenshot: a portrait phone screen of exactly what is talked about (a Google listing with the wrong hours, a chat, a review, an Instagram post), every word that must appear written out, Indian names, ₹ prices, IST times, generic app look, no real brand logos.',
+    '  * article: a cropped page or note (a printed notice, a handwritten sign on a shutter, a headline). Made-up names only.',
+    '- lines: for EVERY line give its chapter and photo: the index (0-5) of the picture shown on that line, or -1 for none. Use each picture exactly once, on the line it illustrates best. Never on line 0, never on two lines in a row, and prefer Jithu/Vackachan lines that describe a situation or a step (the numbered steps are good places).',
+    'SOUND DESIGN (same as our solo reels):',
+    `- sfx: a sound on the line's first word, one of: ${CURATED_SFX_IDS.join(', ')}. Use impacts on Vackachan's loud or shouted lines and on punchlines, swishes or pops on reactions; leave it out on plain lines so the sounds stay meaningful (roughly a third to half of the lines).`,
+    '- sfxQuery: when a line talks about a real-world sound not in that list (e.g. "phone notification", "shutter rolling down", "crowd laughing", "cash register bell"), give a 2-4 word English search phrase for Openverse Freesound AND still set sfx as a safe local fallback.',
+    niche === 'business-ai' ? '- No fake revenue claims.' : '- No outcome guarantees, no patient names; no gore or dental close-ups of real mouths.',
+    '',
+    'DIALOGUE:',
+    ...rows,
+  ].filter(Boolean).join('\n');
+}
+
+/** Add the set, tracker, chapters and B-roll pictures to a duo draft without touching its dialogue scenes. */
+export async function planDuoReelWithAi(options: {
+  textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; existing: StickDraft; duration: number; brief?: string; niche?: Niche; signal?: AbortSignal;
+}): Promise<StickDraft> {
+  const { existing } = options;
+  const raw = dropNulls(await generateStructuredText({
+    config: options.textConfig, choice: options.choice, workDir: options.workDir, schema: DUO_PLAN_SCHEMA, outputName: 'stick-duo-plan', signal: options.signal,
+    prompt: duoPlanPrompt(existing.scenes, existing.words, options.niche, options.brief),
+  })) as { tracker?: string[]; setPrompt?: string; photoPrompts?: Array<{ kind: string; prompt: string }>; lines?: Array<{ line: number; chapter: number; photo: number; sfx?: string; sfxQuery?: string }> };
+  const prompts = (raw.photoPrompts ?? []).slice(0, 6);
+  const byLine = new Map((raw.lines ?? []).map((l) => [l.line, l]));
+  const used = new Set<number>();
+  let lastPhotoLine = -2;
+  const scenes = existing.scenes.map((scene, i) => {
+    const plan = byLine.get(i);
+    const photo = plan && plan.photo >= 0 && plan.photo < prompts.length && i > 0 && !used.has(plan.photo) && i - lastPhotoLine > 1 ? plan.photo : undefined;
+    if (photo !== undefined) { used.add(photo); lastPhotoLine = i; }
+    const { photo: _old, ...rest } = scene;
+    // Sounds: the director's pick, else the dialogue's own (card / entrance whoosh), else a whoosh as a B-roll picture cuts in.
+    const sfx = plan?.sfx?.trim() || scene.sfx || (photo !== undefined ? 'whoosh-transitions-swish-1' : undefined);
+    const sfxQuery = plan?.sfxQuery?.trim() || scene.sfxQuery;
+    return { ...rest, ...(photo !== undefined ? { photo } : {}), ...(plan && Number.isInteger(plan.chapter) ? { chapter: Math.max(0, Math.min(2, plan.chapter)) } : {}),
+      ...(sfx ? { sfx } : {}), ...(sfxQuery ? { sfxQuery } : {}) };
+  });
+  return validateStickDraft({
+    ...existing, scenes, style: 'vackachan-jithu',
+    tracker: Array.isArray(raw.tracker) ? raw.tracker : existing.tracker,
+    setPrompt: typeof raw.setPrompt === 'string' ? raw.setPrompt : existing.setPrompt,
+    photoPrompts: prompts.map((p) => String(p.prompt ?? '')),
+    photoKinds: prompts.map((p) => p.kind),
+  }, options.duration);
+}

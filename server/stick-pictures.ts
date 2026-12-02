@@ -9,6 +9,11 @@ import { recordUsage } from './usage.js';
  * Pictures for a cinematic stick reel, made in ONE go: the set (a photo-real empty location the camera pans across)
  * and ONE sheet holding 6 real photos in a 2×3 grid with white gutters, which is then cut into separate photos.
  * Engines: ChatGPT in Chrome (owner's plan) → Codex image generation (same plan, no browser) → Gemini (API, opt-in).
+ *
+ * 2026-12-02: Codex image generation comes first and makes every picture on its own at full size, three at a time.
+ * Measured on the same prompt: Codex 66 s for one 1024x1536 image; ChatGPT in Chrome 127 s (same image model, plus a
+ * Claude browser session driving it). The old contact sheet left each photo ~430 px wide before upscaling, which made
+ * the B-roll soft. The ChatGPT sheet stays as the fallback.
  */
 
 export type StickPicturesEngine = 'chatgpt' | 'codex' | 'gemini';
@@ -17,6 +22,23 @@ const REAL = 'Photorealistic, a real photograph: natural light, real materials a
 const SCREEN = 'A real screen capture, pixel-sharp like an actual phone or computer screenshot: real app interface details (status bar with an IST time, battery, read ticks, timestamps, avatars as initials), crisp readable text exactly as written, natural UI spacing. Generic design with no real brand names or logos. Not a photo of a screen, not an illustration or mock-up.';
 const ARTICLE = 'A real cropped editorial screenshot: like a screenshot of a news site or blog article (headline, byline, date, first lines, maybe a photo), or a photo of a printed page or handwritten note on real paper. Crisp, readable text exactly as written. Use only the made-up publication name given, never a real newspaper, website or logo.';
 const INDIAN = 'Any people are Indian: Indian faces, skin tones, hair, clothing and surroundings, candid and natural, not models posing.';
+
+/** Film-still language for B-roll photos (the owner asked for cinematic, original pictures, not stock or 2017 looks). */
+const FILM = 'A cinematic film still from a modern Malayalam feature film, not stock photography: a real story moment caught mid-action, motivated practical light (window light, lamps, phone glow, street light), shot on a cinema camera with a 35mm or 50mm lens, shallow depth of field, natural film grain, a restrained teal-and-amber grade, realistic imperfect surroundings. Vary the shot: close-up, over-the-shoulder, insert detail or wide, whichever tells the moment best. Photorealistic, real skin texture. No text overlays, no logos, no watermarks.';
+const PHONE_SCREEN = 'A real phone screenshot in portrait (9:16), exactly as captured on an Android phone: status bar with an IST time and battery, real app layout, crisp readable text exactly as written, natural spacing, large enough to read. Generic design, no real brand names or logos. Not a photo of a phone, not a mock-up.';
+
+/** One B-roll picture made on its own (Codex): kind decides the framing and look. */
+export function brollPicturePrompt(prompt: string, kind = 'photo') {
+  if (kind === 'screenshot') return `${prompt.trim()}
+
+${PHONE_SCREEN} Vertical 2:3 image.`;
+  if (kind === 'article') return `${prompt.trim()}
+
+${ARTICLE} Landscape 3:2 image, cropped to the headline and first lines, softly lit like a photo of a real page or a sharp screenshot.`;
+  return `${prompt.trim()}
+
+${FILM} ${INDIAN} Landscape 3:2 image, subject in the middle third so it can be cropped wide.`;
+}
 
 export function setPicturePrompt(setPrompt: string) {
   return `${setPrompt.trim()}\n\nA vertical 2:3 photograph of an EMPTY, real Indian location (no people at all). Wide shot at eye level; the lower 40% is open floor where characters will stand; slightly dark, moody, cinematic light with practical lamps and window light. ${REAL}`;
@@ -114,36 +136,68 @@ export async function makeStickPictures(options: {
   const notes: string[] = [];
   const ctx = { config: options.config, browser: options.browser, workDir: options.workDir, signal: options.signal };
   const have = async (file: string) => ((await fs.stat(file).catch(() => null))?.size ?? 0) > 50_000;
-  const order: StickPicturesEngine[] = options.engine === 'chatgpt' ? ['chatgpt', 'codex'] : [options.engine];
   let engineUsed = '';
+  // Codex first: the set and each B-roll picture on its own, three at a time.
+  let photos: string[] = [];
+  if (options.engine !== 'gemini') {
+    options.progress('Codex is making the set and the B-roll pictures…');
+    const jobs = [
+      { file: setPng, prompt: setText },
+      ...options.photoPrompts.slice(0, 6).map((p, i) => ({ file: path.join(options.assetsDir, `photo-${stamp}-${i + 1}.png`), prompt: brollPicturePrompt(p, options.photoKinds?.[i]) })),
+    ];
+    let next = 0; let done = 0;
+    const worker = async () => {
+      while (next < jobs.length) {
+        const job = jobs[next++];
+        for (let attempt = 0; attempt < 2 && !(await have(job.file)); attempt++) {
+          if (options.signal?.aborted) throw new Error('Stopped.');
+          try { await makeOne('codex', job.prompt, job.file, ctx); } catch (error) { notes.push(`codex ${path.basename(job.file)}: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`); }
+        }
+        options.progress(`Codex pictures: ${++done} of ${jobs.length} done…`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (options.signal?.aborted) throw new Error('Stopped.');
+    const made = await Promise.all(jobs.slice(1).map(async (job) => (await have(job.file) ? job.file : '')));
+    // Keep photo indexes stable: only use the codex photos when all of them came out.
+    if (made.length && made.every(Boolean)) {
+      photos = await Promise.all(made.map(async (file) => {
+        const name = path.basename(file).replace(/\.png$/, '.jpg');
+        await run(options.ffmpeg, ['-v', 'error', '-y', '-i', file, '-q:v', '2', path.join(options.assetsDir, name)], 60_000, options.signal);
+        return name;
+      }));
+      engineUsed = 'codex';
+    }
+  }
+  const order: StickPicturesEngine[] = options.engine === 'gemini' ? ['gemini'] : photos.length || !wantSheet ? (await have(setPng) ? [] : ['chatgpt']) : ['chatgpt'];
   for (const engine of order) {
-    if (await have(setPng) && (!wantSheet || await have(sheetPng))) break;
+    if (await have(setPng) && (!wantSheet || photos.length || await have(sheetPng))) break;
     options.progress(engine === 'chatgpt' ? 'ChatGPT is making the set and the photo sheet…' : engine === 'codex' ? 'Codex is making the pictures (ChatGPT image model)…' : 'Gemini is making the pictures…');
     try {
       if (engine === 'chatgpt') {
         const requests = [
           ...(await have(setPng) ? [] : [{ id: 'set', prompt: setText, outputPath: setPng, aspect: '9:16' as const }]),
-          ...(!wantSheet || await have(sheetPng) ? [] : [{ id: 'sheet', prompt: sheetText, outputPath: sheetPng, aspect: '9:16' as const }]),
+          ...(!wantSheet || photos.length || await have(sheetPng) ? [] : [{ id: 'sheet', prompt: sheetText, outputPath: sheetPng, aspect: '9:16' as const }]),
         ];
         await generateChatGptImages({ engine: options.browser, workDir: options.workDir, requests, signal: options.signal, timeoutMs: 20 * 60_000 });
       } else {
         if (!await have(setPng)) await makeOne(engine, setText, setPng, ctx);
-        if (wantSheet && !await have(sheetPng)) { options.progress('Making the photo sheet…'); await makeOne(engine, sheetText, sheetPng, ctx); }
+        if (wantSheet && !photos.length && !await have(sheetPng)) { options.progress('Making the photo sheet…'); await makeOne(engine, sheetText, sheetPng, ctx); }
       }
-      engineUsed = engine;
+      engineUsed = engineUsed ? `${engineUsed}+${engine}` : engine;
     } catch (error) {
       if (options.signal?.aborted) throw new Error('Stopped.');
       notes.push(`${engine}: ${error instanceof Error ? error.message.slice(0, 300) : String(error)}`);
     }
   }
   const setOk = await have(setPng);
-  const sheetOk = wantSheet && await have(sheetPng);
-  if (!setOk && !sheetOk) throw new Error(`No pictures could be made. ${notes.join(' | ')}`);
+  const sheetOk = wantSheet && !photos.length && await have(sheetPng);
+  if (!setOk && !sheetOk && !photos.length) throw new Error(`No pictures could be made. ${notes.join(' | ')}`);
   let set: string | undefined;
   if (setOk) {
     set = `set-${stamp}.jpg`;
     await run(options.ffmpeg, ['-v', 'error', '-y', '-i', setPng, '-vf', "scale='max(1720,iw)':-2:flags=lanczos", '-q:v', '3', path.join(options.assetsDir, set)], 60_000, options.signal);
   }
-  const photos = sheetOk ? (options.progress('Cutting the photo sheet…'), await cutSheet({ ffmpeg: options.ffmpeg, ffprobe: options.ffprobe, sheet: sheetPng, outDir: options.assetsDir, prefix: `photo-${stamp}`, signal: options.signal })) : [];
+  if (sheetOk) photos = (options.progress('Cutting the photo sheet…'), await cutSheet({ ffmpeg: options.ffmpeg, ffprobe: options.ffprobe, sheet: sheetPng, outDir: options.assetsDir, prefix: `photo-${stamp}`, signal: options.signal }));
   return { set, photos, engineUsed, notes };
 }

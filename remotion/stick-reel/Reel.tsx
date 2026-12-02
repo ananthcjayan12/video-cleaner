@@ -1,6 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, spring, useCurrentFrame } from 'remotion';
 import type { StickCastMember, StickFace, StickPose, StickSceneV2, StickStyle, StickTheme } from '../../server/stick-reel';
+import type { BrollLook } from './Broll';
 import { ComedyDuo } from './ComedyDuo';
 import { Cinematic } from './Cinematic';
 import { STICK_FONT_STACK, useStickFonts } from './fonts';
@@ -25,6 +26,8 @@ export type ReelProps = {
   /** Hybrid reels: no tracker, captions or progress bar (cinematic style). */
   bare?: boolean;
   accent?: string;
+  /** How B-roll pictures appear (duo reels; Cinematic once approved). */
+  brollLook?: BrollLook;
 };
 
 const DEFAULT_THEME: StickTheme = {
@@ -95,11 +98,12 @@ export function Reel({
   photoKinds = [],
   bare = false,
   accent,
+  brollLook,
 }: ReelProps) {
   useStickFonts();
-  if (style === 'vackachan-jithu' && scenes.length) return <ComedyDuo scenes={scenes} words={transcript} duration={duration} setUrl={setUrl} tracker={tracker} accent={accent} />;
+  if (style === 'vackachan-jithu' && scenes.length) return <ComedyDuo scenes={scenes} words={transcript} duration={duration} setUrl={setUrl} tracker={tracker} accent={accent} photoUrls={photoUrls} photoKinds={photoKinds} brollLook={brollLook} />;
   if (style === 'cinematic' && scenes.length) {
-    return <Cinematic scenes={scenes} words={transcript} duration={duration} faces={faces} badge={badge} theme={theme} tracker={tracker} cast={cast} setUrl={setUrl} photoUrls={photoUrls} photoKinds={photoKinds} bare={bare} accent={accent} />;
+    return <Cinematic scenes={scenes} words={transcript} duration={duration} faces={faces} badge={badge} theme={theme} tracker={tracker} cast={cast} setUrl={setUrl} photoUrls={photoUrls} photoKinds={photoKinds} bare={bare} accent={accent} brollLook={brollLook} />;
   }
   const frame = useCurrentFrame();
   const time = frame / 30;

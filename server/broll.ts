@@ -519,7 +519,8 @@ async function ensureGitRepo(workDir: string) {
   try { await run('git', ['init', '-q'], undefined, 10000, { cwd: workDir }); }
   catch (error) { throw new Error(`Codex $imagegen needs a git-backed working folder and git init failed: ${error instanceof Error ? error.message : String(error)}`); }
 }
-export async function generateWithAgentCli(provider: 'grok-cli' | 'codex-cli', prompt: string, config: ImageProviderConfig, workDir: string, outputPath: string) {
+/** `references` (Codex only): images attached to the request, e.g. a person's face to keep. */
+export async function generateWithAgentCli(provider: 'grok-cli' | 'codex-cli', prompt: string, config: ImageProviderConfig, workDir: string, outputPath: string, references: string[] = []) {
   await fs.rm(outputPath, { force: true });
   if (provider === 'grok-cli') {
     if (!config.grokBin) throw new Error('Grok CLI was not found.');
@@ -531,9 +532,13 @@ export async function generateWithAgentCli(provider: 'grok-cli' | 'codex-cli', p
     const codexWorkDir = path.join(workDir, 'broll', 'codex-work', sceneKey); await fs.mkdir(codexWorkDir, { recursive: true }); await ensureGitRepo(codexWorkDir);
     const outputName = path.basename(outputPath); const codexOutputPath = path.join(codexWorkDir, outputName); await fs.rm(codexOutputPath, { force: true });
     const quality = codexImageQuality();
-    const agentPrompt = `$imagegen\n\n${prompt}\n\nGenerate ONE image using ${quality.toUpperCase()} image quality.\n\nSave the finished generated image into the current working directory as:\n\n${outputName}\n\nUse Codex built-in image generation.\nDo NOT call the OpenAI API manually.\nDo NOT create a Python image generation script.\nDo NOT use an API key.\nActually generate the image.`;
+    // Copied into the work folder: Codex reads the attached files and may look at them again from there.
+    const attached: string[] = [];
+    for (const [i, file] of references.entries()) { const copy = path.join(codexWorkDir, `reference-${i + 1}${path.extname(file) || '.png'}`); await fs.copyFile(file, copy); attached.push(copy); }
+    const refNote = attached.length ? `\n\nThe attached reference image(s) (${attached.map((f) => path.basename(f)).join(', ')} in this folder) are part of the request: use them as the image-generation reference images exactly as described above.` : '';
+    const agentPrompt = `$imagegen\n\n${prompt}${refNote}\n\nGenerate ONE image using ${quality.toUpperCase()} image quality.\n\nSave the finished generated image into the current working directory as:\n\n${outputName}\n\nUse Codex built-in image generation.\nDo NOT call the OpenAI API manually.\nDo NOT create a Python image generation script.\nDo NOT use an API key.\nActually generate the image.`;
     const codexEnv: NodeJS.ProcessEnv = { ...process.env }; delete codexEnv.OPENAI_API_KEY; delete codexEnv.CODEX_API_KEY;
-    await run(config.codexBin, ['exec', '--ephemeral', ...(config.codexModel ? ['--model', config.codexModel] : []), '--sandbox', 'workspace-write', agentPrompt], undefined, 900000, { cwd: codexWorkDir, env: codexEnv });
+    await run(config.codexBin, ['exec', '--ephemeral', ...(config.codexModel ? ['--model', config.codexModel] : []), '--sandbox', 'workspace-write', ...attached.flatMap((file) => ['-i', file]), '--', agentPrompt], undefined, 900000, { cwd: codexWorkDir, env: codexEnv });
     const generated = await fs.stat(codexOutputPath).catch(() => null); if (!generated?.isFile() || generated.size < 10_000) throw new Error(`Codex $imagegen completed without creating ${outputName}. Check Codex login and built-in image generation availability.`);
     await fs.copyFile(codexOutputPath, outputPath);
     return `Codex $imagegen (${quality})`;

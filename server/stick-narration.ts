@@ -169,7 +169,8 @@ export const scriptSpeaker = (settings: StickStudioSettings) => settings.voiceSt
 
 // ---------------------------------------------------------------- script
 
-export type StickScript = { title: string; lines: string[] };
+/** duo: a Jithu & Vackachan dialogue (lines then hold each line's text, for counts and lists). */
+export type StickScript = { title: string; lines: string[]; duo?: Array<{ speaker: 'jithu' | 'vackachan'; text: string; pose?: string; face?: string; card?: string; offscreen?: boolean }> };
 
 const SCRIPT_SCHEMA = {
   type: 'object',
@@ -184,8 +185,41 @@ const SCRIPT_SCHEMA = {
 /** Measured with Gemini TTS (2026-11-26): Malayalam about 2.4 words a second, minus line gaps; English about 2.6. */
 export const wordsPerSecond = (language: StickStudioSettings['scriptLanguage']) => (language === 'english' ? 2.5 : 2.2);
 
-export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string }) {
+/** The owner's own studio is Jithu's (customer accounts narrate as their own doctors). */
+export const isJithuStudio = (account?: StudioAccount) => isOwn(account);
+
+/**
+ * Owner's rule (2026-12-02): Jithu is a marketing consultant who helps clinic owners, never a doctor or a clinic owner,
+ * so every Jithu script (solo and duo) is narrated that way. Clinic niches only.
+ */
+export function jithuPersona(settings: StickStudioSettings) {
+  if (settings.niche === 'business-ai') return '';
+  return [
+    'WHO JITHU IS (always): a young Malayali marketing consultant who helps clinic owners (dental clinics first) get more patients and run a better clinic. He is NOT a doctor and NOT a clinic owner.',
+    '- He speaks TO clinic owners and doctors, as their consultant: "നിങ്ങളുടെ clinic", "Doctor, ...". Never "my patients", "our clinic", "as a dentist" or treatment advice in his own voice.',
+    '- He talks like someone who has worked with many clinics: what he sees working and failing ("ഞാൻ കണ്ട ഒരു clinic-ൽ..."), quick diagnoses of the mistake, and practical fixes for marketing, Google, Instagram, WhatsApp, the front desk and patient experience.',
+    '- Tone: a friendly, confident, slightly cheeky expert on the clinic owner\'s side, not a salesman.',
+  ].join('\n');
+}
+
+/**
+ * Owner's rule (2026-12-02): a reel shared for inspiration is always retold from a clinic's point of view, even when
+ * the reference is generic marketing advice, and it must be genuinely interesting, not a lecture. Clinic accounts only
+ * (the business-ai niche keeps its own SME angle). Used by the solo and the Jithu & Vackachan script writers.
+ */
+export function clinicAngle(settings: StickStudioSettings) {
+  if (settings.niche === 'business-ai') return '';
+  return [
+    "CLINIC ANGLE (always, even when the reference reel is generic marketing or business advice): retell the idea from a Kerala clinic's point of view, for clinic owners and doctors (dental clinics first).",
+    '- Translate every generic example into a real clinic moment: patients searching "dentist near me", Google reviews and photos, WhatsApp appointment messages, missed calls at the front desk, empty chairs on a weekday, the clinic Instagram page, the receptionist, a festival season, a patient choosing the clinic down the road instead.',
+    "- Keep the reference reel's core insight, but the problem, the stakes and the payoff must be the clinic's (more appointments, more trust, fewer no-shows), never a shop's or a brand's.",
+    "MAKE IT INTERESTING AND COOL: a hook that a clinic owner instantly recognises as their own problem, a surprising twist or a funny-but-true observation, concrete specifics instead of vague advice, fast rhythm, and an ending that feels clever, not preachy. It should feel like a sharp creator's reel, not a marketing lecture. Never copy the reference reel's lines.",
+  ].join('\n');
+}
+
+export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean }) {
   const { settings } = input;
+  const persona = input.jithu ? jithuPersona(settings) : '';
   const isBusiness = settings.niche === 'business-ai';
   const seconds = Math.round(clamp(input.seconds, 15, 120, settings.scriptSeconds));
   const words = Math.round(seconds * wordsPerSecond(settings.scriptLanguage));
@@ -198,16 +232,18 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
         'Numbers as digits.',
       ].join(' ')
       : [
-        `Write in everyday spoken Kerala Malayalam (Malayalam script), the way a ${scriptSpeaker(settings)} talks to friends, not bookish or formal Malayalam.`,
+        `Write in everyday spoken Kerala Malayalam (Malayalam script), the way a ${persona ? 'young marketing consultant talks to the clinic owners he helps' : `${scriptSpeaker(settings)} talks to friends`}, not bookish or formal Malayalam.`,
         'English words that Malayalis normally say in English (doctor, clinic, reel, appointment, follow, cavity, X-ray, brushing...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "Doctors-നും", "reel-ൽ", "clinic-ലേക്ക്".',
         'Numbers as digits.',
       ].join(' ');
   return [
     'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts). A stick-figure version of the creator acts it out with on-screen cards, so the words must carry the whole story.',
+    persona,
     ...(input.sourceText
       ? [
         'TOPIC: the reel is about the SAME topic as the reference reel below. Do not switch to a different subject.',
         input.sourceText,
+        clinicAngle(settings),
         input.concept.trim() ? `CREATOR'S CHANGES FOR OUR VERSION (apply them, but stay on the reference reel's topic):\n${input.concept.trim()}` : '',
       ]
       : [`CONCEPT FROM THE CREATOR:\n${input.concept.trim()}`]),
@@ -229,7 +265,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
 }
 
 export async function writeStickScript(options: {
-  concept: string; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string;
+  concept: string; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean;
   settings: StickStudioSettings; textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal;
 }): Promise<StickScript> {
   if (!options.concept.trim() && !options.sourceText) throw new Error('Tell me what the reel is about first.');
