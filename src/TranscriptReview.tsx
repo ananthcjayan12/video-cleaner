@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { api, type AutoReview } from './api';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from './review';
+import { ClipOrder, clipStarts } from './ClipOrder';
+import { Fragment } from 'react';
 
 /**
  * Review the AI's clean before the reel is made: removed words are struck through; tap a sentence to keep or remove
@@ -13,6 +15,7 @@ export function TranscriptReview({ projectId, review }: { projectId: string; rev
   const [sending, setSending] = useState<'' | 'continue' | 'redo'>('');
   const [error, setError] = useState('');
   const groups = useMemo(() => sentences(review.words), [review.words]);
+  const starts = useMemo(() => clipStarts(review), [review]);
   const changed = flags.some((flag, i) => flag !== original[i]);
   const seconds = keptSeconds(review.words, flags);
 
@@ -39,14 +42,19 @@ export function TranscriptReview({ projectId, review }: { projectId: string; rev
         <strong>{Math.round(seconds)} s kept</strong><span> of {Math.round(review.sourceSeconds)} s</span>
         <small>Grey, struck-through text will be cut. Tap a sentence to keep or remove it.</small>
       </div>
+      <ClipOrder projectId={projectId} review={review} />
       <div className="reviewText">
         {groups.map(({ from, to }) => {
           const kept = flags.slice(from, to + 1).filter(Boolean).length;
           const state = kept === 0 ? 'cut' : kept === to - from + 1 ? 'kept' : 'partial';
+          const label = [...starts].find(([at]) => at >= from && at <= to)?.[1];
           return (
-            <button key={from} type="button" className={`reviewSentence ${state}`} onClick={() => toggle(from, to)} disabled={!!sending}>
-              {review.words.slice(from, to + 1).map((word, i) => <span key={word.id} className={flags[from + i] ? 'k' : 'x'}>{word.text} </span>)}
-            </button>
+            <Fragment key={from}>
+              {label && <small style={{ display: 'block', fontWeight: 700, marginTop: 10, opacity: 0.75 }}>{label}</small>}
+              <button type="button" className={`reviewSentence ${state}`} onClick={() => toggle(from, to)} disabled={!!sending}>
+                {review.words.slice(from, to + 1).map((word, i) => <span key={word.id} className={flags[from + i] ? 'k' : 'x'}>{word.text} </span>)}
+              </button>
+            </Fragment>
           );
         })}
       </div>

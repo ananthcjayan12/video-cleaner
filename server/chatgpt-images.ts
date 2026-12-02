@@ -30,6 +30,41 @@ SAME message with the Chrome file-upload tool (target ChatGPT's file input, inpu
 each attachment shows as a thumbnail in the message box, then type the prompt and press Return. If a file cannot be
 attached, report that picture as FAILED with the reason instead of sending it without references.`;
 
+/**
+ * Batch mode (owner, 2026-12-02, as in the story-reels keyframes): ONE message per up to 10 pictures, asking for
+ * separate images made one after another (never a grid or collage), then each saved in order. Much faster than one
+ * message per picture. Only for pictures without reference images.
+ */
+export function chatGptBatchPrompt(requests: ChatGptImageRequest[]) {
+  const groups: ChatGptImageRequest[][] = [];
+  for (let i = 0; i < requests.length; i += 10) groups.push(requests.slice(i, i + 10));
+  const message = (group: ChatGptImageRequest[]) => [
+    `Create ${group.length} SEPARATE images (one generation each, one after another, never a grid, collage or contact sheet), in this order.`,
+    'Every image: vertical 9:16 portrait, photorealistic, like a real photograph, no text, no logos, no watermarks.',
+    ...group.map((r, i) => `${i + 1}. ${r.prompt}`),
+  ].join('\n');
+  return [
+    'Make pictures in ChatGPT (chatgpt.com) in Chrome and save each one to its exact path.',
+    BROWSER_NOTES,
+    '',
+    `BATCH MODE: send each message below as ONE ChatGPT message in a fresh chat (${groups.length} message${groups.length > 1 ? 's' : ''}; the second, if any, in the same chat after the first finished).`,
+    'ChatGPT then makes the images one after another in a gallery (about 50 s each). Wait until the stop button is gone AND the number of new images equals the number asked for.',
+    'Then save the images in order to their paths (image 1 -> first path, ...). The page unloads old images: save the newest ones by their unique source, never the same image twice (each saved file must have a different md5).',
+    'Check every saved picture: a single photo (not a grid/collage), vertical, matching its prompt. If one is wrong or missing, ask in the same chat: "Redo image <n> only: <what was wrong>. <prompt>" and save that one.',
+    '',
+    ...groups.map((group, g) => [
+      `MESSAGE ${g + 1} (send exactly this text):`,
+      '---',
+      message(group),
+      '---',
+      'Save as:',
+      ...group.map((r, i) => `  image ${i + 1} -> ${r.outputPath} (id ${r.id})`),
+      '',
+    ].join('\n')),
+    'At the end, reply with one line per picture: "<id> OK <path>" or "<id> FAILED <reason>".',
+  ].join('\n');
+}
+
 export function chatGptImagePrompt(requests: ChatGptImageRequest[]) {
   const list = requests.map((r, i) => [
     `${i + 1}. id ${r.id} -> save as ${r.outputPath}`,
@@ -71,18 +106,35 @@ export function browserEngineArgs(engine: BrowserEngine, prompt: string) {
     ...(engine.model ? ['--model', engine.model] : []), ...(engine.effort ? ['--effort', engine.effort] : [])] };
 }
 
-export async function generateChatGptImages(options: { engine: BrowserEngine; workDir: string; requests: ChatGptImageRequest[]; timeoutMs?: number; onLine?: (text: string) => void; signal?: AbortSignal }) {
+export async function generateChatGptImages(options: { engine: BrowserEngine; workDir: string; requests: ChatGptImageRequest[]; timeoutMs?: number; onLine?: (text: string) => void; signal?: AbortSignal;
+  /** One message for up to 10 separate pictures (see chatGptBatchPrompt); ignored when a request has references. */
+  batch?: boolean }) {
   if (!options.requests.length) return Object.assign([] as ChatGptImageRequest[], { lastMessage: '', logPath: '' });
   await Promise.all(options.requests.map((r) => fs.mkdir(path.dirname(r.outputPath), { recursive: true })));
-  const { bin, args } = browserEngineArgs(options.engine, chatGptImagePrompt(options.requests));
   // Every run keeps its full transcript next to the pictures, so a failure can always be explained.
   const logPath = path.join(path.dirname(options.requests[0].outputPath), `chatgpt-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
+  const lastMessage = await runBrowserSession({ engine: options.engine, workDir: options.workDir, prompt: options.batch && !options.requests.some((r) => r.references?.length) ? chatGptBatchPrompt(options.requests) : chatGptImagePrompt(options.requests), logPath, timeoutMs: options.timeoutMs ?? Math.max(10, options.requests.length * 4) * 60_000, onLine: options.onLine, signal: options.signal, label: 'ChatGPT images' });
+  const made: ChatGptImageRequest[] = [];
+  for (const request of options.requests) {
+    const stat = await fs.stat(request.outputPath).catch(() => null);
+    if (stat?.isFile() && stat.size > 50_000) made.push(request);
+  }
+  return Object.assign(made, { lastMessage, logPath });
+}
+
+/**
+ * One headless Claude/Codex session that works in the owner's Chrome (ChatGPT pictures, Google Flow clips). Keeps the
+ * full transcript at logPath; resolves with the last message the session wrote.
+ */
+export async function runBrowserSession(options: { engine: BrowserEngine; workDir: string; prompt: string; logPath: string; timeoutMs: number; onLine?: (text: string) => void; signal?: AbortSignal; label: string }) {
+  const { bin, args } = browserEngineArgs(options.engine, options.prompt);
+  const logPath = options.logPath;
   const log = await fs.open(logPath, 'w');
   let lastMessage = '';
   try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(bin, args, { cwd: options.workDir, stdio: ['ignore', 'pipe', 'pipe'], signal: options.signal });
-      const timer = setTimeout(() => child.kill('SIGTERM'), options.timeoutMs ?? Math.max(10, options.requests.length * 4) * 60_000);
+      const timer = setTimeout(() => child.kill('SIGTERM'), options.timeoutMs);
       let err = ''; let buffer = '';
       child.stdout.on('data', (chunk) => {
         void log.write(chunk);
@@ -98,13 +150,8 @@ export async function generateChatGptImages(options: { engine: BrowserEngine; wo
       });
       child.stderr.on('data', (chunk) => { err += String(chunk); void log.write(chunk); });
       child.on('error', reject);
-      child.on('close', (code) => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`${options.engine.provider === 'codex' ? 'Codex' : 'Claude'} (ChatGPT images) exited with ${code}: ${(err || lastMessage).slice(-400)} (log: ${logPath})`)); });
+      child.on('close', (code) => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`${options.engine.provider === 'codex' ? 'Codex' : 'Claude'} (${options.label}) exited with ${code}: ${(err || lastMessage).slice(-400)} (log: ${logPath})`)); });
     });
   } finally { await log.close(); }
-  const made: ChatGptImageRequest[] = [];
-  for (const request of options.requests) {
-    const stat = await fs.stat(request.outputPath).catch(() => null);
-    if (stat?.isFile() && stat.size > 50_000) made.push(request);
-  }
-  return Object.assign(made, { lastMessage, logPath });
+  return lastMessage;
 }

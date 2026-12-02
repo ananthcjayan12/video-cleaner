@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, uploadFile, type Me, type RenderChoices } from '../api';
 import { go, picturesPreference, type PendingReel } from './PhoneApp';
 
@@ -12,6 +12,11 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
   const [progress, setProgress] = useState<{ sent: number; size: number; eta?: number } | null>(null);
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'starting'>('idle');
   const [error, setError] = useState('');
+  // Several clips: the owner sets their order here (the gallery's order is not always the planned one).
+  const [order, setOrder] = useState<number[]>(() => (pending?.files ?? []).map((_, i) => i));
+  const [lengths, setLengths] = useState<Record<number, number>>({});
+  const urls = useMemo(() => (pending?.files ?? []).map((file) => URL.createObjectURL(file)), [pending?.files]);
+  useEffect(() => () => urls.forEach((url) => URL.revokeObjectURL(url)), [urls]);
   const startedAt = useRef(0);
   // Owner with more than one render computer: pick where this reel renders (default: the Computers page choice).
   const [choices, setChoices] = useState<RenderChoices | null>(null); const [renderOn, setRenderOn] = useState('default');
@@ -21,7 +26,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
     return <main className="pr-page"><div className="pr-empty"><strong>No video chosen</strong><span>Record a reel or upload a video from Home.</span>
       <button type="button" className="pr-btn primary" onClick={() => go('home')}>Go to Home</button></div></main>;
   }
-  const files = pending.files; const total = files.reduce((sum, file) => sum + file.size, 0);
+  const files = order.map((i) => pending.files[i]).filter(Boolean); const total = files.reduce((sum, file) => sum + file.size, 0);
   const account = me?.role === 'member' ? me.workspace : me?.workspaces?.find((w) => w.id === workspaceId);
   const apiOnly = account?.effectiveProfile === 'api';
 
@@ -66,8 +71,28 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
       <h1>Ready to make your reel</h1>
       <div className="pr-card pr-files">
         <strong style={{ color: 'var(--ink)' }}>{pending.idea?.title ?? (pending.source === 'camera' ? 'Your recording' : 'Your video')}</strong>
-        {files.map((file, i) => <span key={`${file.name}-${i}`}>{files.length > 1 ? `Clip ${i + 1}: ` : ''}{file.name.replace(/-\d{10,}/, '')} · {mb(file.size)}</span>)}
-        {files.length > 1 && <small>Clips are joined in this order.</small>}
+        {files.length === 1 && <span>{files[0].name.replace(/-\d{10,}/, '')} · {mb(files[0].size)}</span>}
+        {files.length > 1 && <>
+          <small>Your clips play in this order. Use ↑ ↓ to put them in the order you planned (for example the ending last).</small>
+          <ol style={{ listStyle: 'none', padding: 0, margin: '6px 0 0', display: 'grid', gap: 8 }}>
+            {order.map((fileIndex, i) => {
+              const file = pending.files[fileIndex];
+              const move = (by: number) => setOrder((current) => { const next = [...current]; [next[i], next[i + by]] = [next[i + by], next[i]]; return next; });
+              return (
+                <li key={fileIndex} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                  <span style={{ fontWeight: 700, minWidth: 16, color: 'var(--ink)' }}>{i + 1}</span>
+                  <video src={`${urls[fileIndex]}#t=0.5`} muted playsInline preload="metadata" style={{ width: 44, height: 78, objectFit: 'cover', borderRadius: 6, background: '#000', flex: 'none' }}
+                    onLoadedMetadata={(e) => { const seconds = e.currentTarget.duration; if (Number.isFinite(seconds)) setLengths((all) => ({ ...all, [fileIndex]: seconds })); }} />
+                  <span style={{ flex: 1, minWidth: 0 }}>{file.name.replace(/-\d{10,}/, '')}<small style={{ display: 'block' }}>{lengths[fileIndex] ? `${Math.round(lengths[fileIndex])} s · ` : ''}{mb(file.size)}</small></span>
+                  <span style={{ display: 'grid', gap: 4 }}>
+                    <button type="button" className="pr-btn small" aria-label={`Move clip ${i + 1} up`} disabled={phase !== 'idle' || i === 0} onClick={() => move(-1)}>↑</button>
+                    <button type="button" className="pr-btn small" aria-label={`Move clip ${i + 1} down`} disabled={phase !== 'idle' || i === order.length - 1} onClick={() => move(1)}>↓</button>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </>}
       </div>
       <div className="pr-card pr-options">
         <div className="pr-field">Reel length<div className="pr-chips">{LENGTHS.map((option) => (

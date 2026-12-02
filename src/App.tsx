@@ -729,7 +729,7 @@ function App() {
   // Everyone gets the PractiReel phone app; the owner's old step-by-step editor opens with ?advanced=1.
   // The owner on a computer gets the console; phones (and ?phone=1 links from the console) get the phone app.
   const showConsole = me?.role === 'admin' && !phoneForced && (ownerView ? ownerView === 'console' : wide);
-  if (me?.role === 'admin' && new URLSearchParams(window.location.search).get('mode') === 'stick-reel') return <StickReel />;
+  if ((me?.role === 'admin' || me?.workspace?.stickReels) && new URLSearchParams(window.location.search).get('mode') === 'stick-reel') return <StickReel />;
   if (!advanced || isMember) return showConsole ? <Console me={me} /> : <PhoneApp me={me} onMe={setMe} />;
   return (
     <main className="shell">

@@ -13,3 +13,5 @@ dist-server/
 /assets/stick-reel/pop.mp3
 /assets/stick-reel/chime.mp3
 /assets/stick-reel/sweep.mp3
+__pycache__/
+*.pyc

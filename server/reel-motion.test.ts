@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { animatedFor, motionStates, timeTheMotion, validateMotionPlan } from './reel-motion.js';
+import { animatedFor, motionStates, pdfWindow, timeTheMotion, validateMotionPlan } from './reel-motion.js';
+import { followAskLast } from './auto-reel.js';
 import type { Word } from './project-store.js';
 
 // 60 words, one every 0.5 s, all kept in one range: edited time = source time.
@@ -85,4 +86,91 @@ test('the motion layer is drawn once per distinct look', () => {
   // blank + animated-in frames + one held look + fading-out frames (2.833-2.967 s)
   assert.equal(times.length, 1 + Math.round(animatedFor(graphics[0]) * 30) + 1 + 5);
   assert.equal(runs.reduce((sum, run) => sum + run.frames, 0), totalFrames);
+});
+
+test('a PDF stretch and the caricature clip are kept only when the clinic has them', () => {
+  const extras = { freebies: [{ keyword: 'CLEAN', title: 'After-Care Cards', about: '' }], mascots: [{ id: 'simple_nod', useWhen: '' }, { id: 'storybook', useWhen: '' }] };
+  const raw = { pdf: { keyword: 'clean', wordId: 'w40', endWordId: 'w49' }, cta: { wordId: 'w52', keyword: 'CLEAN', line: 'Guide', sfx: '', mascot: 'storybook' } };
+  const plan = validateMotionPlan(raw, ids, [], extras);
+  assert.deepEqual(plan.pdf, { keyword: 'CLEAN', wordId: 'w40', endWordId: 'w49' });
+  assert.equal(plan.cta?.mascot, 'storybook');
+  assert.equal(validateMotionPlan({ ...raw, cta: { ...raw.cta, mascot: 'dance' } }, ids, [], extras).cta?.mascot, 'simple_nod');
+  const none = validateMotionPlan(raw, ids, []);
+  assert.equal(none.pdf, undefined); assert.equal(none.cta?.mascot, undefined);
+});
+
+// A closing like reel IMG_9601: talk (w0-w39), her follow line (w40-w44), then the PDF (w45-w54) and its ask (w55-w59).
+const closingTexts: Record<number, string> = { 39: 'ചെയ്യാം.', 40: 'അപ്പൊ', 41: 'നമ്മൾ', 42: 'ഒന്ന്', 43: 'ഫോളോ', 44: 'ചെയ്തേക്കണേ.', 54: 'ആക്കിയിട്ടുണ്ട്.', 55: 'സോ', 57: 'ക്ലീൻ', 58: 'കമന്റ്', 59: 'മതി.' };
+const closing: Word[] = words.map((word, i) => ({ ...word, text: closingTexts[i] ?? word.text }));
+
+test('the edit moves her follow line to the end when she recorded it before the closing ask', () => {
+  assert.deepEqual(followAskLast(closing, [[0, 59]]), [[0, 39], [45, 59], [40, 44]]);
+  assert.deepEqual(followAskLast(closing, [[0, 39], [45, 59]]), [[0, 39], [45, 59]]); // follow line cut: nothing to move
+  // The cleaner's cuts between neighbouring ranges stay (no merging): [10,20] and [21,39] remain two ranges.
+  assert.deepEqual(followAskLast(closing, [[0, 9], [10, 20], [21, 42], [43, 59]]), [[0, 9], [10, 20], [21, 39], [45, 59], [40, 42], [43, 44]]);
+  const alreadyLast = closing.map((word, i) => ({ ...word, text: i === 59 ? 'ചെയ്തേക്കണേ.' : i === 58 ? 'ഫോളോ' : i === 43 ? 'word43' : word.text }));
+  assert.deepEqual(followAskLast(alreadyLast, [[0, 59]]), [[0, 59]]);
+  const early = closing.map((word, i) => ({ ...word, text: i === 5 ? 'follow.' : i === 43 ? 'word43' : word.text })); // in the first half: stays
+  assert.deepEqual(followAskLast(early, [[0, 59]]), [[0, 59]]);
+});
+
+test('with a saved clinic ending her own follow line is cut out (wherever it is in the closing part)', () => {
+  assert.deepEqual(followAskLast(closing, [[0, 59]], 'drop'), [[0, 39], [45, 59]]);
+  const alreadyLast = closing.map((word, i) => ({ ...word, text: i === 59 ? 'ചെയ്തേക്കണേ.' : i === 58 ? 'ഫോളോ' : i === 43 ? 'word43' : word.text }));
+  assert.deepEqual(followAskLast(alreadyLast, [[0, 59]], 'drop'), [[0, 54]]);
+  const early = closing.map((word, i) => ({ ...word, text: i === 5 ? 'follow.' : i === 43 ? 'word43' : word.text })); // in the first half: stays
+  assert.deepEqual(followAskLast(early, [[0, 59]], 'drop'), [[0, 59]]);
+});
+
+test('ending: the PDF runs through her ask for it, then the caricature plays over her closing follow line with nothing over it', () => {
+  // Play order after followAskLast: [0-39] 0-19.95 s, [45-59] 22.5-29.95 s, [40-44] 20-22.45 s (edited 29.85 s).
+  const played = [{ words: [0, 39] as [number, number], start: 0, end: 19.95 }, { words: [45, 59] as [number, number], start: 22.5, end: 29.95 }, { words: [40, 44] as [number, number], start: 20, end: 22.45 }];
+  const duration = 29.85;
+  const extras = { freebies: [{ keyword: 'CLEAN', title: 'T', about: '' }], mascots: [{ id: 'simple_nod', useWhen: '' }, { id: 'storybook', useWhen: '' }] };
+  const plan = validateMotionPlan({ pdf: { keyword: 'CLEAN', wordId: 'w45', endWordId: 'w54' }, cta: { wordId: 'w55', keyword: 'CLEAN', line: 'Guide', sfx: '', mascot: 'storybook' },
+    punches: [{ wordId: 'w43', text: 'FOLLOW', emotion: 'joy', sfx: '' }] }, ids, [], extras);
+  const pdf = pdfWindow(plan, closing, played, duration)!;
+  assert.equal(pdf.start, 19.85);
+  assert.equal(pdf.end, 27.3); // through the ask, up to the follow line (27.4 s)
+  const timed = timeTheMotion(plan, closing, played, [{ id: 'pdf', start: pdf.start, end: pdf.end, video: '/clean.mp4' }], duration, { watermark: true });
+  assert.deepEqual(timed.mascot, { id: 'storybook', start: 27.3, end: duration });
+  assert.deepEqual(timed.graphics.filter((g) => g.end > pdf.start && g.start < duration), []); // nothing over the PDF or the caricature
+  // Without a follow line there is no caricature.
+  assert.equal(timeTheMotion(plan, words, ranges, [], 30).mascot, undefined);
+});
+
+test('without a PDF the comment card shows over her and ends where the caricature starts', () => {
+  const played = [{ words: [0, 39] as [number, number], start: 0, end: 19.95 }, { words: [45, 59] as [number, number], start: 22.5, end: 29.95 }, { words: [40, 44] as [number, number], start: 20, end: 22.45 }];
+  const plan = validateMotionPlan({ cta: { wordId: 'w55', keyword: 'CLEAN', line: 'Guide', sfx: '', mascot: 'simple_nod' } }, ids, [], { mascots: [{ id: 'simple_nod', useWhen: '' }] });
+  const timed = timeTheMotion(plan, closing, played, [], 29.85);
+  const comment = timed.graphics.find((g) => g.kind === 'comment')!;
+  assert.equal(comment.end, timed.mascot!.start);
+});
+
+test('hybrid reels: nothing over stick scenes, only big words on the AI face, focus only on full pictures, captions off where needed', () => {
+  const hybrid = [
+    { id: 's1', kind: 'broll' as const, mode: 'full', start: 0, end: 4 },
+    { id: 's2', kind: 'talking' as const, start: 4, end: 6.5 },
+    { id: 's3', kind: 'stick' as const, start: 6.5, end: 12 },
+    { id: 's4', kind: 'broll' as const, mode: 'card', start: 12, end: 16 },
+    { id: 's5', kind: 'broll' as const, mode: 'full', start: 16, end: 20 },
+  ];
+  const raw = { graphics: [
+    { kind: 'kinetic', wordId: 'w8', sfx: '', words: [{ text: 'AI', wordId: 'w8' }, { text: 'TWIN', wordId: 'w9' }], strong: 1 }, // on the face: kept
+    { kind: 'bubble', wordId: 'w10', sfx: '', words: [{ text: 'no', wordId: 'w10' }, { text: 'time', wordId: 'w11' }] }, // top graphic on the face: dropped
+    { kind: 'steps', wordId: 'w14', sfx: '', title: 'Steps', items: [{ text: 'one', wordId: 'w14' }, { text: 'two', wordId: 'w16' }] }, // stick: dropped
+    { kind: 'icons', wordId: 'w24', sfx: '', title: '', icons: [{ emoji: '📝', label: 'Script', mark: 'x', wordId: 'w24' }, { emoji: '🤖', label: 'AI', mark: 'check', wordId: 'w26' }] }, // card: kept
+    { kind: 'statement', wordId: 'w25', sfx: '', words: [{ text: 'one', wordId: 'w25' }, { text: 'line', wordId: 'w26' }] }, // mid text over a card: dropped
+    { kind: 'focus', wordId: 'w33', sfx: '', label: 'Look here' }, // full picture: kept
+  ], punches: [], kicks: [{ wordId: 'w16', emotion: 'emphasis', sfx: '' }], transitions: [] };
+  const plan = validateMotionPlan(raw, ids, []);
+  const timed = timeTheMotion(plan, words, ranges, [], 30, { hybrid });
+  assert.deepEqual(timed.graphics.map((g) => g.kind), ['kinetic', 'icons', 'focus']);
+  for (const g of timed.graphics) assert.ok(!(g.start < 12 && g.end > 6.5), `${g.kind} overlaps the stick scene`);
+  assert.ok(timed.graphics.find((g) => g.kind === 'kinetic')!.end <= 6.5);
+  assert.ok(!timed.kicks.some((k) => k > 6.5 && k < 12), 'no kicks in stick scenes');
+  assert.ok(timed.kicks.some((k) => Math.abs(k - 4) < 0.1), 'the AI face lands with a punch-in');
+  assert.deepEqual(timed.noCaptions?.[0], [4, timed.graphics[0].end].map(Number) as [number, number]);
+  assert.ok(timed.noCaptions?.some(([a, b]) => a === 6.5 && b === 12), 'the stick scene keeps its own captions');
+  assert.ok(timed.sounds.some((cue) => Math.abs(cue.at - 12) < 0.01), 'every cut has a sound');
 });

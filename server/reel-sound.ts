@@ -51,9 +51,16 @@ export function reelSoundCues(broll: Array<{ start: number; end: number }>, phra
 }
 
 /** Voice + ducked music + effects, loudness-matched, written as an AAC file. */
-export async function mixReelSound(options: { ffmpegBin: string; speech: string; cues: ReelSoundCue[]; duration: number; output: string; music?: string; musicGain?: number; sfxGain?: number }) {
+/**
+ * `outro`: the caricature end screen over her closing follow line (user, 2026-11-29: "increase the sound there, add
+ * music too"). Her voice is OUTRO_VOICE_DB louder there and the music comes up under it (not ducked away), fading out
+ * only over the last OUTRO_FADE seconds instead of the usual long fade.
+ */
+// The music bed is quiet (tech-bed ~-23 LUFS at full gain): 5.5 x musicGain puts it ~12 dB under her boosted voice.
+export const OUTRO_VOICE_DB = 3; export const OUTRO_MUSIC = 5.5; const OUTRO_FADE = 0.7;
+export async function mixReelSound(options: { ffmpegBin: string; speech: string; cues: ReelSoundCue[]; duration: number; output: string; music?: string; musicGain?: number; sfxGain?: number; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number } }) {
   const { ffmpegBin, speech, duration } = options;
-  const musicGain = options.musicGain ?? 0.25; const sfxGain = options.sfxGain ?? 0.75;
+  const musicGain = options.musicGain ?? 0.2; const sfxGain = options.sfxGain ?? 0.75;
   const track = options.music ?? REEL_MUSIC;
   const hasMusic = musicGain > 0 && await fs.access(track).then(() => true, () => false);
   const resolved: ResolvedSfxCue[] = [];
@@ -63,14 +70,24 @@ export async function mixReelSound(options: { ffmpegBin: string; speech: string;
     if (sound) resolved.push(sound);
   }
   const files = [...new Set(resolved.map((cue) => cue.filePath))];
-  const inputs = ['-i', speech, ...(hasMusic ? ['-stream_loop', '-1', '-i', track] : []), ...files.flatMap((file) => ['-i', file])];
+  const inputs = ['-i', speech, ...(hasMusic ? ['-stream_loop', '-1', '-i', track] : []), ...files.flatMap((file) => ['-i', file]), ...(options.extraVoice ? ['-i', options.extraVoice.file] : [])];
+  const extraIn = 1 + (hasMusic ? 1 : 0) + files.length; // extraVoice: the clinic's saved ending line, played from `at`
   const sfxBase = hasMusic ? 2 : 1;
-  const d = duration.toFixed(3); const fade = Math.min(1.4, duration / 4);
-  const filter = [`[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}${hasMusic ? ',asplit=2[voice][key]' : '[voice]'}`];
+  const d = duration.toFixed(3); const outro = options.outro && options.outro.end - options.outro.start >= 0.5 ? options.outro : null;
+  const fade = outro ? OUTRO_FADE : Math.min(1.4, duration / 4);
+  const louder = outro ? `,volume=${Math.pow(10, OUTRO_VOICE_DB / 20).toFixed(3)}:enable='between(t,${outro.start.toFixed(3)},${(outro.end + 0.5).toFixed(3)})'` : '';
+  // The sidechain key is the voice before the outro boost, so the music ducks the same as elsewhere.
+  const extra = options.extraVoice
+    ? `[${extraIn}:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=${Math.round(options.extraVoice.at * 1000)}:all=1[xv];[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}[sp];[sp][xv]amix=inputs=2:duration=first:normalize=0`
+    : `[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}`;
+  const filter = [`${extra}${hasMusic ? `,asplit=2[vraw][key];[vraw]anull${louder}[voice]` : `${louder}[voice]`}`];
+  const fadeOut = `afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)}`;
   if (hasMusic) filter.push(
-    `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${musicGain},atrim=duration=${d},afade=t=in:d=${(fade / 3).toFixed(3)},afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)}[bed]`,
+    `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${musicGain},atrim=duration=${d},afade=t=in:d=${(Math.min(1.4, duration / 4) / 3).toFixed(3)},${fadeOut}${outro ? ',asplit=2[bed][lift0]' : '[bed]'}`,
     '[bed][key]sidechaincompress=threshold=.035:ratio=5:attack=22:release=320[music]',
   );
+  // Under the caricature: the same music, not ducked, rising over 0.4 s from the start of her closing line.
+  if (hasMusic && outro) filter.push(`[lift0]volume=eval=frame:volume='${OUTRO_MUSIC}*clip((t-${outro.start.toFixed(3)})/0.4,0,1)'[lift]`);
   files.forEach((file, f) => {
     const uses = resolved.map((cue, i) => ({ cue, i })).filter(({ cue }) => cue.filePath === file);
     filter.push(`[${sfxBase + f}:a]aformat=sample_rates=48000:channel_layouts=stereo${uses.length > 1 ? `,asplit=${uses.length}` : ''}${uses.map(({ i }) => `[s${i}]`).join('')}`);
@@ -81,26 +98,29 @@ export async function mixReelSound(options: { ffmpegBin: string; speech: string;
         + `adelay=${Math.max(0, Math.round((cue.at - cue.lead) * 1000))}:all=1[e${i}]`);
     }
   });
-  const mix = ['[voice]', ...(hasMusic ? ['[music]'] : []), ...resolved.map((_, i) => `[e${i}]`)];
-  filter.push(`${mix.join('')}amix=inputs=${mix.length}:duration=first:normalize=0,loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=.95:level=0:latency=1,atrim=duration=${d}[a]`);
+  const mix = ['[voice]', ...(hasMusic ? ['[music]'] : []), ...(hasMusic && outro ? ['[lift]'] : []), ...resolved.map((_, i) => `[e${i}]`)];
+  filter.push(`${mix.join('')}amix=inputs=${mix.length}:duration=first:normalize=0,loudnorm=I=-13:TP=-1:LRA=11,aresample=48000,alimiter=limit=.95:level=0:latency=1,atrim=duration=${d}[a]`);
   await exec(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', ...inputs, '-filter_complex', filter.join(';'), '-map', '[a]', '-c:a', 'aac', '-b:a', '192k', options.output], { maxBuffer: 16 * 1024 * 1024 });
   return { effects: resolved.length, music: hasMusic };
 }
 
-/** Swap a video's sound for `audio`, copying the picture. Written next to it, then renamed over it. */
+/**
+ * Swap a video's sound for `audio`, copying the picture. Written next to it, then renamed over it. No -shortest: with a
+ * copied picture it dropped the last 3 frames (the end of the caricature); the mix is already cut to the reel's length.
+ */
 export async function replaceSound(ffmpegBin: string, video: string, audio: string) {
   const temporary = video.replace(/\.mp4$/, '.sound.part.mp4');
-  await exec(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', video, '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'copy', '-shortest', '-movflags', '+faststart', temporary], { maxBuffer: 16 * 1024 * 1024 });
+  await exec(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', video, '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'copy', '-movflags', '+faststart', temporary], { maxBuffer: 16 * 1024 * 1024 });
   await fs.rename(temporary, video);
 }
 
 /** Music and effects for a reel made by the auto pipeline (its auto/ folder), on the final reel and its phone preview. */
-export async function addReelSound(options: { ffmpegBin: string; autoDir: string; phrases: CaptionPhrase[]; duration: number; videos: string[]; cues?: ReelSoundCue[] }) {
+export async function addReelSound(options: { ffmpegBin: string; autoDir: string; phrases: CaptionPhrase[]; duration: number; videos: string[]; cues?: ReelSoundCue[]; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number } }) {
   const placed = JSON.parse(await fs.readFile(path.join(options.autoDir, 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')) as { scenes: Array<{ start: number; end: number }> };
   // Planned sounds (reel-motion.ts) when there is a motion plan; otherwise the simple fixed set below.
   const cues = options.cues ?? reelSoundCues(placed.scenes ?? [], options.phrases, options.duration);
   const audio = path.join(options.autoDir, 'sound-mix.m4a');
-  const result = await mixReelSound({ ffmpegBin: options.ffmpegBin, speech: path.join(options.autoDir, 'speech-master.wav'), cues, duration: options.duration, output: audio });
+  const result = await mixReelSound({ ffmpegBin: options.ffmpegBin, speech: path.join(options.autoDir, 'speech-master.wav'), cues, duration: options.duration, output: audio, outro: options.outro, extraVoice: options.extraVoice });
   for (const video of options.videos) if (await fs.access(video).then(() => true, () => false)) await replaceSound(options.ffmpegBin, video, audio);
   return result;
 }

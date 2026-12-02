@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type AutoJob, type AutoReview, type Me, type Project, type ReelLook } from '../api';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
+import { ClipOrder, clipStarts } from '../ClipOrder';
 import { CostLine } from '../Accounts';
 import { go } from './PhoneApp';
 
@@ -110,6 +111,7 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
   const [error, setError] = useState('');
   const [byWord, setByWord] = useState(false);
   const groups = useMemo(() => sentences(review.words), [review.words]);
+  const starts = useMemo(() => clipStarts(review), [review]);
   const claims = review.flags ?? [];
   const changed = flags.some((flag, i) => flag !== original[i]);
   const kept = keptSeconds(review.words, flags);
@@ -129,7 +131,7 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
       } else await api.reviewAuto(id, { action, notes });
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); setSending(''); }
   }
-  if (review.redoing) return <><h1>Check what stays</h1><div className="pr-card"><strong>Redoing the cut with your notes…</strong><small>This takes about a minute.</small></div></>;
+  if (review.redoing) return <><h1>Check what stays</h1><div className="pr-card"><strong>Cutting the talk again…</strong><small>This takes about a minute.</small></div></>;
   return (
     <>
       <h1>Check what stays</h1>
@@ -144,6 +146,7 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
           </div>
         </div>
       ))}
+      <ClipOrder projectId={id} review={review} compact />
       <div className="pr-card">
         <div className="pr-chips" role="group" aria-label="Tap removes">
           <button type="button" className={`pr-chip${byWord ? '' : ' on'}`} aria-pressed={!byWord} onClick={() => setByWord(false)}>Sentences</button>
@@ -165,9 +168,11 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
                 : <span key={word.id} className={flags[index] ? 'k' : 'x'}>{text} </span>;
             });
             const className = `pr-sentence ${state}${flagged ? ' flagged' : ''}${byWord ? ' words' : ''}`;
-            return byWord
+            const label = [...starts].find(([at]) => at >= from && at <= to)?.[1];
+            const line = byWord
               ? <div key={from} className={className}>{words}</div>
               : <button key={from} type="button" className={className} disabled={!!sending} onClick={() => toggle(from, to)}>{words}</button>;
+            return label ? <Fragment key={from}><small style={{ display: 'block', fontWeight: 700, marginTop: 10, opacity: 0.75 }}>{label}</small>{line}</Fragment> : line;
           })}
         </div>
         {changed && <button type="button" className="pr-btn text" onClick={() => setFlags(original)} disabled={!!sending}>Undo my changes</button>}
@@ -264,7 +269,7 @@ function CoverDraft({ src, lines, label, look }: { src: string; lines: string[];
   );
 }
 
-export function CoverEditor({ id, onToast }: { id: string; onToast: (text: string) => void }) {
+export function CoverEditor({ id, onToast, owner }: { id: string; onToast: (text: string) => void; owner?: boolean }) {
   const { job, setJob } = useReel(id);
   const pkg = job?.package;
   const [lines, setLines] = useState<string[]>(['', '', '']);
@@ -304,6 +309,29 @@ export function CoverEditor({ id, onToast }: { id: string; onToast: (text: strin
         <button type="button" className="pr-btn block" disabled={!!busy} onClick={() => void act('Starting…', () => api.remakePackage(id, notes), 'Making a new cover…')}>Make a new one</button>
         <small>Takes about 30 seconds.</small>
       </details>
+      {owner && <FaceCover id={id} busy={!!busy} onToast={onToast} />}
     </main>
+  );
+}
+
+/**
+ * Owner: a cover with the doctor's real face, designed by ChatGPT in Chrome. Two looks (user, 2026-11-30); the best
+ * photo of her (closed-mouth smile at the camera) is picked from the video. It replaces the cover at the end of the reel.
+ */
+function FaceCover({ id, busy, onToast }: { id: string; busy: boolean; onToast: (text: string) => void }) {
+  const [started, setStarted] = useState(false);
+  async function make(coverStyle: 'side' | 'split') {
+    try { await api.addCover(id, coverStyle); setStarted(true); onToast('Making the face cover in ChatGPT… about 5 minutes.'); }
+    catch (err) { onToast(err instanceof Error ? err.message : String(err)); }
+  }
+  return (
+    <div className="pr-card">
+      <span className="pr-label">Cover with Dr.'s face (ChatGPT)</span>
+      <div className="pr-grid2">
+        <button type="button" className="pr-btn" disabled={busy || started} onClick={() => void make('side')}>Side face</button>
+        <button type="button" className="pr-btn" disabled={busy || started} onClick={() => void make('split')}>Picture + face</button>
+      </div>
+      <small>{started ? 'Working on it. Come back in about 5 minutes and tap Save cover to set it on Instagram.' : 'Uses one of her saved portraits. Makes a new cover image for Instagram (Save cover); the video is not changed.'}</small>
+    </div>
   );
 }

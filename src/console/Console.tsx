@@ -2,25 +2,26 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ModelSelect } from '../ModelSelect';
 import { api, type ComputersData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type EngineProfile, type KeyCheck, type Me, type Niche, type SystemStatus } from '../api';
 import { LookPreview } from '../phone/LookPreview';
+import { BrandSetup } from './BrandSetup';
 import './console.css';
 
 /**
  * Desktop owner console: customers, reels, field looks and AI engines in one place.
- * Hash routes: #overview, #customers, #customer-<id>, #reels, #packs, #engines, #computers.
+ * Hash routes: #overview, #customers, #customer-<id> (#customer-<id>/brand opens Brand setup), #reels, #packs, #engines, #computers.
  */
 const USD_TO_INR = 88; // rough, for reading costs at a glance
 const inr = (usd: number) => `₹${Math.round(usd * USD_TO_INR).toLocaleString('en-IN')}`;
 const TARGET_INR = 150; // what a reel should cost on paid APIs
-const NICHE_LABEL: Record<Niche, string> = { dental: 'Dental', physio: 'Physio', nutrition: 'Nutrition', optometry: 'Optometry', 'business-ai': 'Business & AI' };
-const NICHE_ICON: Record<Niche, string> = { dental: '🦷', physio: '🏃', nutrition: '🥗', optometry: '👁️', 'business-ai': '🤖' };
+const NICHE_LABEL: Record<Niche, string> = { dental: 'Dental', physio: 'Physio', nutrition: 'Nutrition', optometry: 'Optometry', business: 'Business coach', 'business-ai': 'Business & AI' };
+const NICHE_ICON: Record<Niche, string> = { dental: '🦷', physio: '🏃', nutrition: '🥗', optometry: '👁️', business: '📈', 'business-ai': '🤖' };
 const PROFILE_LABEL: Record<EngineProfile, string> = { 'in-house': 'In-house', api: 'API' };
 const PROVIDER_LABEL: Record<string, string> = { 'claude-cli': 'Claude CLI', 'codex-cli': 'Codex CLI', 'agy-cli': 'Antigravity CLI', anthropic: 'Claude API', gemini: 'Gemini', openai: 'OpenAI' };
 const DAY = 86_400_000;
 
-type Route = { page: 'overview' | 'customers' | 'customer' | 'reels' | 'packs' | 'engines' | 'computers'; id?: string };
+type Route = { page: 'overview' | 'customers' | 'customer' | 'reels' | 'packs' | 'engines' | 'computers'; id?: string; tab?: string };
 function parseRoute(): Route {
   const hash = window.location.hash.replace(/^#/, '');
-  if (hash.startsWith('customer-')) return { page: 'customer', id: decodeURIComponent(hash.slice(9)) };
+  if (hash.startsWith('customer-')) { const [id, tab] = hash.slice(9).split('/'); return { page: 'customer', id: decodeURIComponent(id), tab }; }
   return { page: (['customers', 'reels', 'packs', 'engines', 'computers'].includes(hash) ? hash : 'overview') as Route['page'] };
 }
 const go = (hash: string) => { window.location.hash = hash; };
@@ -74,7 +75,7 @@ export function Console({ me }: { me: Me | null }) {
   if (data) {
     if (route.page === 'overview') page = <Overview data={data} status={status} act={act} />;
     else if (route.page === 'customers') page = <Customers data={data} act={act} />;
-    else if (route.page === 'customer') page = <CustomerPage data={data} id={route.id!} act={act} />;
+    else if (route.page === 'customer') page = <CustomerPage key={route.id} data={data} id={route.id!} initialTab={route.tab} act={act} />;
     else if (route.page === 'reels') page = <ReelsPage data={data} />;
     else if (route.page === 'packs') page = <PacksPage data={data} />;
     else if (route.page === 'computers') page = <ComputersPage act={act} />;
@@ -284,9 +285,9 @@ function Customers({ data, act }: { data: ConsoleData; act: (work: () => Promise
   );
 }
 
-function CustomerPage({ data, id, act }: { data: ConsoleData; id: string; act: (work: () => Promise<string>) => Promise<void> }) {
+function CustomerPage({ data, id, initialTab, act }: { data: ConsoleData; id: string; initialTab?: string; act: (work: () => Promise<string>) => Promise<void> }) {
   const workspace = data.workspaces.find((w) => w.id === id);
-  const [tab, setTab] = useState<'overview' | 'reels' | 'brand' | 'logins'>('overview');
+  const [tab, setTab] = useState<'overview' | 'reels' | 'brand' | 'logins'>(() => (['reels', 'brand', 'logins'].includes(initialTab ?? '') ? initialTab : 'overview') as 'overview');
   if (!workspace) return <><header className="oc-head"><a href="#customers" className="oc-crumb">Customers</a></header><p className="oc-empty">This customer was not found.</p></>;
   const niche = workspace.niche ?? 'dental'; const reels = data.reels.filter((r) => r.workspaceId === id);
   return (
@@ -297,11 +298,12 @@ function CustomerPage({ data, id, act }: { data: ConsoleData; id: string; act: (
         <div><h1>{workspace.name}</h1><div className="oc-pills"><span className="oc-pill field">{NICHE_LABEL[niche]}</span><span className="oc-pill">{workspace.effectiveProfile ? PROFILE_LABEL[workspace.effectiveProfile] : 'Engines off'}</span><span className={`oc-status ${customerStatus(workspace, data.reels, data.now).tone}`}>{customerStatus(workspace, data.reels, data.now).label}</span></div></div>
       </section>
       <div className="oc-tabs" role="tablist">{(['overview', 'reels', 'brand', 'logins'] as const).map((t) => (
-        <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'brand' ? 'Field & look' : t[0].toUpperCase() + t.slice(1)}{t === 'reels' ? ` (${reels.length})` : t === 'logins' && workspace.id !== 'personal' ? ` (${workspace.members.length})` : ''}</button>
+        <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'brand' ? 'Brand setup' : t[0].toUpperCase() + t.slice(1)}{t === 'reels' ? ` (${reels.length})` : t === 'logins' && workspace.id !== 'personal' ? ` (${workspace.members.length})` : ''}</button>
       ))}</div>
       {tab === 'overview' && <div className="oc-grid two">
         <PlanCard workspace={workspace} act={act} />
         <EnginesCard workspace={workspace} allowed={data.allowedProfiles} act={act} />
+        {workspace.id !== 'personal' && <ReelTypesCard workspace={workspace} act={act} />}
         <UsageCard workspace={workspace} />
         {workspace.id !== 'personal' && <LoginsCard workspace={workspace} act={act} />}
       </div>}
@@ -312,6 +314,7 @@ function CustomerPage({ data, id, act }: { data: ConsoleData; id: string; act: (
         {workspace.look && <LookPreview look={workspace.look} />}
         <p className="oc-muted">The field sets this week's ideas, caption and cover font and colours, the picture style, and which promises the review screen warns about.</p>
       </section>}
+      {tab === 'brand' && <BrandSetup workspaceId={workspace.id} toast={(text) => void act(async () => text)} />}
       {tab === 'logins' && (workspace.id === 'personal' ? <p className="oc-empty">Your own account uses your owner login.</p> : <LoginsCard workspace={workspace} act={act} />)}
     </>
   );
@@ -331,6 +334,19 @@ function PlanCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: (
         onBlur={() => { if (limit !== String(workspace.reelsPerMonth ?? '')) void act(async () => { await api.updateWorkspace(workspace.id, { reelsPerMonth: Number(limit) || 0 }); return 'Monthly reels saved.'; }); }} /></label>
       {workspace.reelsPerMonth ? <button type="button" className="oc-btn primary block" onClick={() => void act(async () => { await api.addExtraReels(workspace.id, 5); return `Added 5 reels for ${workspace.name} this month.`; })}>Add 5 reels this month</button> : null}
       <small className="oc-muted">Extra reels are for this month only. Their phone gets a notification.</small>
+    </section>
+  );
+}
+
+function ReelTypesCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
+  const on = Boolean(workspace.stickReels);
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head"><h2>Reel types</h2></div>
+      <div className="oc-kv"><span>Talk to camera</span><strong>Always on</strong></div>
+      <label className="oc-inline"><span>Stick-figure reels <small className="oc-muted">(AI script + voice, their own face)</small></span>
+        <input type="checkbox" checked={on} onChange={() => void act(async () => { await api.updateWorkspace(workspace.id, { stickReels: !on }); return on ? `Stick reels switched off for ${workspace.name}.` : `${workspace.name} can now make stick reels from their app.`; })} style={{ width: 22, height: 22 }} /></label>
+      <small className="oc-muted">Stick reels need the account's stick-reel faces (Brand setup → Stick-reel faces). {workspace.profile === 'api' ? 'API account: pictures use Gemini, never your ChatGPT.' : 'In-house: uses your Claude CLI and ChatGPT.'}</small>
     </section>
   );
 }

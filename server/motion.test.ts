@@ -120,7 +120,10 @@ test('rendered motion overlay composites over the talking head with its transpar
     const render = await buildEditorRender({ project, timeline, broll: null, motion, ffmpegBin: 'ffmpeg', outputPath: output, workDir: path.join(dir, 'render'), mode: 'fast', inputVideoArgs: ['-hwaccel', 'videotoolbox'], probe: async () => ({ duration: 2, audioCodec: 'aac' }) });
     const motionInput = render.args.indexOf(overlay);
     assert.equal(render.args[motionInput - 3], '-c:v'); assert.equal(render.args[motionInput - 2], 'libvpx-vp9', 'alpha WebM must use the libvpx decoder, never hardware decode');
-    exec(render.args);
+    const sourceInput = render.args.indexOf(source);
+    assert.deepEqual(render.args.slice(sourceInput - 3, sourceInput), ['-hwaccel', 'videotoolbox', '-i']);
+    // Verify the generated hardware options above, then decode in software for the portable pixel check.
+    exec(render.args.filter((_, index) => index !== sourceInput - 3 && index !== sourceInput - 2));
     const [r, g, b] = pixel(output, 1, 48, 120);
     assert.ok(r > 180 && g < 90 && b < 90, `band should be red, got ${r},${g},${b}`);
     const [tr, tg, tb] = pixel(output, 1, 48, 20);

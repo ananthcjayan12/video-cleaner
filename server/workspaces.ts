@@ -14,7 +14,7 @@ import { nicheValue, type Niche } from './ideas.js';
  * Stored in ~/.video-cleaner/workspaces.json (mode 600).
  */
 /** extraReels: reels added on top of the plan for one month only (e.g. "5 more" bought mid-month). */
-export type Workspace = { id: string; name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number; extraReels?: { month: string; reels: number }; createdAt: string };
+export type Workspace = { id: string; name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number; /** The owner allowed stick-figure reels for this account. */ stickReels?: boolean; extraReels?: { month: string; reels: number }; createdAt: string };
 export const monthKey = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 /** This month's reel limit: the plan plus any extra reels added for this month. undefined = no limit. */
 export function limitThisMonth(workspace: Workspace, now = new Date()) {
@@ -76,12 +76,13 @@ export function createWorkspace(data: WorkspaceFile, input: { name: string; prof
   data.workspaces.push(workspace);
   return workspace;
 }
-export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown }) {
+export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown }) {
   const workspace = data.workspaces.find((w) => w.id === id); if (!workspace) throw new Error('Account not found.');
   if (typeof patch.name === 'string' && patch.name.trim()) workspace.name = patch.name.trim().slice(0, 80);
   if (patch.profile !== undefined) workspace.profile = profileValue(patch.profile);
   if (patch.niche !== undefined) workspace.niche = nicheValue(patch.niche);
   if (patch.reelsPerMonth !== undefined) workspace.reelsPerMonth = reelLimit(patch.reelsPerMonth);
+  if (typeof patch.stickReels === 'boolean') workspace.stickReels = patch.stickReels || undefined;
   return workspace;
 }
 /** Empty / 0 / invalid means no monthly limit. */
@@ -128,6 +129,8 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (/^\/api\/uploads\/[^/]+$/.test(pathname) && (method === 'GET' || method === 'PUT')) return { allowed: true };
   if (pathname === '/api/projects' && method === 'GET') return { allowed: true };
   if (pathname === '/api/projects/select' && method === 'POST') return { allowed: true };
+  // Stick studio: the server lets a member in only when the owner allowed stick reels for their account.
+  if (/^\/api\/stick\/[a-z-]+(\/[^/]+){0,2}$/.test(pathname) && ['GET', 'PUT', 'POST'].includes(method)) return { allowed: true };
   const match = pathname.match(/^\/api\/projects\/([^/]+)(\/.*)?$/);
   if (!match) return { allowed: false };
   const projectId = decodeURIComponent(match[1]); const rest = match[2] ?? '';
@@ -135,7 +138,8 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
     || (rest === '/auto' && (method === 'GET' || method === 'POST'))
     || (/^\/auto\/(review|stop|package)$/.test(rest) && (method === 'POST' || (rest === '/auto/package' && method === 'PUT')))
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
-    || (/^\/exports\/[^/]+$/.test(rest) && method === 'GET');
+    || (/^\/exports\/[^/]+$/.test(rest) && method === 'GET')
+    || (/^\/stick(\/[a-z-]+(\/[^/]+)?)?$/.test(rest) && ['GET', 'PUT', 'POST', 'DELETE'].includes(method));
   return ok ? { allowed: true, projectId } : { allowed: false };
 }
 

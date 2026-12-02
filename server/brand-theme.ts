@@ -18,6 +18,8 @@ export type BrandTheme = {
   tagline?: string;
   /** data: URI of the avatar badge (filled in when loading; theme.json does not store it). */
   avatar?: string;
+  /** Small brand mark in graphics without a logo image: the clinic tooth (dental, default) or a neutral spark. */
+  mark?: 'tooth' | 'spark';
 };
 
 export const BRAND_FONTS = {
@@ -35,7 +37,7 @@ const colourKeys = ['dark', 'deep', 'ribbon', 'glow', 'soft', 'card', 'onDark', 
 /** A theme from the niche pack alone (accounts that have not set up their own look yet). */
 export function packTheme(pack: NichePack): BrandTheme {
   return { dark: '#0B0D0C', deep: '#14181A', ribbon: pack.accent, glow: pack.highlight, soft: pack.highlight, card: '#FFFFFF', onDark: '#FFFFFF', onRibbon: pack.onAccent,
-    display: BRAND_FONTS.rounded, script: BRAND_FONTS.script };
+    display: BRAND_FONTS.rounded, script: BRAND_FONTS.script, mark: pack.id === 'dental' ? 'tooth' : 'spark' };
 }
 
 /** The account's theme (theme.json over the pack theme) with its avatar badge, if it has one. */
@@ -53,4 +55,45 @@ export async function loadBrandTheme(workspaceId: string | undefined, pack: Nich
   const avatar = await fs.readFile(path.join(dir, 'avatar.png')).catch(() => null);
   if (avatar) theme.avatar = `data:image/png;base64,${avatar.toString('base64')}`;
   return theme;
+}
+
+/**
+ * The clinic's free PDFs (comment a keyword → get the PDF): brands/<id>/freebies/freebies.json
+ * {"freebies": [{"keyword", "title", "file" (in that folder), "about"}]}. Reels show the PDF scrolling on a phone
+ * while the speaker talks about it.
+ */
+export type Freebie = { keyword: string; title: string; file: string; about: string };
+export async function loadFreebies(workspaceId: string | undefined): Promise<Freebie[]> {
+  if (!workspaceId) return [];
+  const dir = path.join(brandDir(workspaceId), 'freebies');
+  const saved = await fs.readFile(path.join(dir, 'freebies.json'), 'utf8').then((text) => JSON.parse(text), () => null);
+  const list: Freebie[] = [];
+  for (const item of Array.isArray(saved?.freebies) ? saved.freebies : []) {
+    const keyword = String(item?.keyword ?? '').trim().toUpperCase().slice(0, 16); const file = path.join(dir, path.basename(String(item?.file ?? '')));
+    if (!keyword || !item?.file || !(await fs.stat(file).catch(() => null))) continue;
+    list.push({ keyword, title: String(item.title ?? keyword).slice(0, 40), file, about: String(item.about ?? '').slice(0, 200) });
+  }
+  return list;
+}
+
+/**
+ * The clinic's animated mascot clips for the comment ask at the end of a reel: brands/<id>/mascots/library.json
+ * {"plateFrom": 0.72, "default": id, "clips": {id: {"file", "use_when", "loop"?}}}. plateFrom: where a baked-in name
+ * plate starts (fraction of the height); the reel blacks out everything below it.
+ */
+export type MascotClip = { id: string; file: string; useWhen: string; loop: boolean };
+export type MascotLibrary = { plateFrom: number; fallback: string; clips: MascotClip[] };
+export async function loadMascots(workspaceId: string | undefined): Promise<MascotLibrary | null> {
+  if (!workspaceId) return null;
+  const dir = path.join(brandDir(workspaceId), 'mascots');
+  const saved = await fs.readFile(path.join(dir, 'library.json'), 'utf8').then((text) => JSON.parse(text), () => null);
+  if (!saved?.clips) return null;
+  const clips: MascotClip[] = [];
+  for (const [id, clip] of Object.entries<any>(saved.clips)) {
+    const file = path.join(dir, path.basename(String(clip?.file ?? '')));
+    if (clip?.file && await fs.stat(file).catch(() => null)) clips.push({ id: id.replace(/[^a-z0-9_-]/gi, ''), file, useWhen: String(clip.use_when ?? '').slice(0, 200), loop: clip.loop === true });
+  }
+  if (!clips.length) return null;
+  const plateFrom = Number(saved.plateFrom);
+  return { plateFrom: plateFrom > 0.3 && plateFrom <= 1 ? plateFrom : 1, fallback: clips.some((clip) => clip.id === saved.default) ? saved.default : clips[0].id, clips };
 }

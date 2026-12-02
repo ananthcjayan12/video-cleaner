@@ -44,7 +44,7 @@ const INTENSITY_RULES: Record<CleanIntensity, string> = {
 /** Owner's review notes, plus the edit they reviewed, so the AI changes only what was asked. */
 export type CleanNotes = { notes: string; previous?: KeepRange[] };
 
-export function buildCleanPrompt(words: Word[], intensity: CleanIntensity, targetSeconds?: number, feedback?: string, owner?: CleanNotes) {
+export function buildCleanPrompt(words: Word[], intensity: CleanIntensity, targetSeconds?: number, feedback?: string, owner?: CleanNotes, clips?: string) {
   const source = words.map((word) => `[${word.id} ${word.start.toFixed(3)}-${word.end.toFixed(3)}] ${word.text}`).join('\n');
   const total = words.length ? words.at(-1)!.end - words[0].start : 0;
   return [
@@ -60,6 +60,7 @@ export function buildCleanPrompt(words: Word[], intensity: CleanIntensity, targe
     targetSeconds
       ? `TARGET LENGTH: about ${targetSeconds} seconds (stay within ±10%). The recording is ${total.toFixed(1)} s. Length = sum over keep ranges of (end of last word - start of first word). To hit the budget, drop secondary examples, side explanations and repeated points before touching the hook, the core message or the call to action.`
       : 'No fixed length: make it as tight as the intensity allows.',
+    clips ? `\n${clips}` : '',
     feedback ? `\nYOUR PREVIOUS ATTEMPT: ${feedback}` : '',
     owner?.notes.trim() ? [
       '',

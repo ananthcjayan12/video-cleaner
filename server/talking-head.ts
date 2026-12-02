@@ -13,7 +13,7 @@ import path from 'node:path';
  */
 
 export const DEFAULT_TALKING_HEAD_PROMPT =
-  'A confident, calm Malayali tech founder and AI engineer in his early thirties speaking naturally directly to the camera in a modern dark-slate Kerala studio, subtle natural head movement, sharp focus, realistic lighting.';
+  'A young Malayali tech creator with black rectangular glasses, a short beard and a black t-shirt, talking naturally and energetically to the camera like a real Instagram creator, natural blinking, expressive eyebrows, small natural head nods and tilts, relaxed shoulders breathing, natural lip and jaw movement, dark warm studio with amber tube lights, realistic skin texture, real video footage';
 
 const IMAGE_EXT = /\.(png|jpe?g|webp)$/i;
 
@@ -50,6 +50,8 @@ export async function generateTalkingHead(options: {
   outPath: string;
   prompt?: string;
   audioScale?: number;
+  /** An AI twin of a creator (owner, 2026-12-01): lively face, no "calm" limits. */
+  natural?: boolean;
   modalBin?: string;
   signal?: AbortSignal;
   onLine?: (line: string) => void;
@@ -74,10 +76,10 @@ export async function generateTalkingHead(options: {
   const stagedAudio = path.join(audioDir, `01_narration${ext}`);
   await fs.copyFile(options.audioPath, stagedAudio);
 
-  const modalBin = options.modalBin || process.env.MODAL_BIN || 'modal';
+  const modalBin = options.modalBin || await findModalBin();
   const prompt = options.prompt?.trim() || DEFAULT_TALKING_HEAD_PROMPT;
   const rawScale = Number(options.audioScale);
-  const audioScale = Number.isFinite(rawScale) ? Math.min(1.5, Math.max(0.3, rawScale)) : 0.8;
+  const audioScale = Number.isFinite(rawScale) ? Math.min(1.5, Math.max(0.3, rawScale)) : 0.8; // owner's approved 0.8
 
   const args = [
     'run',
@@ -88,6 +90,7 @@ export async function generateTalkingHead(options: {
     '--workflow', 'workflow_api.json',
     '--prompt', prompt,
     '--audio-scale', String(audioScale),
+    ...(options.natural === false ? ['--no-natural'] : ['--natural']), // owner's approved setting A by default
   ];
 
   try {
@@ -143,6 +146,47 @@ export async function generateTalkingHead(options: {
   } finally {
     await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/** The modal CLI: MODAL_BIN, else on PATH, else the story-reels virtualenv (the app service has no modal on PATH). */
+export async function findModalBin() {
+  if (process.env.MODAL_BIN) return process.env.MODAL_BIN;
+  for (const candidate of [path.join(os.homedir(), '.local', 'bin', 'modal'), path.join(os.homedir(), 'story-reels', '.venv', 'bin', 'modal')]) {
+    if (await fs.access(candidate).then(() => true, () => false)) return candidate;
+  }
+  return 'modal';
+}
+
+
+/**
+ * Several short talking-head moments at once: one Modal run per clip, all in parallel (the owner asked for parallel
+ * renders, 2026-12-01). Each slice is cut from the narration so the lips match the final reel. Failed clips are left
+ * out (the caller shows something else there).
+ */
+export async function renderTalkingSlices(options: {
+  ffmpegBin: string; lookPath: string; narration: string; outDir: string;
+  slices: Array<{ id: string; start: number; end: number }>;
+  prompt?: string; audioScale?: number; signal?: AbortSignal; onLine?: (line: string) => void;
+}) {
+  await fs.mkdir(options.outDir, { recursive: true });
+  const results = await Promise.all(options.slices.map(async (slice) => {
+    const outPath = path.join(options.outDir, `${slice.id}.mp4`);
+    if (await fs.stat(outPath).then((stat) => stat.size > 20_000, () => false)) return { ...slice, file: outPath }; // made before a restart
+    const audio = path.join(options.outDir, `${slice.id}.wav`);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(options.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-ss', slice.start.toFixed(3), '-to', slice.end.toFixed(3), '-i', options.narration, '-ac', '1', '-ar', '16000', audio]);
+      child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg could not cut ${slice.id}`))));
+    });
+    try {
+      await generateTalkingHead({ lookPath: options.lookPath, audioPath: audio, outPath, prompt: options.prompt ?? DEFAULT_TALKING_HEAD_PROMPT, audioScale: options.audioScale ?? 0.8, natural: true, signal: options.signal,
+        onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } });
+      return { ...slice, file: outPath };
+    } catch (error) {
+      options.onLine?.(`${slice.id} failed: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
+      return { ...slice, file: undefined as string | undefined };
+    }
+  }));
+  return results;
 }
 
 export type TalkingHeadJob = {

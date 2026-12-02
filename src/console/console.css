@@ -245,3 +245,63 @@ body:has(.oc) { background: #F5F7F6; }
 .oc-shortcut > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .oc-shortcut-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--teal-soft, #d6f2ee); display: grid; place-items: center; font-size: 22px; flex: none; }
 .oc-code { background: var(--sunk); border-radius: 10px; padding: 12px 14px; font-size: 13px; overflow-x: auto; white-space: pre; user-select: all; }
+
+/* brand setup (BrandSetup.tsx) */
+.oc-bs { display: flex; flex-direction: column; gap: 20px; }
+.oc-bs-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.oc-bs-steps a { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; background: var(--sunk); color: var(--ink); font-weight: 650; font-size: 14px; }
+.oc-bs-steps b, .oc-bs-n { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--card); color: var(--muted); font-size: 13px; font-weight: 800; border: 1.5px solid var(--line); }
+.oc-bs-steps li.ok b, .oc-bs-n.ok { background: var(--green); border-color: var(--green); color: #fff; }
+.oc-bs-step h2 { display: flex; align-items: center; gap: 10px; }
+.oc-bs-h3 { font-size: 15px; font-weight: 750; margin: 6px 0 0; }
+.oc-bs-h3 small { font-weight: 500; }
+.oc-bs-job { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; background: var(--teal-soft); font-size: 14px; }
+.oc-bs-job.failed { background: var(--red-soft); }
+.oc-bs-job.done { background: var(--green-soft); }
+.oc-bs-job small { color: var(--muted); overflow-wrap: anywhere; }
+.oc-bs-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+.oc-bs-form label { display: flex; flex-direction: column; gap: 5px; font-weight: 600; font-size: 13.5px; color: var(--muted); min-width: 0; }
+.oc-bs-form .wide { grid-column: 1 / -1; }
+.oc-bs-form fieldset { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 14px 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
+.oc-bs-form legend { font-weight: 700; font-size: 13.5px; padding: 0 6px; }
+.oc-bs-row { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.oc-bs-col { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; min-width: 220px; flex: 1; }
+.oc-bs-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.oc-bs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.oc-bs-thumb { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.oc-bs-thumb img { width: 100%; max-width: 220px; border-radius: 10px; background: var(--sunk); display: block; object-fit: contain; }
+.oc-bs-thumb.tall img { aspect-ratio: 9 / 16; object-fit: cover; }
+.oc-bs-thumb:not(.tall) img { max-height: 140px; width: auto; }
+.oc-bs-thumb figcaption { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+.oc-bs-clip { display: flex; flex-direction: column; gap: 6px; }
+.oc-bs-cliprow { display: flex; gap: 12px; flex-wrap: wrap; font-size: 14px; }
+.oc-bs-empty { aspect-ratio: 9 / 16; border-radius: 10px; border: 2px dashed var(--line); display: grid; place-content: center; text-align: center; color: var(--muted); font-weight: 650; font-size: 13.5px; padding: 8px; gap: 4px; }
+.oc-bs-empty small { font-weight: 500; }
+.oc-bs-video { width: 100%; max-width: 220px; aspect-ratio: 9 / 16; border-radius: 10px; background: #000; }
+.oc-bs-avatar { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; background: var(--sunk); }
+.oc-bs-avatar.big { width: 200px; height: 200px; }
+.oc-bs-swatches { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.oc-bs-swatches button { width: 32px; height: 32px; border-radius: 8px; border: 2px solid #fff; box-shadow: 0 0 0 1.5px var(--line); }
+.oc-bs-colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.oc-bs-colours label { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 14px; }
+.oc-bs-colours input[type=color] { width: 44px; height: 44px; padding: 2px; border-radius: 10px; cursor: pointer; }
+.oc-bs-colours span { display: flex; flex-direction: column; }
+.oc-bs-colours small { color: var(--muted); font-weight: 500; font-family: ui-monospace, monospace; font-size: 12px; }
+.oc-bs-preview { border-radius: 14px; padding: 22px; display: grid; gap: 14px; justify-items: center; max-width: 360px; color: #fff; }
+.oc-bs-preview .cap { background: rgba(255, 255, 255, .12); border-radius: 12px; padding: 10px 14px; font-weight: 700; font-size: 17px; text-align: center; }
+.oc-bs-preview .rib { padding: 6px 16px; border-radius: 999px; font-weight: 750; font-size: 14px; }
+.oc-bs-preview .plate { display: grid; justify-items: center; line-height: 1.1; }
+.oc-bs-preview .plate strong { font-size: 26px; font-weight: 800; }
+.oc-bs-preview .plate em { font-style: normal; font-weight: 800; letter-spacing: 4px; font-size: 12px; }
+.oc-bs-preview .card { border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+.oc-bs-preview .card span { border-radius: 6px; padding: 2px 8px; font-size: 12px; }
+.oc-bs-styles { display: flex; gap: 10px; flex-wrap: wrap; }
+.oc-bs-styles button { padding: 10px 16px; border-radius: 12px; border: 1.5px solid var(--line); font-weight: 700; display: flex; flex-direction: column; align-items: flex-start; }
+.oc-bs-styles button.on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal-dark); }
+.oc-bs-styles small { font-weight: 500; color: var(--muted); font-size: 12px; }
+@media (max-width: 899px) {
+  .oc-bs-form, .oc-bs-form fieldset { grid-template-columns: 1fr; }
+}
+.oc-bs-grid.faces { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.oc-bs-grid.faces .oc-bs-thumb img { max-height: 150px; background: repeating-conic-gradient(#eef3f2 0 25%, #fff 0 50%) 50% / 16px 16px; }
+.oc-bs-empty.square { aspect-ratio: 1; }

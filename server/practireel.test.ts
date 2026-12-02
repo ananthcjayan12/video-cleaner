@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findClaims, reviewSentences } from './claims.js';
 import { IDEAS, NICHES, nicheValue, weeklyIdeas } from './ideas.js';
+import { nichePack } from './niche-packs.js';
 import { memberRoute } from './workspaces.js';
 import { recipients, type PushSubscriber } from './push.js';
 
@@ -9,11 +10,13 @@ const words = (text: string) => text.split(' ').map((t, i) => ({ text: t, start:
 
 test('every field has ideas with a hook and three points, and none promise results', () => {
   for (const { id } of NICHES) {
+    const pack = nichePack(id);
+    const businessPromises = pack.category === 'business' ? pack.risky : undefined;
     assert.ok(IDEAS[id].length >= 6, id);
     for (const idea of IDEAS[id]) {
       assert.equal(idea.points.length, 3, idea.id);
       assert.ok(idea.hook && idea.title, idea.id);
-      assert.deepEqual(findClaims(words(`${idea.title} ${idea.hook} ${idea.points.join('. ')}.`)).map((f) => f.match), [], `${idea.id} reads as a promise`);
+      assert.deepEqual(findClaims(words(`${idea.title} ${idea.hook} ${idea.points.join('. ')}.`), businessPromises, pack.category).map((f) => f.match), [], `${idea.id} reads as a promise`);
     }
   }
   assert.equal(nicheValue('physio'), 'physio'); assert.equal(nicheValue('x'), 'dental');
@@ -68,7 +71,7 @@ test('niche packs: every field has a full look, distinct fonts, and its own risk
   assert.equal(nichePack('business-ai').category, 'business');
   assert.equal(nichePack('dental').category, 'healthcare');
   assert.equal(packLook(nichePack('dental')).coverHighlight, '#D7F25B'); // dental keeps its lime cover
-  assert.equal(packLook(nichePack('business-ai')).accent, '#00E5A0');
+  assert.equal(packLook(nichePack('business-ai')).accent, '#FFFFFF'); // dark + white theme (owner, 2026-12-02)
   assert.equal(findClaims(words('This detox tea melts belly fat.'), nichePack('nutrition').risky)[0]?.match, 'detox');
   assert.equal(findClaims(words('You will never need glasses again.'), nichePack('optometry').risky)[0]?.match.toLowerCase(), 'never need glasses');
   assert.deepEqual(findClaims(words('This detox tea melts belly fat.')), [], 'field words only count for that field');

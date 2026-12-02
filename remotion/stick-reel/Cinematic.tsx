@@ -31,6 +31,10 @@ export type CinematicProps = {
   setUrl?: string;
   photoUrls: string[];
   photoKinds?: string[];
+  /** Hybrid reels (2026-12-02): no tracker, captions or progress bar; the reel's own captions go on top later. */
+  bare?: boolean;
+  /** Tag / punch / tracker colour (default yellow); a white accent (dark-and-white brands) dims the unspoken caption words instead. */
+  accent?: string;
 };
 
 const ease = Easing.bezier(0.65, 0, 0.35, 1);
@@ -73,9 +77,10 @@ function walkTo(from: number, to: number, t: number) {
 }
 const lastPose = (scene: StickSceneV2) => [...(scene.beats ?? [])].reverse().find((b) => b.pose)?.pose ?? scene.pose;
 
-export function Cinematic({ scenes, words, duration, faces, badge, theme, tracker, cast, setUrl, photoUrls, photoKinds = [] }: CinematicProps) {
+export function Cinematic({ scenes, words, duration, faces, badge, theme, tracker, cast, setUrl, photoUrls, photoKinds = [], bare = false, accent = YELLOW }: CinematicProps) {
   const frame = useCurrentFrame();
   const time = frame / FPS;
+  const whiteAccent = /^#?f{3,6}$/i.test(accent.replace('#', '')) || accent.toLowerCase() === '#ffffff';
   const index = scenes.reduce((current, scene, i) => (time >= scene.at ? i : current), 0);
   const scene = scenes[index];
   const prev = scenes[index - 1];
@@ -135,7 +140,7 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
     return { spot, move, was: spot, delay: 0, leaving: true };
   }).filter((p) => !p.move.done);
   const photo = scene.photo !== undefined ? photoUrls[scene.photo] : undefined;
-  const glassTheme: StickTheme = { ...theme, ink: INK, paper: '#0e1113', surface: 'rgba(14,17,19,0.84)', accent: YELLOW, highlight: YELLOW };
+  const glassTheme: StickTheme = { ...theme, ink: INK, paper: '#0e1113', surface: 'rgba(14,17,19,0.84)', accent, highlight: accent };
   const visualIn = index === 0 && local < 1 ? 0.6 : 0.6 + 0.4 * spring({ frame: local, fps: FPS, config: { damping: 18, stiffness: 170 } });
   const headIn = 0.55 + 0.45 * spring({ frame: local, fps: FPS, config: { damping: 16, stiffness: 190 } });
   const chapter = scene.chapter ?? Math.min(2, Math.floor((index / Math.max(1, scenes.length)) * 3));
@@ -151,10 +156,10 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
       <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 16%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.78) 86%, rgba(0,0,0,0.88) 100%)' }} />
 
       {/* TRACKER: where we are in the story. */}
-      <Tracker labels={tracker.length ? tracker : [badge]} active={chapter} />
+      {!bare && <Tracker labels={tracker.length ? tracker : [badge]} active={chapter} accent={accent} />}
 
       {/* HEADLINE TAG */}
-      <div style={{ position: 'absolute', top: 214, left: 64, maxWidth: 940, background: YELLOW, color: '#111', fontSize: scene.headline.length > 30 ? 40 : 46, fontWeight: 900,
+      <div style={{ position: 'absolute', top: 214, left: 64, maxWidth: 940, background: accent, color: '#111', fontSize: scene.headline.length > 30 ? 40 : 46, fontWeight: 900,
         lineHeight: 1.12, padding: '12px 22px', borderRadius: 10, transform: `translateX(${((1 - headIn) * -80).toFixed(1)}px) rotate(-1deg)`, opacity: Math.min(1, headIn * 1.6), boxShadow: '0 14px 30px rgba(0,0,0,0.45)' }}>
         {scene.headline}
       </div>
@@ -181,7 +186,7 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
                 fromPose={was ? was.pose : spot.pose} toPose={spot.pose} poseTransitionFrame={local - delay} face="neutral" facesPack="" ink={INK} shadowColor="rgba(0,0,0,0.55)"
                 isSpeaking={talking} punch={move.walk ? 0 : punchKick * 0.45} x={move.x} top={FLOOR_TOP + 40} scale={0.82} plain outline={OUTLINE}
                 walk={move.walk} walkPhase={move.phase} facing={facing} />
-              {!leaving && tagIn > 0 && <NameTag x={move.x} y={FLOOR_TOP - 50} text={spot.label} local={tagIn} />}
+              {!leaving && tagIn > 0 && <NameTag x={move.x} y={FLOOR_TOP - 50} text={spot.label} local={tagIn} accent={accent} />}
               {!leaving && spot.bubble && <Bubble text={spot.bubble.text} at={spot.bubble.at} time={time} x={move.x} y={FLOOR_TOP - 120} />}
             </React.Fragment>
           );
@@ -193,28 +198,28 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
       </div>
 
       {/* PUNCH BOX: slams in on its word. */}
-      {punchText && time >= punchText.at && <PunchBox text={punchText} time={time} />}
+      {punchText && time >= punchText.at && <PunchBox text={punchText} time={time} accent={accent} />}
 
-      {/* CAPTIONS: clean white, spoken word in yellow. */}
-      <div style={{ position: 'absolute', top: 1555, left: 70, right: 70, textAlign: 'center', fontSize: 50, fontWeight: 800, lineHeight: 1.3, textShadow: '0 4px 16px rgba(0,0,0,0.9), 0 0 2px #000' }}>
+      {/* CAPTIONS: clean white, spoken word in the accent (white accent: the other words dimmed). Shown in hybrid reels too. */}
+      {<div style={{ position: 'absolute', top: 1555, left: 70, right: 70, textAlign: 'center', fontSize: 50, fontWeight: 800, lineHeight: 1.3, textShadow: '0 4px 16px rgba(0,0,0,0.9), 0 0 2px #000' }}>
         {group.map((word, i) => (
-          <React.Fragment key={word.id || i}>{i > 0 ? ' ' : null}<span style={{ color: gStart + i === activeWord ? YELLOW : '#fff' }}>{word.text}</span></React.Fragment>
+          <React.Fragment key={word.id || i}>{i > 0 ? ' ' : null}<span style={{ color: gStart + i === activeWord ? accent : whiteAccent ? 'rgba(255,255,255,0.55)' : '#fff' }}>{word.text}</span></React.Fragment>
         ))}
-      </div>
-      <div style={{ position: 'absolute', bottom: 150, left: 70, right: 70, height: 6, borderRadius: 6, background: 'rgba(255,255,255,0.14)' }}>
-        <div style={{ width: `${Math.min(100, (time / Math.max(0.1, duration)) * 100).toFixed(2)}%`, height: '100%', borderRadius: 6, background: YELLOW }} />
-      </div>
+      </div>}
+      {!bare && <div style={{ position: 'absolute', bottom: 150, left: 70, right: 70, height: 6, borderRadius: 6, background: 'rgba(255,255,255,0.14)' }}>
+        <div style={{ width: `${Math.min(100, (time / Math.max(0.1, duration)) * 100).toFixed(2)}%`, height: '100%', borderRadius: 6, background: accent }} />
+      </div>}
     </AbsoluteFill>
   );
 }
 
-function Tracker({ labels, active }: { labels: string[]; active: number }) {
+function Tracker({ labels, active, accent }: { labels: string[]; active: number; accent: string }) {
   return (
     <div style={{ position: 'absolute', top: 112, left: 64, right: 64, display: 'flex', alignItems: 'center', gap: 14, fontSize: 25, fontWeight: 900, letterSpacing: 1.6 }}>
       {labels.map((label, i) => (
         <React.Fragment key={i}>
           {i > 0 && <span style={{ color: 'rgba(255,255,255,0.45)', fontSize: 28 }}>→</span>}
-          <span style={{ padding: '8px 16px', borderRadius: 8, background: i === active ? YELLOW : 'rgba(255,255,255,0.08)', color: i === active ? '#111' : 'rgba(255,255,255,0.72)',
+          <span style={{ padding: '8px 16px', borderRadius: 8, background: i === active ? accent : 'rgba(255,255,255,0.08)', color: i === active ? '#111' : 'rgba(255,255,255,0.72)',
             border: i === active ? 'none' : '1.5px solid rgba(255,255,255,0.18)', whiteSpace: 'nowrap' }}>{label}</span>
         </React.Fragment>
       ))}
@@ -255,10 +260,10 @@ function ArticleClip({ src, local, tilt }: { src: string; local: number; tilt: n
   );
 }
 
-function NameTag({ x, y, text, local }: { x: number; y: number; text: string; local: number }) {
+function NameTag({ x, y, text, local, accent }: { x: number; y: number; text: string; local: number; accent: string }) {
   const s = spring({ frame: local, fps: FPS, config: { damping: 13, stiffness: 190 } });
   return (
-    <div style={{ position: 'absolute', left: x, top: y, transform: `translateX(-50%) scale(${s.toFixed(3)})`, background: YELLOW, color: '#111', fontSize: 22, fontWeight: 900,
+    <div style={{ position: 'absolute', left: x, top: y, transform: `translateX(-50%) scale(${s.toFixed(3)})`, background: accent, color: '#111', fontSize: 22, fontWeight: 900,
       letterSpacing: 1.4, padding: '5px 12px', borderRadius: 6, whiteSpace: 'nowrap' }}>{text}</div>
   );
 }
@@ -276,13 +281,13 @@ function Bubble({ text, at, time, x, y }: { text: string; at: number; time: numb
   );
 }
 
-function PunchBox({ text, time }: { text: StickTimedText; time: number }) {
+function PunchBox({ text, time, accent }: { text: StickTimedText; time: number; accent: string }) {
   const t = (time - text.at) * FPS;
   const s = spring({ frame: t, fps: FPS, config: { damping: 10, stiffness: 260, mass: 0.7 } });
   const shake = t < 10 ? Math.sin(t * 2.4) * (10 - t) * 0.9 : 0;
   return (
     <div style={{ position: 'absolute', top: 1330, left: 0, right: 0, display: 'flex', justifyContent: 'center' }}>
-      <div style={{ background: YELLOW, color: '#111', fontSize: text.text.length > 14 ? 74 : 92, fontWeight: 950, letterSpacing: -1, padding: '10px 30px', borderRadius: 8,
+      <div style={{ background: accent, color: '#111', fontSize: text.text.length > 14 ? 74 : 92, fontWeight: 950, letterSpacing: -1, padding: '10px 30px', borderRadius: 8,
         border: '5px solid #111', boxShadow: '10px 12px 0 #111', transform: `translateX(${shake.toFixed(1)}px) rotate(-2deg) scale(${(1.6 - 0.6 * s).toFixed(3)})`, opacity: Math.min(1, s * 2), whiteSpace: 'nowrap' }}>
         {text.text}
       </div>

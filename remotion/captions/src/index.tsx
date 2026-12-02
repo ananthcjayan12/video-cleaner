@@ -9,6 +9,7 @@ import { GlassCard } from './GlassCard';
 import { Thumbnail } from './Thumbnail';
 import { MotionLayer } from './MotionLayer';
 import { GraphicStill, ReelGraphics } from './Graphics';
+import { PdfScroll } from './PdfScroll';
 
 const common = { width: 1080, height: 1920, fps: 30 } as const;
 
@@ -35,6 +36,10 @@ const Root: React.FC = () => (
     <Composition id="ReelGraphicsStates" component={ReelGraphics as React.ComponentType<any>} durationInFrames={1} {...common}
       calculateMetadata={({ props }) => ({ durationInFrames: Math.max(1, ((props as any).frameTimes ?? []).length) })}
       defaultProps={{ graphics: [], frameTimes: [-1] }} />
+    {/* A clinic's free PDF scrolling on a phone (cut into reels where the speaker talks about it). */}
+    <Composition id="PdfScroll" component={PdfScroll as React.ComponentType<any>} durationInFrames={300} {...common}
+      calculateMetadata={({ props }) => ({ durationInFrames: Math.round(Number((props as any).duration ?? 10) * 30) })}
+      defaultProps={{ pages: [], title: '', keyword: '', fileName: '', pageCount: 0, duration: 10 }} />
     <Composition id="Thumbnail" component={Thumbnail as React.ComponentType<any>} durationInFrames={1} fps={30} width={1080} height={1920}
       defaultProps={{ image: '', lines: ['', '', ''], label: '', badges: [] }} />
     <Composition id="CleanPop" component={CleanPop as React.ComponentType<any>} durationInFrames={90} {...common}

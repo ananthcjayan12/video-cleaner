@@ -684,6 +684,10 @@ export async function renderStickReel(options: {
   signal?: AbortSignal;
   /** URL the renderer's browser can load stick-assets files from (the app itself, on this computer). */
   assetBase?: string;
+  /** Hybrid reels: draw without the chapter tracker and progress bar (its own captions stay, under the feet). */
+  bare?: boolean;
+  /** Tag / punch / tracker colour; default yellow. Dark-and-white brands pass white. */
+  accent?: string;
 }) {
   const { project, draft, visual, output, progress, ffmpeg, signal } = options;
   const stopped = () => { if (signal?.aborted) throw new Error('Stopped.'); };
@@ -770,6 +774,8 @@ export async function renderStickReel(options: {
     setUrl: draft.set && options.assetBase ? `${options.assetBase}/${draft.set}` : undefined,
     photoUrls: (draft.photos ?? []).map((name) => (options.assetBase ? `${options.assetBase}/${name}` : '')).filter(Boolean),
     photoKinds: draft.photoKinds ?? [],
+    bare: Boolean(options.bare),
+    ...(options.accent ? { accent: options.accent } : {}),
   };
   const browserExecutable = options.chromeBin || undefined;
   const composition = await selectComposition({ serveUrl, id: 'ReelStudio', inputProps, browserExecutable });

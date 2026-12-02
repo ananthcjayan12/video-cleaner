@@ -31,7 +31,7 @@ import modal
 # ----------------------------------------------------------------------------------
 # SETTINGS
 # ----------------------------------------------------------------------------------
-GPU = "L40S"          # "L40S" (48 GB, recommended) or "A10" (24 GB, slower, uses block swap)
+GPU = ["L40S", "A100-80GB", "H100"]  # first free one wins (an L40S queue once took 20+ min); all fit the model without block swap
 MAX_GPUS = 1          # how many clips render at the same time in a batch (1 = cheapest/safest)
 DEFAULT_PROMPT = (
     "an elderly Indian monk with a calm expression speaking directly to the camera, "
@@ -241,7 +241,7 @@ class Renderer:
     @modal.method()
     def render(self, workflow: dict, image_name: str, image_bytes: bytes,
                audio_name: str, audio_bytes: bytes, prompt: str, width: int, height: int,
-               audio_scale: float = AUDIO_SCALE, smooth: bool = SMOOTH_TRANSIENTS) -> bytes:
+               audio_scale: float = AUDIO_SCALE, smooth: bool = SMOOTH_TRANSIENTS, natural: bool = True) -> bytes:
         import requests
 
         inp = pathlib.Path(f"{COMFY}/input")
@@ -260,17 +260,19 @@ class Renderer:
             elif ct == "WanVideoTextEncodeCached":
                 if prompt:
                     ins["positive_prompt"] = prompt
-                if CALM_NEGATIVE not in ins.get("negative_prompt", ""):
+                # natural (default here, owner's approved setting "A", 2026-12-01): no "calm" negatives, audio guidance 1.0.
+                # The calm monk settings stay only in ~/story-reels (Ramayana).
+                if not natural and CALM_NEGATIVE not in ins.get("negative_prompt", ""):
                     ins["negative_prompt"] = CALM_NEGATIVE + ins.get("negative_prompt", "")
             elif ct == "MultiTalkWav2VecEmbeds":
                 ins["audio_scale"] = audio_scale
-                ins["audio_cfg_scale"] = AUDIO_CFG
+                ins["audio_cfg_scale"] = 1.0 if natural else AUDIO_CFG
                 ins["smooth_transients"] = smooth
             elif ct == "INTConstant" and title == "Width":
                 ins["value"] = width
             elif ct == "INTConstant" and title == "Height":
                 ins["value"] = height
-            elif ct == "WanVideoBlockSwap" and GPU == "L40S":
+            elif ct == "WanVideoBlockSwap":
                 ins["blocks_to_swap"] = 0          # whole model fits in 48 GB -> faster
             elif ct == "VHS_VideoCombine":
                 ins["save_output"] = True
@@ -322,7 +324,7 @@ def _trim_to_audio(video: pathlib.Path, audio: pathlib.Path):
 def batch(image: str, audio_dir: str, out_dir: str = "renders",
           workflow: str = "workflow_api.json", prompt: str = DEFAULT_PROMPT,
           width: int = 480, height: int = 832,
-          audio_scale: float = AUDIO_SCALE, smooth: bool = SMOOTH_TRANSIENTS):
+          audio_scale: float = AUDIO_SCALE, smooth: bool = SMOOTH_TRANSIENTS, natural: bool = True):
     wf = json.loads(pathlib.Path(workflow).read_text())
     if "nodes" in wf:
         raise SystemExit("That's the normal workflow file. In ComfyUI use Workflow > Export (API) instead.")
@@ -339,7 +341,7 @@ def batch(image: str, audio_dir: str, out_dir: str = "renders",
     print(f"{len(clips)} clips, {len(clips) - len(todo)} already rendered, {len(todo)} to go on {GPU}")
 
     print(f"audio_scale={audio_scale} smooth_transients={smooth}")
-    args = [(wf, img.name, img.read_bytes(), c.name, c.read_bytes(), prompt, width, height, audio_scale, smooth)
+    args = [(wf, img.name, img.read_bytes(), c.name, c.read_bytes(), prompt, width, height, audio_scale, smooth, natural)
             for c in todo]
     renderer = Renderer()
     for clip, video in zip(todo, renderer.render.starmap(args, return_exceptions=True)):

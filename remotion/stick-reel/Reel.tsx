@@ -21,6 +21,9 @@ export type ReelProps = {
   setUrl?: string;
   photoUrls?: string[];
   photoKinds?: string[];
+  /** Hybrid reels: no tracker, captions or progress bar (cinematic style). */
+  bare?: boolean;
+  accent?: string;
 };
 
 const DEFAULT_THEME: StickTheme = {
@@ -89,10 +92,12 @@ export function Reel({
   setUrl,
   photoUrls = [],
   photoKinds = [],
+  bare = false,
+  accent,
 }: ReelProps) {
   useStickFonts();
   if (style === 'cinematic' && scenes.length) {
-    return <Cinematic scenes={scenes} words={transcript} duration={duration} faces={faces} badge={badge} theme={theme} tracker={tracker} cast={cast} setUrl={setUrl} photoUrls={photoUrls} photoKinds={photoKinds} />;
+    return <Cinematic scenes={scenes} words={transcript} duration={duration} faces={faces} badge={badge} theme={theme} tracker={tracker} cast={cast} setUrl={setUrl} photoUrls={photoUrls} photoKinds={photoKinds} bare={bare} accent={accent} />;
   }
   const frame = useCurrentFrame();
   const time = frame / 30;

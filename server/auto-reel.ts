@@ -1,7 +1,7 @@
 import type { PackLook } from './niche-packs.js';
 import { captionStates } from './captions.js';
 import { motionStates, type ReelGraphic } from './reel-motion.js';
-import type { BrandTheme } from './brand-theme.js';
+import type { BrandTheme, Freebie } from './brand-theme.js';
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -15,14 +15,18 @@ import type { KeepRange, Word } from './project-store.js';
  * to quiet points, alternating zoom, mastered voice) -> Glass Card captions -> composite with B-roll and whooshes.
  * This module holds the pieces that do not need the web server; server/index.ts runs the job.
  */
-export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'broll-plan' | 'broll-images' | 'edit' | 'motion' | 'captions' | 'compose' | 'package';
+export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'hybrid-plan' | 'hybrid-make' | 'broll-plan' | 'broll-images' | 'edit' | 'motion' | 'captions' | 'compose' | 'package';
 export type AutoStage = { id: AutoStageId; label: string; state: 'pending' | 'running' | 'done' | 'skipped' | 'failed'; detail?: string; seconds?: number };
 export type AutoJob = {
   state: 'running' | 'review' | 'completed' | 'failed' | 'stopped'; stages: AutoStage[]; startedAt: number; finishedAt?: number;
   /** Seconds of cover still at the end of the finished reel (0 or absent: none). */
   coverSeconds?: number;
+  /** Seconds of the clinic's saved ending (brand-outro.ts) after the talk, before the cover. */
+  outroSeconds?: number;
   /** While state is "review": the transcript and the current keep decision for the review screen. */
-  review?: { words: Array<{ id: string; text: string; start: number; end: number }>; keepRanges: KeepRange[]; keptSeconds: number; sourceSeconds: number; notes?: string; redoing?: boolean; flags?: import('./claims.js').ClaimFlag[] };
+  review?: { words: Array<{ id: string; text: string; start: number; end: number }>; keepRanges: KeepRange[]; keptSeconds: number; sourceSeconds: number; notes?: string; redoing?: boolean; flags?: import('./claims.js').ClaimFlag[];
+    /** Several clips: each one's words, in the reel's order (the review screen can reorder them). */
+    clips?: Array<{ id: string; name: string; seconds: number; firstWordId: string; lastWordId: string }>; orderNotes?: string[] };
   /** Set while waiting for another reel to finish rendering (this machine renders one at a time). */
   queuePosition?: number; resumed?: boolean;
   error?: string; outputPath?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number;
@@ -38,7 +42,9 @@ export type AutoJob = {
 };
 export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' | 'chatgpt'; broll: boolean; captions: boolean; review: boolean; thumbnail?: boolean; postCaption?: boolean;
   /** Where the render steps run: 'auto' (any free computer), 'hub' or a render computer's id; unset = the owner's default. */
-  renderOn?: string };
+  renderOn?: string;
+  /** Hybrid AI reel (2026-12-02): a narration without camera footage; the director mixes AI face, B-roll and stick scenes. */
+  hybrid?: import('./hybrid-reel.js').HybridSwitches };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = {
   state: 'running' | 'ready' | 'failed'; error?: string;
@@ -49,12 +55,13 @@ export type ReelPackage = {
 };
 
 export const AUTO_STAGES: Array<[AutoStageId, string]> = [
-  ['audio', 'Preparing audio'], ['transcribe', 'Transcribing'], ['clean', 'Cleaning the talk'], ['review', 'Your review'], ['broll-plan', 'Planning B-roll'],
+  ['audio', 'Preparing audio'], ['transcribe', 'Transcribing'], ['clean', 'Cleaning the talk'], ['review', 'Your review'], ['hybrid-plan', 'Directing the reel'],
+  ['hybrid-make', 'Making face, pictures and stick scenes'], ['broll-plan', 'Planning B-roll'],
   ['broll-images', 'Making B-roll images'], ['edit', 'Cutting, zoom and voice'], ['motion', 'Planning motion & sound'], ['captions', 'Rendering captions'], ['compose', 'Putting it together'], ['package', 'Thumbnail & post caption'],
 ];
 export const newAutoJob = (options: AutoOptions): AutoJob => ({
   state: 'running', startedAt: Date.now(), options,
-  stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
+  stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (options.hybrid ? ['clean', 'review', 'broll-plan', 'broll-images'].includes(id) : id.startsWith('hybrid')) || (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
 });
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -70,6 +77,50 @@ export function keepIndexRanges(words: Word[], keepRanges: KeepRange[]) {
   return keepRanges.map((range) => [index.get(range.startWordId), index.get(range.endWordId)] as const)
     .filter((pair): pair is readonly [number, number] => pair[0] !== undefined && pair[1] !== undefined && pair[0] <= pair[1])
     .sort((a, b) => a[0] - b[0]).map(([a, b]) => [a, b]);
+}
+
+/** Her ask to follow / subscribe (Malayalam or English spelling). */
+export const FOLLOW_ASK = /ഫോളോ|ഫോള്ളോ|സബ്സ്ക്രൈ|follow|subscribe/i;
+const sentenceEnd = (text: string) => /[.?!।]["')\]]*$/.test(text.trim());
+
+/**
+ * The reel ends on her follow/subscribe line (where the caricature end screen plays): when she recorded it earlier in
+ * the closing part (e.g. before the PDF ask), that sentence is moved to the end of the keep list (user, 2026-11-29).
+ * `keep` is sorted inclusive word-index pairs; returns them in play order. A follow line in the first half stays put.
+ * mode 'drop' (the clinic has a saved ending, brand-outro.ts): her closing follow line is cut out instead.
+ */
+export function followAskLast(words: Word[], keep: number[][], mode: 'last' | 'drop' = 'last') {
+  const kept = keep.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k));
+  if (kept.length < 4) return keep;
+  // Sentences over the kept words (a sentence ends at a word with . ? !).
+  const sentences: number[][] = []; let current: number[] = [];
+  for (const i of kept) { current.push(i); if (sentenceEnd(words[i].text)) { sentences.push(current); current = []; } }
+  if (current.length) sentences.push(current);
+  let at = -1;
+  for (let n = sentences.length - 1; n >= 0 && at < 0; n -= 1) if (sentences[n].some((i) => FOLLOW_ASK.test(words[i].text))) at = n;
+  if (at < 0 || (mode === 'last' && at === sentences.length - 1)) return keep;
+  const moved = new Set(sentences[at]);
+  if (kept.indexOf(sentences[at][0]) < kept.length / 2) return keep;
+  // 'drop': the clinic has a saved ending with her follow line (brand-outro.ts), so her own is left out.
+  if (mode === 'drop' && sentences[at].length > 14) return keep; // a long sentence that only mentions "follow" stays
+  // Split each kept range into its staying and moving parts; the cleaner's own cuts between ranges stay as they are.
+  const pieces = (wanted: (i: number) => boolean) => keep.flatMap(([a, b]) => {
+    const out: number[][] = [];
+    for (let i = a; i <= b; i += 1) if (wanted(i)) { const last = out.at(-1); if (last && last[1] === i - 1) last[1] = i; else out.push([i, i]); }
+    return out;
+  });
+  return mode === 'drop' ? pieces((i) => !moved.has(i)) : [...pieces((i) => !moved.has(i)), ...pieces((i) => moved.has(i))];
+}
+
+/** Where her closing follow/subscribe line starts on the edited reel (it is the last kept sentence), else undefined. */
+export function closingFollowAsk(words: Word[], ranges: EditRange[]) {
+  const kept = ranges.flatMap((range) => Array.from({ length: range.words[1] - range.words[0] + 1 }, (_, k) => range.words[0] + k));
+  if (!kept.length) return undefined;
+  let first = kept.length - 1;
+  while (first > 0 && !sentenceEnd(words[kept[first - 1]].text)) first -= 1;
+  const sentence = kept.slice(first);
+  if (!sentence.some((i) => FOLLOW_ASK.test(words[i].text))) return undefined;
+  return editedTime(words, ranges, sentence[0]);
 }
 
 export type EditRange = { words: [number, number]; start: number; end: number };
@@ -166,8 +217,10 @@ export async function renderCaptionLayer(options: { look?: PackLook; phrases: Ca
   if (files.length !== times.length) throw new Error(`Caption render made ${files.length} of ${times.length} images`);
   // Concat list: each run of identical frames is one image with its duration; the last entry is repeated (FFmpeg rule).
   const lines = ['ffconcat version 1.0'];
-  for (const run of runs) lines.push(`file '${path.join(framesDir, files[run.state]).replace(/'/g, "'\\''")}'`, `duration ${(run.frames / fps).toFixed(6)}`);
-  lines.push(`file '${path.join(framesDir, files[runs.at(-1)!.state]).replace(/'/g, "'\\''")}'`);
+  // "option framerate": each image is read on a 1/30 s clock. Without it FFmpeg uses 1/25 s, one-frame images get
+  // duplicate timestamps and the overlays race (a blurred full-width band with no text at some cuts; 2026-12-02).
+  for (const run of runs) lines.push(`file '${path.join(framesDir, files[run.state]).replace(/'/g, "'\\''")}'`, `option framerate ${fps}`, `duration ${(run.frames / fps).toFixed(6)}`);
+  lines.push(`file '${path.join(framesDir, files[runs.at(-1)!.state]).replace(/'/g, "'\\''")}'`, `option framerate ${fps}`);
   await fs.writeFile(options.outputPath, lines.join('\n') + '\n');
   return options.outputPath;
 }
@@ -206,10 +259,47 @@ export async function renderMotionLayer(options: { theme: BrandTheme; graphics: 
   const files = (await fs.readdir(framesDir)).filter((name) => name.endsWith('.png')).sort();
   if (files.length !== times.length) throw new Error(`Motion layer render made ${files.length} of ${times.length} images`);
   const lines = ['ffconcat version 1.0'];
-  for (const run of runs) lines.push(`file '${path.join(framesDir, files[run.state]).replace(/'/g, "'\\''")}'`, `duration ${(run.frames / fps).toFixed(6)}`);
-  lines.push(`file '${path.join(framesDir, files[runs.at(-1)!.state]).replace(/'/g, "'\\''")}'`);
+  // "option framerate": each image is read on a 1/30 s clock. Without it FFmpeg uses 1/25 s, one-frame images get
+  // duplicate timestamps and the overlays race (a blurred full-width band with no text at some cuts; 2026-12-02).
+  for (const run of runs) lines.push(`file '${path.join(framesDir, files[run.state]).replace(/'/g, "'\\''")}'`, `option framerate ${fps}`, `duration ${(run.frames / fps).toFixed(6)}`);
+  lines.push(`file '${path.join(framesDir, files[runs.at(-1)!.state]).replace(/'/g, "'\\''")}'`, `option framerate ${fps}`);
   await fs.writeFile(options.outputPath, lines.join('\n') + '\n');
   return options.outputPath;
+}
+
+/**
+ * A clinic's free PDF scrolling on a phone (PdfScroll in remotion/captions), 10 s, 1080x1920 H.264. Made once per PDF
+ * and kept next to it (freebies/<KEYWORD>-scroll.mp4); made again when the PDF changes. null when the PDF cannot be
+ * read here (pdftoppm missing).
+ */
+export async function renderPdfScroll(options: { freebie: Freebie; theme: BrandTheme; chromeBin?: string | null; workDir: string; seconds?: number }) {
+  const { freebie } = options; const seconds = options.seconds ?? 10;
+  const output = path.join(path.dirname(freebie.file), `${freebie.keyword}-scroll.mp4`);
+  const [pdf, made] = await Promise.all([fs.stat(freebie.file), fs.stat(output).catch(() => null)]);
+  if (made && made.mtimeMs >= pdf.mtimeMs && made.size > 0) return output;
+  const tool = (bin: string, args: string[]) => new Promise<string>((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] }); let out = '';
+    child.stdout.on('data', (chunk) => { out += String(chunk); }); child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${bin} failed (${code})`))));
+  });
+  const pageCount = Number(/Pages:\s+(\d+)/.exec(await tool('pdfinfo', [freebie.file]).catch(() => ''))?.[1] ?? 0);
+  if (!pageCount) return null;
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'vc-pdf-'));
+  try {
+    await tool('pdftoppm', ['-jpeg', '-jpegopt', 'quality=85', '-scale-to-x', '940', '-scale-to-y', '-1', '-f', '1', '-l', String(Math.min(6, pageCount)), freebie.file, path.join(tmp, 'p')]);
+    const files = (await fs.readdir(tmp)).filter((name) => name.endsWith('.jpg')).sort();
+    const pages = await Promise.all(files.map(async (name) => `data:image/jpeg;base64,${(await fs.readFile(path.join(tmp, name))).toString('base64')}`));
+    const serveUrl = await captionServeUrl(options.workDir);
+    const { renderMedia, selectComposition } = await import('@remotion/renderer');
+    const { avatar: _avatar, ...theme } = options.theme;
+    const inputProps = { pages, title: freebie.title, keyword: freebie.keyword, fileName: path.basename(freebie.file), pageCount, theme, duration: seconds };
+    const browserExecutable = options.chromeBin || null;
+    const composition = await selectComposition({ serveUrl, id: 'PdfScroll', inputProps, browserExecutable });
+    const partial = path.join(tmp, 'scroll.mp4');
+    await renderMedia({ composition, serveUrl, codec: 'h264', crf: 18, outputLocation: partial, inputProps, browserExecutable, muted: true, concurrency: Math.max(2, Math.min(4, os.cpus().length)) });
+    await fs.copyFile(partial, output);
+    return output;
+  } finally { await fs.rm(tmp, { recursive: true, force: true }); }
 }
 
 /** Bundle the caption templates in the background at startup, so the first cover edit does not wait for it. */

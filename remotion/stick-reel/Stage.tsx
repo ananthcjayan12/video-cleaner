@@ -35,9 +35,11 @@ export function Stage({
   glass?: boolean;
 }) {
   const { ink, paper, accent, highlight, surface } = theme;
-  const dark = theme.id === 'midnight';
-  const divider = dark ? '#323d49' : '#d8dfd4';
-  const softFill = dark ? '#24303c' : '#eef1ea';
+  // The cinematic glass panel is dark with near-white text, so it needs the dark fills too
+  // (a light softFill there made inactive rows/cards white text on white).
+  const dark = glass || theme.id === 'midnight';
+  const divider = glass ? 'rgba(255,255,255,0.14)' : dark ? '#323d49' : '#d8dfd4';
+  const softFill = glass ? 'rgba(255,255,255,0.10)' : dark ? '#24303c' : '#eef1ea';
   const onHighlight = '#111a17';
   const onAccent = '#111a17';
 

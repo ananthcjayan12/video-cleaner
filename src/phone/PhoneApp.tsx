@@ -57,7 +57,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   let page: React.ReactElement;
   if (route.name === 'new') page = <NewReel me={me} pending={pending} onStarted={(id) => { setPending(null); void refresh(); window.location.replace(`#reel-${id}`); }} onCancel={() => { setPending(null); go('home'); }} />;
   else if (route.name === 'reel') page = <ReelScreen id={route.id} me={me} onToast={setToast} onChanged={refresh} />;
-  else if (route.name === 'cover') page = <CoverEditor id={route.id} onToast={setToast} />;
+  else if (route.name === 'cover') page = <CoverEditor id={route.id} onToast={setToast} owner={me?.role === 'admin'} />;
   else if (route.name === 'ideas') page = <IdeasPage ideas={ideas} />;
   else if (route.name === 'reels') page = <ReelsPage projects={projects} />;
   else if (route.name === 'profile') page = <ProfilePage me={me} onToast={setToast} />;
@@ -116,9 +116,9 @@ function HomePage({ me, workspaceName, credits, ideas, projects, onUpload }: { m
         {(ideas?.week ?? []).map((idea) => <IdeaCard key={idea.id} idea={idea} />)}
         {!ideas && <div className="pr-card"><small>Loading ideas…</small></div>}
       </section>
-      {me?.role === 'admin' && (
+      {(me?.role === 'admin' || me?.workspace?.stickReels) && (
         <a className="pr-inprogress" href="/?mode=stick-reel" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <span className="pr-pill review">Owner</span>
+          <span className="pr-pill review">{me?.role === 'admin' ? 'Owner' : 'New'}</span>
           <span style={{ flex: 1, minWidth: 0 }}><strong style={{ display: 'block' }}>Stick-figure reels</strong><small>AI script + voice, from an idea, a link or your recording</small></span>
           <span aria-hidden="true">›</span>
         </a>

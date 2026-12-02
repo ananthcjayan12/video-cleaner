@@ -17,7 +17,11 @@ const FONTS: Array<{ family: string; file: string; weight: string }> = [
   // Clinic brand themes (Graphics.tsx): rounded heavy Malayalam + Latin, and a script face for taglines.
   { family: 'VC Baloo Chettan', file: 'fonts/BalooChettan2.ttf', weight: '400 800' },
   { family: 'VC Dancing Script', file: 'fonts/DancingScript.ttf', weight: '400 700' },
+  // Statement lines in hybrid reels (elegant italic serif, as in editorial creator reels); Malayalam falls to Noto Serif Malayalam.
+  { family: 'VC Serif Italic', file: 'fonts/NotoSerifDisplay-Italic.ttf', weight: '100 900' },
+  { family: 'VC Serif Malayalam', file: 'fonts/NotoSerifMalayalam-Medium.ttf', weight: '100 900' },
 ];
+export const SERIF_STACK = "'VC Serif Italic', 'VC Serif Malayalam', serif";
 
 export const HEAVY_STACK = "'VC Montserrat', 'VC Malayalam Black', sans-serif";
 export const BOLD_STACK = "'VC Montserrat', 'VC Malayalam Bold', sans-serif";

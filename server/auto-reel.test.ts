@@ -1,3 +1,4 @@
+import { hybridSwitchesFrom, timeHybridBeats } from './hybrid-reel.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { editedTime, keepIndexRanges, newAutoJob, placeBroll } from './auto-reel.js';
@@ -33,5 +34,36 @@ test('B-roll stays out of the hook and the ending, is short, and leaves the spea
 
 test('a new job skips B-roll and caption stages when they are switched off', () => {
   const job = newAutoJob({ imageProvider: 'gemini', broll: false, captions: false, review: false });
-  assert.deepEqual(job.stages.filter((s) => s.state === 'skipped').map((s) => s.id), ['review', 'broll-plan', 'broll-images', 'captions']);
+  assert.deepEqual(job.stages.filter((s) => s.state === 'skipped').map((s) => s.id), ['review', 'hybrid-plan', 'hybrid-make', 'broll-plan', 'broll-images', 'captions']);
+});
+
+test('a hybrid job runs the director steps and skips cleaning, review and the camera B-roll steps', () => {
+  const job = newAutoJob({ imageProvider: 'chatgpt', broll: false, captions: true, review: false, hybrid: hybridSwitchesFrom({}) });
+  const state = (id: string) => job.stages.find((s) => s.id === id)?.state;
+  assert.equal(state('hybrid-plan'), 'pending'); assert.equal(state('hybrid-make'), 'pending'); assert.equal(state('edit'), 'pending');
+  for (const id of ['clean', 'review', 'broll-plan', 'broll-images']) assert.equal(state(id), 'skipped');
+});
+
+test('hybrid director rules: face count, length, not at the start, no two faces in a row', () => {
+  const words = Array.from({ length: 40 }, (_, i) => ({ id: `w${i}`, text: `w${i}`, start: i, end: i + 0.8 }));
+  const sw = hybridSwitchesFrom({ talking: { count: 2, minSec: 1.5, maxSec: 2.6, notBeforeSec: 3 }, stick: { on: true, maxScenes: 1 } });
+  const good = timeHybridBeats([
+    { startWordId: 'w0', kind: 'stick' }, { startWordId: 'w3', kind: 'broll', mode: 'blur', prompt: 'a phone' },
+    { startWordId: 'w6', kind: 'talking' }, { startWordId: 'w8', kind: 'stick' }, { startWordId: 'w13', kind: 'broll', mode: 'card', prompt: 'a desk' },
+    { startWordId: 'w16', kind: 'broll', mode: 'full', prompt: 'a clinic' }, { startWordId: 'w19', kind: 'talking' }, { startWordId: 'w21', kind: 'broll', mode: 'full', prompt: 'calls' },
+    { startWordId: 'w24', kind: 'broll', mode: 'blur', prompt: 'x' }, { startWordId: 'w28', kind: 'broll', mode: 'full', prompt: 'y' }, { startWordId: 'w32', kind: 'broll', mode: 'card', prompt: 'z' },
+    { startWordId: 'w36', kind: 'broll', mode: 'full', prompt: 'end' },
+  ], words, 40, sw);
+  assert.deepEqual(good.errors, []);
+  assert.equal(good.segments[0].start, 0); assert.equal(good.segments.at(-1)!.end, 40);
+  const bad = timeHybridBeats([{ startWordId: 'w0', kind: 'talking' }, { startWordId: 'w5', kind: 'talking' }, { startWordId: 'w9', kind: 'broll', mode: 'full', prompt: 'p' }], words, 12, sw);
+  assert.ok(bad.errors.some((e) => /no talking before/.test(e)));
+  assert.ok(bad.errors.some((e) => /two talking beats in a row/.test(e)));
+  assert.ok(bad.errors.some((e) => /talking must be/.test(e)));
+  assert.ok(bad.errors.some((e) => /first beat must be a stick beat/.test(e)));
+  // the opening stick hook comes on top of the stick limit; a second extra stick scene is too many
+  const many = timeHybridBeats([{ startWordId: 'w0', kind: 'stick' }, { startWordId: 'w4', kind: 'stick' }, { startWordId: 'w8', kind: 'stick' }], words, 12, sw);
+  assert.ok(many.errors.some((e) => /at most 1 stick beats after the opening hook \(now 2\)/.test(e)));
+  const off = hybridSwitchesFrom({ stick: { on: false, maxScenes: 0 } });
+  assert.ok(!timeHybridBeats([{ startWordId: 'w0', kind: 'broll', mode: 'full', prompt: 'p' }], words, 3, off).errors.some((e) => /first beat/.test(e)));
 });

@@ -3,14 +3,15 @@
  * teleprompter. Kept health-safe: no promises, no "painless/best/guaranteed", general statements only.
  * Three ideas rotate in every week; the full list is in the Ideas tab.
  */
-export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business-ai';
+export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business' | 'business-ai';
 export const NICHES: Array<{ id: Niche; label: string }> = [
   { id: 'dental', label: 'Dental' }, { id: 'physio', label: 'Physiotherapy' }, { id: 'nutrition', label: 'Nutrition' }, { id: 'optometry', label: 'Optometry' },
+  { id: 'business', label: 'Business coach' },
   { id: 'business-ai', label: 'Business & AI' },
 ];
 export const nicheValue = (value: unknown): Niche => NICHES.some((n) => n.id === value) ? value as Niche : 'dental';
 
-export type IdeaKind = 'Myth' | 'Patient question' | 'Quick tip' | 'Habit' | 'AI build' | 'Case study' | 'Playbook';
+export type IdeaKind = 'Myth' | 'Patient question' | 'Quick tip' | 'Habit' | 'AI build' | 'Case study' | 'Playbook' | 'Owner question' | 'Mistake';
 export type Idea = { id: string; kind: IdeaKind; title: string; hook: string; points: string[]; seconds: number };
 
 const idea = (id: string, kind: IdeaKind, title: string, hook: string, points: string[], seconds = 45): Idea => ({ id, kind, title, hook, points, seconds });
@@ -55,6 +56,18 @@ export const IDEAS: Record<Niche, Idea[]> = {
     idea('o-reading-dark', 'Myth', 'Reading in dim light ruins your eyes?', 'Reading in dim light is a very common worry.', ['What it actually does', 'Good lighting habits', 'When eye strain needs attention'], 35),
     idea('o-sunglasses', 'Quick tip', 'Sunglasses are not just for style', 'Your eyes need sun protection too.', ['Why UV protection matters', 'What to look for when buying', 'Kids need them too'], 35),
     idea('o-contacts', 'Habit', 'Contact lens habits to stop today', 'Three contact lens habits optometrists see every week.', ['Sleeping in lenses', 'Using water to clean them', 'Wearing them longer than advised']),
+  ],
+  // Business coach (user, 2026-11-30): marketing and growth advice for small business owners (clinics, shops,
+  // salons, studios), like the owner's own clinic-ads stick series. No income or result promises.
+  business: [
+    idea('b-reels-stop-growing', 'Owner question', 'Why your reels stopped growing', 'Your reels didn\'t get worse. Your first three seconds did.', ['What people decide in the first 3 seconds', 'One hook pattern that works for any business', 'How to check it in your own Insights'], 45),
+    idea('b-call-leads-fast', 'Mistake', 'Call every lead back within 15 minutes', 'Most businesses lose the lead before they even call.', ['Why the first 15 minutes matter', 'A simple who-calls-when rule for the front desk', 'What to say in the first call']),
+    idea('b-google-listings', 'Quick tip', 'Places your business must be listed', 'If Google can\'t find you, new customers can\'t either.', ['Google Business Profile basics', 'Two or three local listings that matter', 'Keep name, phone and timings the same everywhere'], 40),
+    idea('b-reviews', 'Habit', 'Getting reviews without feeling awkward', 'Happy customers forget to review. You have to ask well.', ['The right moment to ask', 'A one-line message that works', 'How to reply to a bad review calmly']),
+    idea('b-ads-setup', 'Owner question', 'Meta ads: start small, the right way', 'Boosting a post is not the same as running an ad.', ['Pick one goal: messages or calls', 'A small daily budget for a test week', 'What to check after 7 days']),
+    idea('b-ad-creative', 'Mistake', 'Your ad picture is losing you money', 'People scroll past ads that look like ads.', ['Show a real person and a real place', 'One clear offer, one clear action', 'Test two versions, not ten'], 40),
+    idea('b-count-real', 'Quick tip', 'Count appointments, not likes', 'Likes don\'t pay rent. Appointments do.', ['Track where each customer came from', 'A simple weekly number to watch', 'Scale slowly when it works'], 40),
+    idea('b-face-of-brand', 'Myth', 'Do you have to show your face?', 'People trust people, not logos.', ['Why your face builds trust faster', 'Easy formats if you are camera-shy', 'Posting consistently beats posting perfectly']),
   ],
   'business-ai': [
     idea('b-ai-receptionist', 'AI build', 'Missed calls are costing your business leads', 'Half your evening inquiries go unanswered while your phone rings off the hook.', ['Why missed calls kill warm leads in Kerala SMEs', 'How a Malayalam AI phone receptionist answers 24/7 with Sarvam AI', 'Live call test — comment CALLER to get the setup guide'], 50),

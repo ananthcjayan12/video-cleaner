@@ -127,19 +127,45 @@ export function normalizeStudioSettings(input: Partial<StickStudioSettings> | nu
   };
 }
 
-export async function loadStudioSettings(): Promise<StickStudioSettings> {
-  const raw = await fs.readFile(settingsFile(), 'utf8').then(JSON.parse).catch(() => null);
-  return normalizeStudioSettings(raw);
+/**
+ * Whose studio: the owner's own (undefined / 'personal': ~/.video-cleaner/stick-studio.json) or another account's
+ * (user, 2026-11-30: stick reels for any account the owner allows), kept in brands/<id>/stick-studio.json with
+ * defaults from that account's field: its speaker, theme and its own face pack (never the owner's face).
+ */
+export type StudioAccount = { id: string; niche?: string };
+const SPEAKER: Record<string, string> = { dental: 'young dentist', physio: 'physiotherapist', nutrition: 'nutritionist', optometry: 'optometrist', business: 'marketing and business coach' };
+export const accountFacePack = (workspaceId: string) => `a-${workspaceId}`.replace(/[^a-z0-9_-]/gi, '').slice(0, 40);
+const isOwn = (account?: StudioAccount) => !account || account.id === 'personal';
+const accountFile = (account: StudioAccount) => path.join(process.env.VIDEO_CLEANER_BRANDS_DIR || path.join(os.homedir(), '.video-cleaner', 'brands'), account.id.replace(/[^a-zA-Z0-9_-]/g, ''), 'stick-studio.json');
+export function accountStudioDefaults(account: StudioAccount): Partial<StickStudioSettings> {
+  const speaker = SPEAKER[account.niche ?? 'dental'] ?? 'young doctor';
+  const niche = nicheValue(account.niche);
+  const theme = niche === 'business' ? 'editorial' : niche;
+  const voiceStyle = niche === 'business-ai' ? BUSINESS_AI_STYLE : DEFAULT_MALE_STYLE.replace('a friendly young doctor', `a friendly ${speaker}`);
+  return { niche, voiceStyle, themeId: theme, faces: accountFacePack(account.id), badge: '', scriptNotes: '' };
 }
 
-export async function saveStudioSettings(input: Partial<StickStudioSettings>): Promise<StickStudioSettings> {
-  const next = normalizeStudioSettings({ ...await loadStudioSettings(), ...input });
-  await fs.mkdir(path.dirname(settingsFile()), { recursive: true });
-  const tmp = `${settingsFile()}.${process.pid}.tmp`;
+export async function loadStudioSettings(account?: StudioAccount): Promise<StickStudioSettings> {
+  const file = isOwn(account) ? settingsFile() : accountFile(account!);
+  const raw = await fs.readFile(file, 'utf8').then(JSON.parse).catch(() => null);
+  const settings = normalizeStudioSettings(isOwn(account) ? raw : { ...accountStudioDefaults(account!), ...(raw ?? {}) });
+  if (!isOwn(account)) settings.faces = accountFacePack(account!.id); // never another face pack
+  return settings;
+}
+
+export async function saveStudioSettings(input: Partial<StickStudioSettings>, account?: StudioAccount): Promise<StickStudioSettings> {
+  const next = normalizeStudioSettings({ ...await loadStudioSettings(account), ...input });
+  if (!isOwn(account)) next.faces = accountFacePack(account!.id);
+  const file = isOwn(account) ? settingsFile() : accountFile(account!);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-  await fs.rename(tmp, settingsFile());
+  await fs.rename(tmp, file);
   return next;
 }
+
+/** The speaker the script writer imitates, from the voice description ("…, a friendly <speaker> talking…"). */
+export const scriptSpeaker = (settings: StickStudioSettings) => settings.voiceStyle.match(/a friendly ([^,.]+?) talking/i)?.[1] ?? 'young doctor';
 
 // ---------------------------------------------------------------- script
 
@@ -172,7 +198,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
         'Numbers as digits.',
       ].join(' ')
       : [
-        'Write in everyday spoken Kerala Malayalam (Malayalam script), the way a young doctor talks to friends, not bookish or formal Malayalam.',
+        `Write in everyday spoken Kerala Malayalam (Malayalam script), the way a ${scriptSpeaker(settings)} talks to friends, not bookish or formal Malayalam.`,
         'English words that Malayalis normally say in English (doctor, clinic, reel, appointment, follow, cavity, X-ray, brushing...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "Doctors-നും", "reel-ൽ", "clinic-ലേക്ക്".',
         'Numbers as digits.',
       ].join(' ');

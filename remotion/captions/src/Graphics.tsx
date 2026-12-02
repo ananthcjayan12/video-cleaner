@@ -1,7 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Img, interpolate, spring, useCurrentFrame } from 'remotion';
-import { Calendar, Check, Heart, X } from 'lucide-react';
-import { useBrandFonts } from './fonts';
+import { Calendar, Check, Heart, Sparkles, X } from 'lucide-react';
+import { SERIF_STACK, useBrandFonts } from './fonts';
 
 /**
  * Motion graphics for talking-head reels, drawn in each clinic's own brand theme (colours, fonts, logo, decorations)
@@ -26,6 +26,7 @@ export type BrandTheme = {
   tagline?: string;
   /** Text colour on ribbons when the ribbon is light (defaults to onDark). */ onRibbon?: string;
   /** The clinic's face/avatar badge (a data: URI of a round transparent PNG): watermark, split screen, comment. */ avatar?: string;
+  /** Small mark where there is no logo image: the clinic tooth (default, dental) or a neutral spark (other fields). */ mark?: 'tooth' | 'spark';
 };
 
 export const SMILE_CRAFT: BrandTheme = {
@@ -34,7 +35,8 @@ export const SMILE_CRAFT: BrandTheme = {
   logo: { above: "Dr. Pooja's", name: 'Smile Craft', below: 'DENTAL CLINIC' }, tagline: 'A confident smile changes everything',
 };
 
-export type GraphicKind = 'headline' | 'mythfact' | 'counter' | 'checklist' | 'split' | 'comment' | 'punch' | 'watermark';
+export type GraphicKind = 'headline' | 'mythfact' | 'counter' | 'checklist' | 'split' | 'comment' | 'punch' | 'watermark'
+  | 'kinetic' | 'bars' | 'bubble' | 'icons' | 'focus' | 'statement' | 'steps';
 export type GraphicProps = {
   kind: GraphicKind; t: number; theme?: BrandTheme;
   tag?: string; lines?: string[]; ribbon?: string; emoji?: string;
@@ -44,6 +46,13 @@ export type GraphicProps = {
   text?: string;
   speaker?: string; picture?: string;
   keyword?: string; line?: string;
+  /** comment: 'bottom' over the mascot end screen (its blacked-out strip below the doctor), else at the top. */ placement?: 'top' | 'bottom';
+  /** kinetic / bubble / statement: words and when each lands (seconds from the start); strong = the inverted word. */
+  words?: string[]; wordAt?: number[]; strong?: number;
+  /** bars: a small chart drawn on; delta = the change label on the arrow (e.g. "-80%"). */
+  bars?: Array<{ label: string; value: number; shown: string }>; delta?: string;
+  /** icons: app-style tiles that pop, then get a cross or a tick. */
+  icons?: Array<{ emoji: string; label: string; mark: 'x' | 'check' | '' }>;
 };
 
 const pop = (t: number, delay = 0, config = { damping: 10, stiffness: 210, mass: 0.6 }) => spring({ frame: (t - delay) * FPS, fps: FPS, config });
@@ -56,6 +65,11 @@ function ToothIcon({ size, color, stroke = 5 }: { size: number; color: string; s
       <path d="M20 8c-8 0-13 6-13 15 0 7 3 11 5 17 2 7 3 16 8 16 4 0 4-8 6-14 1-3 2-5 6-5s5 2 6 5c2 6 2 14 6 14 5 0 6-9 8-16 2-6 5-10 5-17 0-9-5-15-13-15-6 0-8 3-12 3s-6-3-12-3z" />
     </svg>
   );
+}
+
+/** The brand's small mark: the clinic tooth (dental) or a neutral spark (other fields). */
+function BrandMark({ theme, size, color, stroke = 5 }: { theme: BrandTheme; size: number; color: string; stroke?: number }) {
+  return theme.mark === 'spark' ? <Sparkles size={size} color={color} strokeWidth={stroke * 0.5} /> : <ToothIcon size={size} color={color} stroke={stroke} />;
 }
 
 /** The little "\ | /" accent marks the clinic's posts put beside headlines; they draw in. */
@@ -86,7 +100,7 @@ function Logo({ theme, x, y, scale = 1, light = false }: { theme: BrandTheme; x:
   return (
     <div style={{ position: 'absolute', left: x, top: y, display: 'flex', alignItems: 'center', gap: 12 * scale, transform: `scale(${scale})`, transformOrigin: 'left top' }}>
       {theme.avatar ? <Img src={theme.avatar} style={{ width: 92, height: 92, borderRadius: 46, border: `4px solid ${theme.card}` }} />
-        : theme.logo.image ? <Img src={theme.logo.image} style={{ height: 70 }} /> : <ToothIcon size={66} color={color} stroke={4.5} />}
+        : theme.logo.image ? <Img src={theme.logo.image} style={{ height: 70 }} /> : <BrandMark theme={theme} size={66} color={color} stroke={4.5} />}
       <div style={{ color, display: 'grid', lineHeight: 1, fontFamily: theme.display }}>
         {theme.logo.above && <span style={{ fontSize: 18, fontWeight: 600, letterSpacing: 1 }}>{theme.logo.above}</span>}
         <span style={{ fontSize: 38, fontWeight: 800 }}>{theme.logo.name}</span>
@@ -103,7 +117,7 @@ function Headline({ t, theme, tag, lines = [], ribbon, emoji }: GraphicProps & {
     <div style={{ position: 'absolute', top: 150, left: 60, right: 60, display: 'grid', justifyItems: 'center', gap: 0, fontFamily: theme.display }}>
       {tag && <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: theme.ribbon, color: theme.onRibbon ?? theme.onDark, borderRadius: 999, padding: '8px 24px 6px 12px', fontSize: 30, fontWeight: 800, letterSpacing: 2,
         transform: `scale(${pill.toFixed(3)})`, marginBottom: 18, border: `3px solid ${theme.card}` }}>
-        <div style={{ width: 44, height: 44, borderRadius: 22, background: theme.card, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ToothIcon size={30} color={theme.deep} stroke={6} /></div>{tag}
+        <div style={{ width: 44, height: 44, borderRadius: 22, background: theme.card, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BrandMark theme={theme} size={30} color={theme.deep} stroke={6} /></div>{tag}
       </div>}
       <div style={{ position: 'relative', background: theme.card, borderRadius: 40, padding: '26px 46px 18px', boxShadow: `0 14px 0 ${theme.dark}55`, transform: `rotate(-2.5deg) scale(${(0.3 + 0.7 * card).toFixed(3)})`, opacity: Math.min(1, card * 3), textAlign: 'center' }}>
         {lines.map((line, i) => <div key={i} style={{ color: theme.deep, fontWeight: 800, fontSize: i === 0 ? 92 : 74, lineHeight: 1.08 }}>{line}</div>)}
@@ -153,8 +167,9 @@ function Counter({ t, theme, value = 0, from = 0, prefix = '', suffix = '', labe
             <circle cx={r + 20} cy={r + 20} r={r} fill="none" stroke={theme.glow} strokeWidth={24} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - run)} />
           </svg>
           <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: theme.onDark, fontWeight: 800 }}>
-            <div style={{ fontSize: 150, lineHeight: 0.9, fontVariantNumeric: 'tabular-nums' }}>{prefix}{shown}{suffix}</div>
-            <div style={{ fontSize: 36, letterSpacing: 3, color: theme.glow }}>{label}</div>
+            {/* Sized from the final text (e.g. "130+", "₹2500"), so the number always fits inside the ring. */}
+            <div style={{ fontSize: Math.min(150, Math.floor(2 * r * 0.78 / (0.62 * Math.max(1, `${prefix}${Math.round(value)}${suffix}`.length)))), lineHeight: 0.9, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{prefix}{shown}{suffix}</div>
+            <div style={{ fontSize: Math.min(36, Math.floor(2 * r * 0.7 / (0.78 * Math.max(1, label.length)))), letterSpacing: 3, color: theme.glow, whiteSpace: 'nowrap' }}>{label}</div>
           </div>
         </div>
         <div style={{ display: 'grid', gap: 16, maxWidth: 330 }}>
@@ -172,7 +187,7 @@ function Checklist({ t, theme, title = '', items = [], itemAt }: GraphicProps & 
   return (
     <div style={{ position: 'absolute', top: 140, left: 70, right: 70, transform: `translateY(${((1 - s) * -80).toFixed(1)}px)`, opacity: s, fontFamily: theme.display }}>
       <div style={{ background: theme.card, borderRadius: 40, overflow: 'hidden', boxShadow: `0 14px 0 ${theme.dark}55` }}>
-        <div style={{ background: theme.deep, color: theme.onDark, fontWeight: 800, fontSize: 56, padding: '18px 34px 10px', display: 'flex', alignItems: 'center', gap: 16 }}><ToothIcon size={50} color={theme.glow} stroke={5} />{title}</div>
+        <div style={{ background: theme.deep, color: theme.onDark, fontWeight: 800, fontSize: 56, padding: '18px 34px 10px', display: 'flex', alignItems: 'center', gap: 16 }}><BrandMark theme={theme} size={50} color={theme.glow} stroke={5} />{title}</div>
         <div style={{ display: 'grid', gap: 16, padding: '24px 34px 28px' }}>
           {items.map((item, i) => {
             const at = itemAt?.[i] ?? 0.35 + i * 0.45; const a = ease(t, at, at + 0.25); const tick = ease(t, at + 0.15, at + 0.4);
@@ -192,28 +207,30 @@ function Checklist({ t, theme, title = '', items = [], itemAt }: GraphicProps & 
   );
 }
 
-/** Where the speaker sits in the split screen (FFmpeg scales the live video into this box under the layer). */
+/** Kept for motion.json (older reels); the speaker is no longer boxed: FFmpeg blurs the whole frame under the card. */
 export const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828, r: 44 };
+/** Where the picture card sits: above the caption band (captions start ~1250), below the watermark (ends ~290). */
+export const SPLIT_CARD = { x: 80, y: 340, w: 920, h: 880, r: 44 };
 
 /**
- * Split screen: the picture on top sits on the brand wave, the speaker shows through a rounded window below
- * (live video underneath; in still previews `speaker` is drawn in the window), logo and tagline at the bottom.
+ * Split screen ("picture card"): the speaker stays on screen but blurred and dimmed (FFmpeg does that under the
+ * layer), and the picture floats over her as a big rounded card with a white rim and a soft shadow, with its title
+ * on a label at the card's top-left corner. In still previews `speaker` is drawn blurred behind the card.
  */
 function Split({ t, theme, speaker, picture, title = '' }: GraphicProps & { theme: BrandTheme }) {
-  const s = ease(t, 0, 0.35); const b = SPLIT_BOX; const top = b.y - 40;
-  const hole = `M${b.x + b.r} ${b.y} H${b.x + b.w - b.r} A${b.r} ${b.r} 0 0 1 ${b.x + b.w} ${b.y + b.r} V${b.y + b.h - b.r} A${b.r} ${b.r} 0 0 1 ${b.x + b.w - b.r} ${b.y + b.h} H${b.x + b.r} A${b.r} ${b.r} 0 0 1 ${b.x} ${b.y + b.h - b.r} V${b.y + b.r} A${b.r} ${b.r} 0 0 1 ${b.x + b.r} ${b.y} Z`;
+  const s = ease(t, 0, 0.45); const c = SPLIT_CARD;
   return (
-    <AbsoluteFill style={{ fontFamily: theme.display, opacity: Math.min(1, s * 3) }}>
-      {speaker && <Img src={speaker} style={{ position: 'absolute', left: b.x, top: b.y, width: b.w, height: b.h, objectFit: 'cover', objectPosition: '50% 30%' }} />}
-      <svg width={1080} height={1920} style={{ position: 'absolute', inset: 0 }}>
-        <path d={`M0 0 H1080 V1920 H0 Z ${hole}`} fill={theme.deep} fillRule="evenodd" />
-        <path d={hole} fill="none" stroke={theme.card} strokeWidth={10} />
-      </svg>
-      {picture && <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: top + 60, overflow: 'hidden' }}><Img src={picture} style={{ width: 1080, height: top + 60, objectFit: 'cover', transform: `translateY(${((1 - s) * -60).toFixed(1)}px)` }} /></div>}
-      <Wave top={top - 70} color={theme.deep} t={Math.min(t, 0.8)} />
-      <div style={{ position: 'absolute', left: 50, top: 170, background: theme.card, color: theme.deep, fontWeight: 800, fontSize: 66, padding: '14px 34px 6px', borderRadius: 24, boxShadow: `0 12px 0 ${theme.dark}55`, transform: `rotate(-2deg) scale(${pop(t, 0.2).toFixed(3)})`, maxWidth: 900 }}>{title}</div>
-      <Logo theme={theme} x={50} y={1790} light />
-      {theme.tagline && <div style={{ position: 'absolute', right: 50, top: 1812, fontFamily: theme.script, fontSize: 44, color: theme.soft, transform: 'rotate(-4deg)' }}>{theme.tagline}</div>}
+    <AbsoluteFill style={{ fontFamily: theme.display }}>
+      {speaker && <Img src={speaker} style={{ position: 'absolute', inset: -60, width: 1200, height: 2040, objectFit: 'cover', filter: 'blur(30px) brightness(.55)' }} />}
+      <div style={{ position: 'absolute', left: c.x, top: c.y, width: c.w, height: c.h, borderRadius: c.r, overflow: 'hidden', border: `6px solid ${theme.card}`,
+        boxShadow: '0 40px 90px rgba(0,0,0,.55)', background: theme.deep, opacity: Math.min(1, s * 1.6),
+        transform: `translateY(${((1 - s) * 70).toFixed(1)}px) scale(${(0.94 + 0.06 * s).toFixed(3)})` }}>
+        {picture && <Img src={picture} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+      </div>
+      {title && <div style={{ position: 'absolute', left: c.x, top: c.y - 48, background: theme.card, color: theme.dark, fontWeight: 800, fontSize: 44, padding: '10px 28px 4px', borderRadius: 20,
+        boxShadow: '0 10px 30px rgba(0,0,0,.3)', display: 'flex', alignItems: 'center', gap: 14, maxWidth: c.w, transform: `scale(${pop(t, 0.2).toFixed(3)})`, transformOrigin: 'left center' }}>
+        <span style={{ width: 16, height: 16, borderRadius: 8, background: theme.ribbon, flex: 'none', marginTop: -6 }} />{title}
+      </div>}
     </AbsoluteFill>
   );
 }
@@ -239,7 +256,7 @@ function Watermark({ t, theme }: GraphicProps & { theme: BrandTheme }) {
   return (
     <div style={{ position: 'absolute', left: 36, top: 170, display: 'flex', alignItems: 'center', opacity: 0.96 * s, transform: `translateX(${((1 - s) * -40).toFixed(1)}px)`, fontFamily: theme.display }}>
       {theme.avatar ? <Img src={theme.avatar} style={{ width: 118, height: 118, borderRadius: 59, border: `5px solid ${theme.card}`, position: 'relative', zIndex: 1, boxShadow: `0 6px 0 ${theme.dark}55` }} />
-        : <div style={{ width: 118, height: 118, borderRadius: 59, background: theme.deep, border: `5px solid ${theme.card}`, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', zIndex: 1 }}><ToothIcon size={64} color={theme.onDark} /></div>}
+        : <div style={{ width: 118, height: 118, borderRadius: 59, background: theme.deep, border: `5px solid ${theme.card}`, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', zIndex: 1 }}><BrandMark theme={theme} size={64} color={theme.onDark} /></div>}
       {theme.logo && <div style={{ marginLeft: -24, background: theme.deep, color: theme.onDark, borderRadius: '0 22px 22px 0', padding: '8px 22px 4px 36px', display: 'grid', lineHeight: 1 }}>
         {theme.logo.above && <span style={{ fontSize: 20, fontWeight: 600, color: theme.soft }}>{theme.logo.above}</span>}
         <span style={{ fontSize: 34, fontWeight: 800 }}>{theme.logo.name}</span>
@@ -249,13 +266,13 @@ function Watermark({ t, theme }: GraphicProps & { theme: BrandTheme }) {
 }
 
 /** Comment call-to-action: the clinic's logo comments the keyword, a heart pops, the line sits on a ribbon. */
-function Comment({ t, theme, keyword = '', line = '' }: GraphicProps & { theme: BrandTheme }) {
-  const s = pop(t); const typed = Math.round(keyword.length * ease(t, 0.35, 0.35 + 0.08 * keyword.length));
+function Comment({ t, theme, keyword = '', line = '', placement }: GraphicProps & { theme: BrandTheme }) {
+  const s = pop(t); const bottom = placement === 'bottom'; const typed = Math.round(keyword.length * ease(t, 0.35, 0.35 + 0.08 * keyword.length));
   const heart = pop(t, 0.4 + 0.08 * keyword.length + 0.2);
   return (
-    <div style={{ position: 'absolute', top: 210, left: 60, right: 60, display: 'grid', gap: 0, justifyItems: 'center', transform: `scale(${(0.4 + 0.6 * s).toFixed(3)})`, opacity: Math.min(1, s * 2), fontFamily: theme.display }}>
+    <div style={{ position: 'absolute', ...(bottom ? { top: 1460 } : { top: 210 }), left: 60, right: 60, display: 'grid', gap: 0, justifyItems: 'center', transformOrigin: bottom ? 'top center' : undefined, transform: `scale(${((0.4 + 0.6 * s) * (bottom ? 0.82 : 1)).toFixed(3)})`, opacity: Math.min(1, s * 2), fontFamily: theme.display }}>
       <div style={{ width: '100%', background: theme.card, borderRadius: 36, padding: '24px 30px', display: 'flex', alignItems: 'center', gap: 22, boxShadow: `0 14px 0 ${theme.dark}55` }}>
-        <div style={{ width: 96, height: 96, borderRadius: 48, background: theme.deep, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `4px solid ${theme.glow}` }}><ToothIcon size={56} color={theme.onDark} stroke={5} /></div>
+        <div style={{ width: 96, height: 96, borderRadius: 48, background: theme.deep, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', border: `4px solid ${theme.glow}` }}><BrandMark theme={theme} size={56} color={theme.onDark} stroke={5} /></div>
         <div style={{ flex: 1, display: 'grid' }}>
           <div style={{ fontWeight: 600, fontSize: 32, color: `${theme.deep}99` }}>you · now</div>
           <div style={{ fontWeight: 800, fontSize: 80, color: theme.deep, letterSpacing: 2, lineHeight: 1 }}>{keyword.slice(0, typed)}<span style={{ opacity: t < 0.6 + 0.08 * keyword.length && Math.floor(t * 3) % 2 === 0 ? 1 : 0, color: theme.ribbon }}>|</span></div>
@@ -263,7 +280,173 @@ function Comment({ t, theme, keyword = '', line = '' }: GraphicProps & { theme: 
         <Heart size={70} strokeWidth={2.6} color="#E5484D" fill={heart > 0.5 ? '#E5484D' : 'none'} style={{ transform: `scale(${(0.6 + 0.6 * heart).toFixed(3)})` }} />
       </div>
       {line && <div style={{ marginTop: -10, background: theme.ribbon, color: theme.onRibbon ?? theme.onDark, borderRadius: 24, padding: '14px 34px 6px', fontWeight: 800, fontSize: 56, border: `5px solid ${theme.card}`, transform: `rotate(-2deg) scale(${pop(t, 0.5).toFixed(3)})`, textAlign: 'center' }}>{line}</div>}
-      <div style={{ fontSize: 110, marginTop: 10, transform: `translateY(${(Math.sin(t * 8) * 14 * Math.max(0, 1 - t / 2.2)).toFixed(1)}px)` }}>👇</div>
+      {!bottom && <div style={{ fontSize: 110, marginTop: 10, transform: `translateY(${(Math.sin(t * 8) * 14 * Math.max(0, 1 - t / 2.2)).toFixed(1)}px)` }}>👇</div>}
+    </div>
+  );
+}
+
+/* ---------- Hybrid-reel graphics (owner, 2026-12-02), after the editing in top creator reels: big kinetic words,
+   charts that draw themselves, a thought bubble filling word by word, app tiles with a cross or tick, focus brackets
+   on a picture, an italic serif statement line and numbered step cards. All in the brand's colours. ---------- */
+const at = (list: number[] | undefined, i: number, step = 0.28) => list?.[i] ?? 0.1 + i * step;
+
+/** 2-4 huge words stacked, each slamming in on its word; the strong word sits inverted on a card. Mid-frame. */
+function Kinetic({ t, theme, words = [], wordAt, strong = -1 }: GraphicProps & { theme: BrandTheme }) {
+  const size = Math.max(...words.map((w) => w.length)) > 9 ? 118 : 150;
+  return (
+    <div style={{ position: 'absolute', top: 1090, left: 70, right: 70, display: 'grid', justifyItems: 'start', gap: 6, fontFamily: theme.display, transform: 'rotate(-3deg)' }}>
+      {words.map((word, i) => {
+        const w0 = at(wordAt, i); if (t < w0) return null;
+        const f = (t - w0) * FPS; const s = spring({ frame: f, fps: FPS, config: { damping: 11, stiffness: 240, mass: 0.6 } });
+        const inv = i === strong;
+        return (
+          <div key={i} style={{ fontWeight: 800, fontSize: size, lineHeight: 1.0, padding: '10px 26px 0', borderRadius: 14, marginLeft: (i % 2) * 60,
+            background: inv ? theme.card : 'rgba(11,11,12,0.72)', color: inv ? theme.deep : theme.onDark,
+            textShadow: inv ? 'none' : '0 6px 30px rgba(0,0,0,.75), 0 2px 4px rgba(0,0,0,.6)', boxShadow: inv ? `0 14px 0 ${theme.dark}88` : 'none',
+            transform: `scale(${(1.7 - 0.7 * s).toFixed(3)})`, transformOrigin: 'left center', opacity: Math.min(1, s * 2.5) }}>{word}</div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A small bar chart: bars grow one by one, value pills pop, then an arrow with the change (delta). Top zone. */
+function Bars({ t, theme, title = '', bars = [], delta = '' }: GraphicProps & { theme: BrandTheme }) {
+  const box = ease(t, 0, 0.3); const max = Math.max(1, ...bars.map((b) => b.value)); const H = 330; const n = bars.length;
+  const bw = Math.min(190, 640 / Math.max(1, n)); const gap = (800 - bw * n) / Math.max(1, n + 1);
+  const last = 0.35 + (n - 1) * 0.45 + 0.55; const arrow = ease(t, last, last + 0.45);
+  const top = (i: number) => H - (bars[i].value / max) * H;
+  const x = (i: number) => gap + i * (bw + gap) + bw / 2;
+  return (
+    <div style={{ position: 'absolute', top: 150, left: 70, right: 70, opacity: box, transform: `translateY(${((1 - box) * -60).toFixed(1)}px)`, fontFamily: theme.display }}>
+      <div style={{ background: 'rgba(11,11,12,0.92)', border: `3px solid ${theme.card}`, borderRadius: 40, padding: '26px 40px 18px', boxShadow: '0 30px 80px rgba(0,0,0,.5)' }}>
+        <div style={{ color: theme.onDark, fontWeight: 800, fontSize: 52, display: 'flex', alignItems: 'center', gap: 14 }}><BrandMark theme={theme} size={44} color={theme.glow} />{title}</div>
+        <svg width={800} height={H + (delta ? 250 : 130)} viewBox={`0 ${delta ? -180 : -60} 800 ${H + (delta ? 250 : 130)}`} style={{ display: 'block', marginTop: 10 }}>
+          {[0.25, 0.5, 0.75].map((g) => <line key={g} x1={0} x2={800} y1={H * g} y2={H * g} stroke={`${theme.onDark}22`} strokeDasharray="6 10" strokeWidth={2} />)}
+          <line x1={0} x2={800} y1={H} y2={H} stroke={`${theme.onDark}66`} strokeWidth={3} />
+          {bars.map((b, i) => {
+            const g = ease(t, 0.35 + i * 0.45, 0.35 + i * 0.45 + 0.5); const y = H - (H - top(i)) * g; const strong = i === n - 1;
+            const pill = pop(t, 0.35 + i * 0.45 + 0.45);
+            return (
+              <g key={i}>
+                <rect x={x(i) - bw / 2} y={y} width={bw} height={H - y} rx={14} fill={strong ? theme.card : '#6B6B70'} />
+                <g transform={`translate(${x(i)} ${y - 34}) scale(${pill.toFixed(3)})`}>
+                  <rect x={-90} y={-30} width={180} height={52} rx={26} fill={strong ? theme.card : 'rgba(255,255,255,.14)'} stroke={theme.card} strokeWidth={2} />
+                  <text x={0} y={10} textAnchor="middle" fontSize={36} fontWeight={800} fill={strong ? theme.deep : theme.onDark}>{b.shown}</text>
+                </g>
+                <text x={x(i)} y={H + 54} textAnchor="middle" fontSize={40} fontWeight={800} fill={theme.onDark}>{b.label}</text>
+              </g>
+            );
+          })}
+          {delta && n >= 2 && arrow > 0 && (() => {
+            const x1 = x(0) + bw / 2 + 6; const y1 = top(0) - 40; const x2 = x(n - 1) - bw / 2 - 6; const y2 = top(n - 1) - 70; const mx = (x1 + x2) / 2; const my = Math.max(-140, Math.min(y1, y2) - 60);
+            const len = 900;
+            return (
+              <g>
+                <path d={`M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}`} fill="none" stroke={theme.card} strokeWidth={6} strokeLinecap="round" strokeDasharray={len} strokeDashoffset={len * (1 - arrow)} />
+                {arrow > 0.95 && <path d={`M${x2 - 22} ${y2 - 18} L${x2} ${y2} L${x2 - 26} ${y2 + 8}`} fill="none" stroke={theme.card} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" />}
+                <g transform={`translate(${mx} ${my - 6}) scale(${pop(t, last + 0.35).toFixed(3)})`}>
+                  <rect x={-95} y={-40} width={190} height={64} rx={18} fill={theme.card} />
+                  <text x={0} y={8} textAnchor="middle" fontSize={42} fontWeight={800} fill={theme.deep}>{delta}</text>
+                </g>
+              </g>
+            );
+          })()}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+/** Thought bubble whose words appear as they are said (the last word bold). Top zone, over the face or a picture. */
+function Bubble({ t, theme, words = [], wordAt, strong = -1 }: GraphicProps & { theme: BrandTheme }) {
+  const s = pop(t, 0, { damping: 13, stiffness: 200, mass: 0.7 });
+  return (
+    <div style={{ position: 'absolute', top: 170, left: 90, right: 90, display: 'grid', justifyItems: 'center', fontFamily: theme.display, transform: `scale(${(0.5 + 0.5 * s).toFixed(3)})`, transformOrigin: '30% 100%', opacity: Math.min(1, s * 2) }}>
+      <div style={{ background: theme.card, borderRadius: 60, padding: '40px 50px 30px', minHeight: 160, width: '100%', boxSizing: 'border-box', boxShadow: '0 30px 70px rgba(0,0,0,.45)', display: 'flex', flexWrap: 'wrap', gap: '4px 18px', alignItems: 'baseline' }}>
+        {words.map((word, i) => {
+          const w0 = at(wordAt, i, 0.22); const a = ease(t, w0, w0 + 0.18);
+          return <span key={i} style={{ fontSize: i === strong ? 84 : 66, fontWeight: 800, color: i === strong ? theme.deep : `${theme.deep}B3`, opacity: a, transform: `translateY(${((1 - a) * 18).toFixed(1)}px)`, display: 'inline-block', lineHeight: 1.1 }}>{word}</span>;
+        })}
+      </div>
+      <div style={{ justifySelf: 'start', marginLeft: 120, marginTop: 14, width: 50, height: 50, borderRadius: 25, background: theme.card }} />
+      <div style={{ justifySelf: 'start', marginLeft: 90, marginTop: 8, width: 26, height: 26, borderRadius: 13, background: theme.card }} />
+    </div>
+  );
+}
+
+/** App-style tiles that pop in one by one, then get a cross (old way) or a tick (new way). Top zone. */
+function Icons({ t, theme, title = '', icons = [] }: GraphicProps & { theme: BrandTheme }) {
+  return (
+    <div style={{ position: 'absolute', top: 190, left: 40, right: 40, display: 'grid', justifyItems: 'center', gap: 26, fontFamily: theme.display }}>
+      {title && <div style={{ color: theme.onDark, fontWeight: 800, fontSize: 56, textShadow: '0 4px 20px rgba(0,0,0,.7)', opacity: ease(t, 0, 0.25) }}>{title}</div>}
+      <div style={{ display: 'flex', gap: 46, justifyContent: 'center' }}>
+        {icons.map((icon, i) => {
+          const s = pop(t, 0.15 + i * 0.4); const m = ease(t, 0.15 + i * 0.4 + 0.45, 0.15 + i * 0.4 + 0.75);
+          return (
+            <div key={i} style={{ display: 'grid', justifyItems: 'center', gap: 14, transform: `scale(${s.toFixed(3)})` }}>
+              <div style={{ position: 'relative', width: 210, height: 210, borderRadius: 52, background: theme.card, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 22px 50px rgba(0,0,0,.5)', fontSize: 120 }}>
+                <span style={{ opacity: icon.mark === 'x' ? 1 - 0.45 * m : 1 }}>{icon.emoji}</span>
+                {icon.mark === 'x' && <svg width={210} height={210} viewBox="0 0 210 210" style={{ position: 'absolute', inset: 0 }}>
+                  <path d="M40 40 L170 170" stroke="#E5484D" strokeWidth={20} strokeLinecap="round" strokeDasharray={190} strokeDashoffset={190 * (1 - Math.min(1, m * 2))} />
+                  <path d="M170 40 L40 170" stroke="#E5484D" strokeWidth={20} strokeLinecap="round" strokeDasharray={190} strokeDashoffset={190 * (1 - Math.max(0, m * 2 - 1))} />
+                </svg>}
+                {icon.mark === 'check' && <div style={{ position: 'absolute', right: -18, top: -18, width: 78, height: 78, borderRadius: 39, background: theme.deep, border: `5px solid ${theme.card}`, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: `scale(${m.toFixed(3)})` }}><Check size={46} strokeWidth={4} color={theme.onDark} /></div>}
+              </div>
+              <div style={{ color: theme.onDark, fontWeight: 800, fontSize: 40, textShadow: '0 3px 14px rgba(0,0,0,.8)' }}>{icon.label}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Corner brackets closing in on the middle of a picture, with a label pill and a hand-drawn arrow. */
+function Focus({ t, theme, label = '' }: GraphicProps & { theme: BrandTheme }) {
+  const c = ease(t, 0, 0.45); const pad = 140 * (1 - c); const L = 70; const box = { x: 230 - pad, y: 620 - pad, w: 620 + 2 * pad, h: 560 + 2 * pad };
+  const corner = (cx: number, cy: number, dx: number, dy: number) => <path d={`M${cx} ${cy + dy * L} L${cx} ${cy} L${cx + dx * L} ${cy}`} fill="none" stroke={theme.card} strokeWidth={10} strokeLinecap="round" strokeLinejoin="round" />;
+  const arrow = ease(t, 0.4, 0.8);
+  return (
+    <AbsoluteFill style={{ fontFamily: theme.display, opacity: Math.min(1, c * 2) }}>
+      <svg width={1080} height={1920} style={{ position: 'absolute', inset: 0 }}>
+        {corner(box.x, box.y, 1, 1)}{corner(box.x + box.w, box.y, -1, 1)}{corner(box.x, box.y + box.h, 1, -1)}{corner(box.x + box.w, box.y + box.h, -1, -1)}
+        <path d="M640 470 C 700 520, 690 570, 640 600" fill="none" stroke={theme.card} strokeWidth={6} strokeLinecap="round" strokeDasharray="4 14" strokeDashoffset={0} opacity={arrow} />
+      </svg>
+      <div style={{ position: 'absolute', top: 380, left: 0, right: 0, display: 'flex', justifyContent: 'center' }}>
+        <div style={{ background: theme.card, color: theme.deep, fontWeight: 800, fontSize: 50, padding: '14px 34px 6px', borderRadius: 18, boxShadow: '0 16px 40px rgba(0,0,0,.45)', transform: `scale(${pop(t, 0.25).toFixed(3)})` }}>{label}</div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+/** One key sentence in an elegant italic serif, words rising in as said (shown instead of the captions). Mid-frame. */
+function Statement({ t, theme, words = [], wordAt, sub = '' }: GraphicProps & { theme: BrandTheme }) {
+  return (
+    <div style={{ position: 'absolute', top: 1060, left: 80, right: 80, textAlign: 'center' }}>
+      <div style={{ fontFamily: SERIF_STACK, fontStyle: 'italic', fontSize: 84, lineHeight: 1.12, color: theme.onDark, textShadow: '0 4px 30px rgba(0,0,0,.85), 0 1px 3px rgba(0,0,0,.6)' }}>
+        {words.map((word, i) => { const w0 = at(wordAt, i, 0.2); const a = ease(t, w0, w0 + 0.25); return <span key={i} style={{ display: 'inline-block', opacity: a, transform: `translateY(${((1 - a) * 26).toFixed(1)}px)`, marginRight: 22 }}>{word}</span>; })}
+      </div>
+      {sub && <div style={{ fontFamily: theme.display, fontWeight: 700, fontSize: 36, letterSpacing: 2, color: `${theme.onDark}CC`, marginTop: 8, opacity: ease(t, 0.6, 0.9) }}>{sub}</div>}
+    </div>
+  );
+}
+
+/** Numbered step cards stacking in as each step is said. Top zone. */
+function Steps({ t, theme, title = '', items = [], itemAt }: GraphicProps & { theme: BrandTheme }) {
+  return (
+    <div style={{ position: 'absolute', top: 150, left: 70, right: 70, display: 'grid', gap: 18, fontFamily: theme.display }}>
+      {title && <div style={{ color: theme.onDark, fontWeight: 800, fontSize: 54, textShadow: '0 4px 20px rgba(0,0,0,.7)', opacity: ease(t, 0, 0.25), display: 'flex', alignItems: 'center', gap: 14 }}><BrandMark theme={theme} size={46} color={theme.glow} />{title}</div>}
+      {items.map((item, i) => {
+        const w0 = itemAt?.[i] ?? 0.3 + i * 0.5; const a = ease(t, w0, w0 + 0.3);
+        return (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 24, background: theme.card, borderRadius: 30, padding: '18px 28px 14px', boxShadow: '0 16px 40px rgba(0,0,0,.45)',
+            opacity: a, transform: `translateX(${((1 - a) * (i % 2 ? 140 : -140)).toFixed(1)}px) rotate(${i % 2 ? 0.8 : -0.8}deg)` }}>
+            <div style={{ width: 74, height: 74, borderRadius: 37, background: theme.deep, color: theme.onDark, fontWeight: 800, fontSize: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', paddingTop: 6 }}>{i + 1}</div>
+            <div style={{ fontWeight: 800, fontSize: 52, color: theme.deep, lineHeight: 1.05, paddingTop: 6 }}>{item}</div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -277,6 +460,13 @@ function Graphic(p: GraphicProps & { theme: BrandTheme }) {
     case 'comment': return <Comment {...p} />;
     case 'punch': return <Punch {...p} />;
     case 'watermark': return <Watermark {...p} />;
+    case 'kinetic': return <Kinetic {...p} />;
+    case 'bars': return <Bars {...p} />;
+    case 'bubble': return <Bubble {...p} />;
+    case 'icons': return <Icons {...p} />;
+    case 'focus': return <Focus {...p} />;
+    case 'statement': return <Statement {...p} />;
+    case 'steps': return <Steps {...p} />;
     default: return <Split {...p} />;
   }
 }

@@ -83,12 +83,20 @@ def snap_start(first, prev_end):
     return max(f2t(lo), f2t(f) - 0.06)
 
 def snap_end(last, next_start):
-    """First quiet frame after the last word; keep 100 ms of natural decay."""
+    """Where the voice stops after the last word: the first 0.25 s of quiet (a short dip inside the last syllable is
+    not the end; it cut "ചെയ്തേക്കണേ" short, 2026-11-29), plus 100 ms of natural decay. Same rule as
+    server/reel-ending.ts voiceEndIndex."""
     lo = t2f(last - 0.15); hi = t2f(min(next_start + 0.05 if next_start is not None else last + 0.6, len(db) / 100))
-    quiet = [f for f in range(lo, hi + 1) if db[f] < QUIET]
-    if not quiet:
+    if not any(db[f] < QUIET for f in range(lo, hi + 1)):
         return f2t(min(range(lo, hi + 1), key=lambda f: db[f]))
-    return min(f2t(hi), f2t(quiet[0]) + 0.10)
+    f = lo
+    while f <= hi:
+        if db[f] >= QUIET: f += 1; continue
+        g = f
+        while g <= hi and db[g] < QUIET and g - f < 25: g += 1
+        if g - f >= 25 or g > hi: return min(f2t(hi), f2t(f) + 0.10)
+        f = g
+    return f2t(hi)
 
 frame = lambda t: round(t * FPS) / FPS
 ranges = []
