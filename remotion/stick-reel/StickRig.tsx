@@ -228,6 +228,13 @@ export function StickRig({
             <path d="M0 0L0 -26" stroke={ink} strokeWidth="11" strokeLinecap="round" />
           </g>
         )}
+        {facesPack === 'vackachan' && <g strokeLinejoin="round">
+          <path d="M-46 102 L47 102 56 231 -56 231Z" fill="#efe5cf" stroke="#bfae91" strokeWidth="2"/>
+          <path d="M18 104L24 231 M-55 219L55 219" stroke="#c39b4d" strokeWidth="5"/>
+          <path d="M-46 14L-20 2 20 2 46 14 47 115 -48 115Z" fill="#faf5e8" stroke="#b7aa96" strokeWidth="2"/>
+          <path d="M-20 2L0 17 -12 25 -29 9 M20 2L0 17 12 25 29 9 M0 20V111 M15 39H34V57L24 60 15 57Z" stroke="#b6ac99" fill="none" strokeWidth="1.5"/>
+          {[leftArm,rightArm].map((arm,index)=><g key={index} fill="none" strokeLinecap="round"><path d={arm} stroke="#a76647" strokeWidth="13"/><path d={arm} stroke="#e6dece" strokeWidth="25" pathLength="100" strokeDasharray="39 110"/></g>)}
+        </g>}
       </svg>
       {plain ? (
         <div style={{ position: 'absolute', width: 132, height: 132, left: 104, bottom: 262, borderRadius: '50%', border: `11px solid ${ink}`, background: outline ?? '#1b1f22', boxShadow: outline ? `0 0 0 6px ${outline}` : undefined, transform: `rotate(${headRotate.toFixed(2)}deg)`, boxSizing: 'border-box' }}>
@@ -243,7 +250,7 @@ export function StickRig({
           height: 236,
           objectFit: 'contain',
           objectPosition: 'center bottom',
-          bottom: 266,
+          bottom: facesPack === 'vackachan' ? 258 : 266,
           left: 65,
           transform: `rotate(${headRotate.toFixed(2)}deg)`,
           filter: outline ? `drop-shadow(0 0 6px ${outline})` : undefined,

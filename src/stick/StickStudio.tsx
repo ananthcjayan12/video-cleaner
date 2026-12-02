@@ -509,6 +509,7 @@ function ReelView({ projectId, info, onNew, onSettings, onLost, onHome }: { proj
               <div className="pr-chips">
                 <button type="button" className={`pr-chip${(draft.style ?? 'classic') === 'cinematic' ? ' on' : ''}`} onClick={() => setDraft({ ...draft, style: 'cinematic' })}>Cinematic</button>
                 <button type="button" className={`pr-chip${(draft.style ?? 'classic') === 'classic' ? ' on' : ''}`} onClick={() => setDraft({ ...draft, style: 'classic' })}>Classic cards</button>
+                {draft.scenes.some(scene => scene.speaker) && <button type="button" className={`pr-chip${draft.style === 'vackachan-jithu' ? ' on' : ''}`} onClick={() => setDraft({ ...draft, style: 'vackachan-jithu' })}>Vackachan &amp; Jithu</button>}
               </div>
             </div>
             {(draft.style ?? 'classic') === 'cinematic' && (

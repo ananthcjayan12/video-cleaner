@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "stick:duo": "tsx scripts/stick-duo.ts",
     "dev": "concurrently -k \"npm:dev:web\" \"npm:dev:server\"",
     "dev:web": "vite",
     "dev:server": "tsx watch server/index.ts",

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, spring, useCurrentFrame } from 'remotion';
 import type { StickCastMember, StickFace, StickPose, StickSceneV2, StickStyle, StickTheme } from '../../server/stick-reel';
+import { ComedyDuo } from './ComedyDuo';
 import { Cinematic } from './Cinematic';
 import { STICK_FONT_STACK, useStickFonts } from './fonts';
 import { Stage } from './Stage';
@@ -96,6 +97,7 @@ export function Reel({
   accent,
 }: ReelProps) {
   useStickFonts();
+  if (style === 'vackachan-jithu' && scenes.length) return <ComedyDuo scenes={scenes} words={transcript} duration={duration} setUrl={setUrl} tracker={tracker} accent={accent} />;
   if (style === 'cinematic' && scenes.length) {
     return <Cinematic scenes={scenes} words={transcript} duration={duration} faces={faces} badge={badge} theme={theme} tracker={tracker} cast={cast} setUrl={setUrl} photoUrls={photoUrls} photoKinds={photoKinds} bare={bare} accent={accent} />;
   }

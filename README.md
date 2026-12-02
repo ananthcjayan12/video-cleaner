@@ -22,6 +22,16 @@ The home screen shows only **Make my reel**: pick a length (Auto/30/45/60/90 s) 
 
 The old step-by-step editor is hidden; open it with `?advanced=1` (and `?advanced=0` to hide it again). Settings → **AI engines** sets provider, model and effort per task (cleaning, planning, pictures in Chrome), like story-reels.
 
+## Jithu and Vackachan stick reels
+
+Run `npm run stick:duo -- examples/clinic-onam.json` from the repository root. For another reel, copy that episode JSON and edit its dialogue. Each line names the speaker and can set a face, pose, short on-screen card, or an offscreen interruption. Vackachan lines may carry ElevenLabs v3 acting tags such as `[shouting]` or `[laughs]`; the tags steer the voice and are left out of the captions.
+
+Voices (fixed): Jithu is always Gemini, recorded the same way as his Stick Studio marketing reels: the saved Stick Studio voice, style, model and speed (`~/.video-cleaner/stick-studio.json`), all his lines read in one take and then cut back into lines. Vackachan is always ElevenLabs `eleven_v3` with the personal voice named **Jithu** (the achayan mimicry clone), one fixed seed, Malayalam. Write v3 tags in his lines (`[shouting]`, `[laughs]`, `[sarcastic]`, `[mischievously]`) for exact expressions; they are left out of the captions. His lines are played 1.3x faster (pitch kept); set `vackachanSpeed` (0.9–1.4) to change it. `stability` in the episode JSON: 0 (most acted), 0.5 (default) or 1. Both voices are levelled to the same loudness. Add `--voice-only` to make just the dialogue audio and listen before rendering.
+
+The reel uses the Cinematic look (set, camera, yellow tags, captions, music and whooshes). The episode can add `tracker` (three chapter labels) and `set` (a background picture path). Preview stills before a full render: `npx tsx experiments/duo-stills.mts <project-dir> <out-dir> <set.jpg|-> 1 8 25`.
+
+The runner reuses completed voice takes, saves an editable stick draft and caption timings, and renders through the standard Stick Reel renderer. Each run creates a new project under `~/VideoCleaner/projects`. An optional second argument selects a different projects directory. The final video is in the project's `exports/vackachan-jithu.mp4`.
+
 ## Remote access (Cloudflare tunnel)
 
 Run the production build as a user service and expose it through a Cloudflare tunnel; requests that do not come from this computer need a login:

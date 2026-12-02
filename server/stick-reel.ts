@@ -97,6 +97,8 @@ export type StickSceneData = {
 };
 
 export type StickSceneV2 = {
+  speaker?: 'vackachan' | 'jithu';
+  offscreen?: boolean;
   id: string;
   at: number;
   startWordId?: string;
@@ -129,7 +131,7 @@ export type StickSceneV2 = {
 export type StickTimedText = { text: string; at: number; wordId?: string };
 export type StickActor = { castId: string; pose: StickPose; bubble?: StickTimedText };
 export type StickCastMember = { id: string; label: string };
-export const stickStyles = ['cinematic', 'classic'] as const;
+export const stickStyles = ['cinematic', 'classic', 'vackachan-jithu'] as const;
 export type StickStyle = typeof stickStyles[number];
 
 /** Legacy v1 tuple format retained for automatic migration of saved drafts & JSON imports. */
@@ -338,6 +340,8 @@ function upgradeScene(raw: unknown, index: number, duration: number): StickScene
     : undefined;
 
   return {
+    ...(item.speaker === 'vackachan' || item.speaker === 'jithu' ? { speaker: item.speaker } : {}),
+    ...(item.offscreen === true ? { offscreen: true } : {}),
     id: clampString(item.id, 40) || `sc-${index + 1}`,
     at: Math.round(at * 1000) / 1000,
     startWordId: typeof item.startWordId === 'string' ? item.startWordId.slice(0, 64) : undefined,
@@ -486,7 +490,7 @@ export function validateStickDraft(value: unknown, duration: number): StickDraft
     sfx,
     useOpenverse: input.useOpenverse !== false,
     ...(Array.isArray(input.notes) ? { notes: input.notes.map(n => clampString(n, 200)).filter(Boolean).slice(0, 10) } : {}),
-    style: input.style === 'classic' ? 'classic' : input.style === 'cinematic' ? 'cinematic' : undefined,
+    style: stickStyles.find(style => style === input.style),
     ...(Array.isArray(input.tracker) ? { tracker: input.tracker.map(n => clampString(n, 18).toUpperCase()).filter(Boolean).slice(0, 3) } : {}),
     ...(Array.isArray(input.cast) ? { cast: input.cast.filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object')).map((c) => ({ id: clampString(c.id, 24), label: clampString(c.label, 20).toUpperCase() })).filter((c) => c.id && c.label).slice(0, 4) } : {}),
     ...(typeof input.set === 'string' && /^[\w.-]{1,80}$/.test(input.set) ? { set: input.set } : {}),
@@ -705,7 +709,8 @@ export async function renderStickReel(options: {
   if (draft.sfx > 0) {
     for (let i = 0; i < draft.scenes.length; i++) {
       const scene = draft.scenes[i];
-      if (i > 0 || scene.sfx || scene.sfxQuery) {
+      // Duo dialogue changes line every couple of seconds: only the lines that ask for a sound get one.
+      if ((i > 0 && draft.style !== 'vackachan-jithu') || scene.sfx || scene.sfxQuery) {
         rawCues.push({
           at: scene.at,
           sfx: scene.sfx || 'whoosh-transitions-simple-whoosh-1',

@@ -65,7 +65,7 @@ function blockScenes(scenes: StickSceneV2[], cast: StickCastMember[]): Blocking[
 }
 
 /** A walk from one spot to another starting at frame `t0` of the scene: position, how much it is walking, stride phase. */
-function walkTo(from: number, to: number, t: number) {
+export function walkTo(from: number, to: number, t: number) {
   const dist = Math.abs(to - from);
   if (dist < 8) return { x: to, walk: 0, phase: 0, dir: 0, done: t >= 0, arrive: 0 };
   const dur = Math.max(14, Math.min(34, dist / 20));
@@ -213,7 +213,7 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
   );
 }
 
-function Tracker({ labels, active, accent }: { labels: string[]; active: number; accent: string }) {
+export function Tracker({ labels, active, accent }: { labels: string[]; active: number; accent: string }) {
   return (
     <div style={{ position: 'absolute', top: 112, left: 64, right: 64, display: 'flex', alignItems: 'center', gap: 14, fontSize: 25, fontWeight: 900, letterSpacing: 1.6 }}>
       {labels.map((label, i) => (
@@ -260,7 +260,7 @@ function ArticleClip({ src, local, tilt }: { src: string; local: number; tilt: n
   );
 }
 
-function NameTag({ x, y, text, local, accent }: { x: number; y: number; text: string; local: number; accent: string }) {
+export function NameTag({ x, y, text, local, accent }: { x: number; y: number; text: string; local: number; accent: string }) {
   const s = spring({ frame: local, fps: FPS, config: { damping: 13, stiffness: 190 } });
   return (
     <div style={{ position: 'absolute', left: x, top: y, transform: `translateX(-50%) scale(${s.toFixed(3)})`, background: accent, color: '#111', fontSize: 22, fontWeight: 900,
@@ -268,7 +268,7 @@ function NameTag({ x, y, text, local, accent }: { x: number; y: number; text: st
   );
 }
 
-function Bubble({ text, at, time, x, y }: { text: string; at: number; time: number; x: number; y: number }) {
+export function Bubble({ text, at, time, x, y }: { text: string; at: number; time: number; x: number; y: number }) {
   if (time < at) return null;
   const s = spring({ frame: (time - at) * FPS, fps: FPS, config: { damping: 12, stiffness: 200 } });
   const left = Math.min(1080 - 250, Math.max(250, x));
@@ -296,7 +296,7 @@ function PunchBox({ text, time, accent }: { text: StickTimedText; time: number; 
 }
 
 /** Used when no set picture has been made yet: a simple dark room so the look still holds. */
-function FallbackSet() {
+export function FallbackSet() {
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative', background: 'linear-gradient(180deg, #23292d 0%, #171b1e 58%, #0d1012 58.2%, #090b0c 100%)' }}>
       {[0.12, 0.42, 0.72].map((x, i) => (

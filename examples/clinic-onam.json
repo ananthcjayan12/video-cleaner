@@ -1,0 +1,21 @@
+{
+  "title": "ഷട്ടർ പൊക്കാൻ Google വരുമോടാ, ജിത്തൂ?",
+  "lines": [
+    {"speaker":"jithu","pose":"phone_call","face":"happy","card":"Google · Open","text":"ഞങ്ങളുടെ ക്ലിനിക്ക് തുറന്നിട്ടുണ്ടോന്ന് അറിയാൻ Google-ൽ നോക്കിയാൽ മതി—"},
+    {"speaker":"vackachan","offscreen":true,"face":"thinking","text":"[mischievously] ജിത്തൂ… താക്കോല് നിന്റെ പോക്കറ്റിലല്ലേടാ?"},
+    {"speaker":"jithu","pose":"shrug","face":"surprised","text":"അതെ. ഇന്ന് ഓണമല്ലേ?"},
+    {"speaker":"vackachan","pose":"point_stage","face":"smirk","card":"Open  ≠  തുറന്ന ഷട്ടർ","text":"[laughs] ആഹാ. നീ പൂട്ടി. Google തുറന്നു. ഇനി ഷട്ടർ പൊക്കാൻ സുന്ദർ പിച്ചൈ വരുമോടാ? [shouting] മാറി നിക്ക്!"},
+    {"speaker":"vackachan","pose":"lean_in","face":"thinking","card":"രോഗി → അടുത്ത ക്ലിനിക്ക്","text":"ദേ, പല്ലുവേദനയുമായി വന്ന ആളാ. Google-ൽ ‘Open’ കണ്ടിട്ടാ വന്നത്. പൂട്ടു കണ്ടപ്പോ നേരെ അടുത്ത ക്ലിനിക്കിൽ കയറി. നിന്റെ ഓണാശംസ വായിക്കാൻ അവിടെ നിന്നില്ല."},
+    {"speaker":"jithu","pose":"point_stage","face":"happy","card":"Clinic photo · 3 years ago","text":"പക്ഷേ ഫോട്ടോയൊക്കെ ഇട്ടിട്ടുണ്ടല്ലോ…"},
+    {"speaker":"vackachan","pose":"think_chin","face":"thinking","text":"ഇതിൽ നിനക്ക് മീശയില്ലല്ലോടാ. എത്ര കൊല്ലം മുൻപത്തെയാ?"},
+    {"speaker":"jithu","pose":"shrug","face":"thinking","text":"മൂന്ന്."},
+    {"speaker":"vackachan","pose":"arms_crossed","face":"smirk","text":"[sarcastic] മീശ മാത്രം അപ്ഡേറ്റ് ചെയ്തു. മിടുക്കൻ."},
+    {"speaker":"vackachan","pose":"present_both","text":"ഇനി വിരല് വെറുതെ വെച്ചോണ്ടിരിക്കാതെ മൂന്ന് പണി ചെയ്യ്."},
+    {"speaker":"vackachan","pose":"point_stage","card":"01  ·  പുതിയ ഫോട്ടോ","text":"ഒന്ന്, മാസംതോറും ക്ലിനിക്കിന്റെയും ടീമിന്റെയും പുതിയ ഫോട്ടോ ഇട്."},
+    {"speaker":"vackachan","pose":"point_stage","card":"02  ·  Special hours","text":"രണ്ട്, അവധിക്ക് മുൻപേ Google-ൽ special hours മാറ്റ്."},
+    {"speaker":"vackachan","pose":"present_both","card":"03  ·  Parking / Sunday / Cards","text":"മൂന്ന്, പാർക്കിങ് ഉണ്ടോ, ഞായറാഴ്ച തുറക്കുമോ, കാർഡ് എടുക്കുമോ എന്നൊക്കെ അവിടെത്തന്നെ എഴുതി വെക്ക്."},
+    {"speaker":"jithu","face":"happy","pose":"thumbs_up","text":"ഇനി Instagram കൂടി നോക്കിയാലോ?"},
+    {"speaker":"vackachan","pose":"hands_on_hips","face":"smirk","text":"ആദ്യം ആ കഴിഞ്ഞ ഓണത്തെ ഓഫർ എടുത്തു മാറ്റടാ. അല്ലേൽ അടുത്ത ഓണത്തിന് ഞാനത് കാണിച്ച് ഡിസ്‌കൗണ്ട് ചോദിക്കും."},
+    {"speaker":"vackachan","pose":"wave","face":"happy","card":"DAY 5  ·  Google + Instagram","text":"[proudly] Day 5-ൽ Google പ്രൊഫൈലും Instagram-ഉം ഒന്നിച്ചോടിക്കാം. ഫോളോ ചെയ്തോ."}
+  ]
+}
