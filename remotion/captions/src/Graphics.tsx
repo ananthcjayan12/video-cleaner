@@ -422,12 +422,15 @@ function Focus({ t, theme, label = '' }: GraphicProps & { theme: BrandTheme }) {
 
 /** One key sentence in an elegant italic serif, words rising in as said (shown instead of the captions). Mid-frame. */
 function Statement({ t, theme, words = [], wordAt, sub = '' }: GraphicProps & { theme: BrandTheme }) {
+  // Long lines shrink and Malayalam gets room between lines (owner, 2026-12-03: a 4-line statement ran into its own label).
+  const chars = words.join(' ').length; const size = chars > 40 ? 58 : chars > 28 ? 68 : 84;
+  const malayalam = words.some((word) => /[\u0D00-\u0D7F]/.test(word));
   return (
     <div style={{ position: 'absolute', top: 1060, left: 80, right: 80, textAlign: 'center' }}>
-      <div style={{ fontFamily: SERIF_STACK, fontStyle: 'italic', fontSize: 84, lineHeight: 1.12, color: theme.onDark, textShadow: '0 4px 30px rgba(0,0,0,.85), 0 1px 3px rgba(0,0,0,.6)' }}>
+      <div style={{ fontFamily: SERIF_STACK, fontStyle: 'italic', fontSize: size, lineHeight: malayalam ? 1.42 : 1.15, color: theme.onDark, textShadow: '0 4px 30px rgba(0,0,0,.85), 0 1px 3px rgba(0,0,0,.6)' }}>
         {words.map((word, i) => { const w0 = at(wordAt, i, 0.2); const a = ease(t, w0, w0 + 0.25); return <span key={i} style={{ display: 'inline-block', opacity: a, transform: `translateY(${((1 - a) * 26).toFixed(1)}px)`, marginRight: 22 }}>{word}</span>; })}
       </div>
-      {sub && <div style={{ fontFamily: theme.display, fontWeight: 700, fontSize: 36, letterSpacing: 2, color: `${theme.onDark}CC`, marginTop: 8, opacity: ease(t, 0.6, 0.9) }}>{sub}</div>}
+      {sub && <div style={{ fontFamily: theme.display, fontWeight: 700, fontSize: 36, letterSpacing: 2, color: `${theme.onDark}CC`, marginTop: 22, opacity: ease(t, 0.6, 0.9) }}>{sub}</div>}
     </div>
   );
 }

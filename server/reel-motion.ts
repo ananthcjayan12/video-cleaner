@@ -37,7 +37,8 @@ export type PlannedGraphic =
   | ({ kind: 'focus'; wordId: string; label: string } & Sfx)
   | ({ kind: 'steps'; wordId: string; title: string; items: Array<{ text: string; wordId: string }> } & Sfx);
 /** A hybrid reel's visual timeline (hybrid-reel.ts segments), for placing graphics where they fit. */
-export type HybridVisual = { id: string; kind: 'talking' | 'broll' | 'stick'; mode?: string; start: number; end: number };
+/** kind 'own' = the creator's own clip/photo (2026-12-03): real footage or a screen with its own text, so no graphics or punch boxes over it. */
+export type HybridVisual = { id: string; kind: 'talking' | 'broll' | 'stick' | 'own'; mode?: string; start: number; end: number };
 const HYBRID_KINDS = ['kinetic', 'bubble', 'statement', 'bars', 'icons', 'focus', 'steps'] as const;
 /** Graphics drawn in the middle of the frame (over the chest / the picture); they replace the captions while shown. */
 export const MID_GRAPHICS = new Set(['kinetic', 'statement']);
@@ -110,7 +111,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
   });
   const isBusiness = options.category === 'business';
   const hybrid = options.hybrid?.length ? options.hybrid : undefined;
-  const look = (v: HybridVisual) => v.kind === 'talking' ? (v.mode === 'split' ? 'SPLIT: picture on top, AI face below (put nothing here except a kick)' : 'AI FACE (full screen, face in the top half)') : v.kind === 'stick' ? 'STICK SCENE (has its own titles and captions: put NOTHING here)' : v.mode === 'full' ? 'FULL-SCREEN PICTURE' : 'PICTURE CARD (middle of the frame, blurred face video behind)';
+  const look = (v: HybridVisual) => v.kind === 'talking' ? (v.mode === 'split' ? 'SPLIT: picture on top, AI face below (put nothing here except a kick)' : 'AI FACE (full screen, face in the top half)') : v.kind === 'stick' ? 'STICK SCENE (has its own titles and captions: put NOTHING here)' : v.kind === 'own' ? "CREATOR'S OWN CLIP (real screen recording / footage with its own text and numbers: put NO graphic and NO punch box here; a kick is fine)" : v.mode === 'full' ? 'FULL-SCREEN PICTURE' : 'PICTURE CARD (middle of the frame, blurred face video behind)';
   const hybridRules = hybrid ? [
     '',
     'THIS IS A HYBRID AI REEL: no camera footage. The visual timeline below is fixed (AI face beats, pictures, stick scenes). Edit it like a top creator reel (fast, every 1.5-2.5 s something changes: a cut, a punch-in or a graphic building), with graphics that explain, never decorate.',
@@ -364,7 +365,7 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     // Hybrid: a graphic stays inside its own visual, and only kinds that fit that visual are drawn.
     const visual = visualAt(start);
     if (hybrid) {
-      if (!visual || visual.kind === 'stick') continue;
+      if (!visual || visual.kind === 'stick' || visual.kind === 'own') continue;
       const midKind = MID_GRAPHICS.has(g.kind);
       if (visual.kind === 'talking' && (!midKind || visual.mode === 'split')) continue; // split face beat: picture + face fill the frame
       if (visual.kind === 'broll' && visual.mode !== 'full' && (midKind || g.kind === 'focus')) continue;
@@ -412,6 +413,7 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     if (start === undefined || start - lastPunch < 3.5 || start > duration - 1.2) continue;
     const end = Math.min(start + PUNCH_HOLD, nextPicture(start) - 0.2, duration - 0.2);
     if (end - start < 0.9 || !free(start, end)) continue;
+    if (hybrid?.some((v) => v.kind === 'own' && start < v.end && end > v.start)) continue; // the creator's own clip shows its own text
     place({ kind: 'punch', start, end, text: punch.text });
     kicks.push(start); sound(start, punch.sfx, gainFor(punch.emotion)); lastPunch = start;
   }

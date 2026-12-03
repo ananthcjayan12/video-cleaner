@@ -67,3 +67,52 @@ test('hybrid director rules: face count, length, not at the start, no two faces 
   const off = hybridSwitchesFrom({ stick: { on: false, maxScenes: 0 } });
   assert.ok(!timeHybridBeats([{ startWordId: 'w0', kind: 'broll', mode: 'full', prompt: 'p' }], words, 3, off).errors.some((e) => /first beat/.test(e)));
 });
+
+test('hybrid director: no AI face across a pause (it looks frozen there)', () => {
+  const words = Array.from({ length: 20 }, (_, i) => ({ id: `w${i}`, text: `w${i}`, start: i + (i >= 7 ? 1 : 0), end: i + 0.8 + (i >= 7 ? 1 : 0) }));
+  const sw = hybridSwitchesFrom({ talking: { count: 1, minSec: 1.5, maxSec: 3, notBeforeSec: 3 }, stick: { on: true, maxScenes: 0 } });
+  const plan = (faceAt: string, next: string) => timeHybridBeats([{ startWordId: 'w0', kind: 'stick' }, { startWordId: 'w3', kind: 'broll', mode: 'full', prompt: 'p' },
+    { startWordId: faceAt, kind: 'talking' }, { startWordId: next, kind: 'broll', mode: 'full', prompt: 'q' }, { startWordId: 'w14', kind: 'broll', mode: 'full', prompt: 'r' }, { startWordId: 'w17', kind: 'broll', mode: 'full', prompt: 's' }], words, 21, sw);
+  // w6 ends at 6.8, w7 starts at 8.0: a 1.2 s pause
+  assert.ok(plan('w6', 'w8').errors.some((e) => /pause inside this talking beat/.test(e)));
+  assert.ok(!plan('w8', 'w10').errors.some((e) => /pause/.test(e)));
+});
+
+test('hybrid own clips/photos: every item used, notes followed by the director, clip length respected', () => {
+  const words = Array.from({ length: 20 }, (_, i) => ({ id: `w${i}`, text: `w${i}`, start: i, end: i + 0.8 }));
+  const sw = hybridSwitchesFrom({ talking: { on: false }, stick: { on: true, maxScenes: 0 } });
+  sw.own = [
+    { id: 'M1', kind: 'video', file: '/r/own/M1.mov', name: 'shop.mov', note: 'when I say reviews', seconds: 4, width: 1920, height: 1080 },
+    { id: 'M2', kind: 'image', file: '/r/own/M2.jpg', name: 'board.jpg', note: '' },
+  ];
+  const good = timeHybridBeats([
+    { startWordId: 'w0', kind: 'stick' }, { startWordId: 'w3', kind: 'own', ownId: 'M1', clipStart: 0.5 },
+    { startWordId: 'w6', kind: 'broll', mode: 'full', prompt: 'p' }, { startWordId: 'w9', kind: 'own', ownId: 'M2', mode: 'card' },
+    { startWordId: 'w12', kind: 'broll', mode: 'card', prompt: 'q' }, { startWordId: 'w15', kind: 'broll', mode: 'full', prompt: 'r' },
+    { startWordId: 'w17', kind: 'broll', mode: 'blur', prompt: 's' },
+  ], words, 20, sw);
+  assert.deepEqual(good.errors, []);
+  const clip = good.segments.find((seg) => seg.ownId === 'M1')!;
+  assert.equal(clip.file, '/r/own/M1.mov'); assert.equal(clip.ownVideo, true); assert.equal(clip.clipStart, 0.5); assert.equal(clip.mode, 'full');
+  assert.equal(good.segments.find((seg) => seg.ownId === 'M2')!.mode, 'card');
+  // a 4 s clip cannot fill a 5 s beat from 0.5 s; an unused item and an unknown id are flagged
+  const bad = timeHybridBeats([
+    { startWordId: 'w0', kind: 'stick' }, { startWordId: 'w3', kind: 'own', ownId: 'M1', clipStart: 0.5 }, { startWordId: 'w8', kind: 'own', ownId: 'M9' },
+    { startWordId: 'w10', kind: 'broll', mode: 'full', prompt: 'p' },
+  ], words, 12, sw);
+  assert.ok(bad.errors.some((e) => /M1 has only 3.5 s/.test(e)));
+  assert.ok(bad.errors.some((e) => /M2 \(the creator's own image\) is not used/.test(e)));
+  assert.ok(bad.errors.some((e) => /ownId "M9"/.test(e)));
+});
+
+test('hybrid stick: only the stick seconds are drawn, back to back, and each beat finds its offset', async () => {
+  const { stickRenderRanges, stickOffset } = await import('./hybrid-reel.js');
+  const seg = (id: string, kind: 'stick' | 'broll', start: number, end: number) => ({ id, kind, start, end });
+  const segs = [seg('a', 'stick', 0, 3.4), seg('b', 'broll', 3.4, 9.3), seg('c', 'stick', 9.3, 13.9), seg('d', 'stick', 13.9, 15), seg('e', 'stick', 44.5, 47.7)];
+  const ranges = stickRenderRanges(segs);
+  assert.deepEqual(ranges.map((r) => [r.ids.join('+'), r.from, r.to]), [['a', 0, 101], ['c+d', 279, 449], ['e', 1335, 1430]]);
+  assert.equal(ranges[1].offset, 102 / 30);
+  assert.equal(stickOffset(ranges, segs[0]), 0);
+  assert.equal(stickOffset(ranges, segs[3]), (102 + (417 - 279)) / 30);
+  assert.equal(stickOffset(ranges, segs[4]), (102 + 171) / 30);
+});

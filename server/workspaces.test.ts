@@ -119,3 +119,14 @@ test('customers cannot reach the owner console', () => {
     assert.equal(memberRoute(method, url).allowed, false, url);
   }
 });
+
+test('reel speed: Ananthu 1.15x and everyone else 1x until the owner picks one', async () => {
+  const { workspaceReelSpeed, updateWorkspace, memberRoute } = await import('./workspaces.js');
+  assert.equal(workspaceReelSpeed({ id: 'ananthu' }), 1.15);
+  assert.equal(workspaceReelSpeed({ id: 'smile-craft-pooja' }), 1);
+  assert.equal(workspaceReelSpeed({ id: 'ananthu', reelSpeed: 1 }), 1);
+  const data = { workspaces: [{ id: 'a', name: 'A', profile: 'in-house' as const, createdAt: '' }], members: [] };
+  assert.equal(updateWorkspace(data, 'a', { reelSpeed: 1.1 }).reelSpeed, 1.1);
+  assert.throws(() => updateWorkspace(data, 'a', { reelSpeed: 3 }), /Speed must be one of/);
+  assert.equal(memberRoute('POST', '/api/director/voice-note').allowed, true);
+});

@@ -38,3 +38,8 @@
 .st-thumbs img { height: 96px; width: 72px; object-fit: cover; border-radius: 8px; flex: none; background: var(--sunk); }
 .st-thumbs img.set { width: 64px; }
 .st-thumb-empty { font-size: 13px; color: var(--muted); padding: 8px 0; }
+
+/* "My face + my voice": the owner's own clips/photos with a "where to use it" note each */
+.st-own { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1.5px solid var(--line); border-radius: 12px; }
+.st-own-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 500; font-size: 14px; }
+.st-own-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

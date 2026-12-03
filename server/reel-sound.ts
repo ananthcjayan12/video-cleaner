@@ -58,8 +58,10 @@ export function reelSoundCues(broll: Array<{ start: number; end: number }>, phra
  */
 // The music bed is quiet (tech-bed ~-23 LUFS at full gain): 5.5 x musicGain puts it ~12 dB under her boosted voice.
 export const OUTRO_VOICE_DB = 3; export const OUTRO_MUSIC = 5.5; const OUTRO_FADE = 0.7;
-export async function mixReelSound(options: { ffmpegBin: string; speech: string; cues: ReelSoundCue[]; duration: number; output: string; music?: string; musicGain?: number; sfxGain?: number; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number } }) {
+export async function mixReelSound(options: { ffmpegBin: string; speech: string; cues: ReelSoundCue[]; duration: number; output: string; music?: string; musicGain?: number; sfxGain?: number; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number }; voiceTempo?: number }) {
   const { ffmpegBin, speech, duration } = options;
+  // voiceTempo: a faster reel (scaleSoundPlan) speeds up only the voices; music and effects play as they are.
+  const tempo = options.voiceTempo && Math.abs(options.voiceTempo - 1) > 0.001 ? `atempo=${options.voiceTempo.toFixed(4)},` : '';
   const musicGain = options.musicGain ?? 0.2; const sfxGain = options.sfxGain ?? 0.75;
   const track = options.music ?? REEL_MUSIC;
   const hasMusic = musicGain > 0 && await fs.access(track).then(() => true, () => false);
@@ -78,8 +80,8 @@ export async function mixReelSound(options: { ffmpegBin: string; speech: string;
   const louder = outro ? `,volume=${Math.pow(10, OUTRO_VOICE_DB / 20).toFixed(3)}:enable='between(t,${outro.start.toFixed(3)},${(outro.end + 0.5).toFixed(3)})'` : '';
   // The sidechain key is the voice before the outro boost, so the music ducks the same as elsewhere.
   const extra = options.extraVoice
-    ? `[${extraIn}:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=${Math.round(options.extraVoice.at * 1000)}:all=1[xv];[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}[sp];[sp][xv]amix=inputs=2:duration=first:normalize=0`
-    : `[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}`;
+    ? `[${extraIn}:a]${tempo}aformat=sample_rates=48000:channel_layouts=stereo,adelay=${Math.round(options.extraVoice.at * 1000)}:all=1[xv];[0:a]${tempo}aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}[sp];[sp][xv]amix=inputs=2:duration=first:normalize=0`
+    : `[0:a]${tempo}aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}`;
   const filter = [`${extra}${hasMusic ? `,asplit=2[vraw][key];[vraw]anull${louder}[voice]` : `${louder}[voice]`}`];
   const fadeOut = `afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)}`;
   if (hasMusic) filter.push(
@@ -114,13 +116,37 @@ export async function replaceSound(ffmpegBin: string, video: string, audio: stri
   await fs.rename(temporary, video);
 }
 
-/** Music and effects for a reel made by the auto pipeline (its auto/ folder), on the final reel and its phone preview. */
-export async function addReelSound(options: { ffmpegBin: string; autoDir: string; phrases: CaptionPhrase[]; duration: number; videos: string[]; cues?: ReelSoundCue[]; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number } }) {
+/** Everything a reel's sound mix is made from (saved as auto/sound-plan.json, so a faster copy can be mixed again). */
+export type ReelSoundPlan = { cues: ReelSoundCue[]; duration: number; outro: { start: number; end: number } | null; extraVoice?: { file: string; at: number } };
+export type ReelSoundInputs = { autoDir: string; phrases: CaptionPhrase[]; duration: number; cues?: ReelSoundCue[]; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number } };
+export const soundPlanPath = (autoDir: string) => path.join(autoDir, 'sound-plan.json');
+
+export async function reelSoundPlan(options: ReelSoundInputs): Promise<ReelSoundPlan> {
   const placed = JSON.parse(await fs.readFile(path.join(options.autoDir, 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')) as { scenes: Array<{ start: number; end: number }> };
   // Planned sounds (reel-motion.ts) when there is a motion plan; otherwise the simple fixed set below.
   const cues = options.cues ?? reelSoundCues(placed.scenes ?? [], options.phrases, options.duration);
+  return { cues, duration: options.duration, outro: options.outro ?? null, ...(options.extraVoice ? { extraVoice: options.extraVoice } : {}) };
+}
+
+/**
+ * The same plan for a reel played `speed` times faster (owner, 2026-12-03: effects felt off on a sped-up reel): every
+ * moment comes earlier, the voices are sped up (voiceTempo), effects and music keep their own speed so hits stay sharp.
+ */
+export function scaleSoundPlan(plan: ReelSoundPlan, speed: number): ReelSoundPlan {
+  const at = (t: number) => Math.round(t / speed * 1000) / 1000;
+  return {
+    cues: plan.cues.map((cue) => ({ ...cue, at: at(cue.at) })), duration: at(plan.duration),
+    outro: plan.outro ? { start: at(plan.outro.start), end: at(plan.outro.end) } : null,
+    ...(plan.extraVoice ? { extraVoice: { file: plan.extraVoice.file, at: at(plan.extraVoice.at) } } : {}),
+  };
+}
+
+/** Music and effects for a reel made by the auto pipeline (its auto/ folder), on the final reel and its phone preview. */
+export async function addReelSound(options: ReelSoundInputs & { ffmpegBin: string; videos: string[] }) {
+  const plan = await reelSoundPlan(options);
+  await fs.writeFile(soundPlanPath(options.autoDir), JSON.stringify(plan));
   const audio = path.join(options.autoDir, 'sound-mix.m4a');
-  const result = await mixReelSound({ ffmpegBin: options.ffmpegBin, speech: path.join(options.autoDir, 'speech-master.wav'), cues, duration: options.duration, output: audio, outro: options.outro, extraVoice: options.extraVoice });
+  const result = await mixReelSound({ ffmpegBin: options.ffmpegBin, speech: path.join(options.autoDir, 'speech-master.wav'), ...plan, output: audio });
   for (const video of options.videos) if (await fs.access(video).then(() => true, () => false)) await replaceSound(options.ffmpegBin, video, audio);
   return result;
 }

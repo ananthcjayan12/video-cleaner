@@ -30,6 +30,10 @@ export type AutoJob = {
   /** Set while waiting for another reel to finish rendering (this machine renders one at a time). */
   queuePosition?: number; resumed?: boolean;
   error?: string; outputPath?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number;
+  /** Playback speed of the finished reel (owner, 2026-12-03: "make it a little faster"); 1 or absent = as made. speedBase = the 1x files, every speed is made from them. speeding = being made now. */
+  speed?: number; speedBase?: { output: string; seconds: number }; speeding?: number;
+  /** The voice was already sped to this before the reel was built (own-voice reels): no speed-up afterwards. */
+  builtSpeed?: number;
   options: AutoOptions; stopRequested?: boolean;
   /** Thumbnail and Instagram post caption, made after the reel (and remade from the review screen). */
   package?: ReelPackage;

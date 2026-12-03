@@ -194,3 +194,23 @@ body:has(.pr) { background: #F5F7F6; }
 .pr-cover-draft .lines { position: absolute; top: 15.6%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 1.3cqw; font-weight: 800; letter-spacing: -.035em; line-height: 1.04; text-align: center; white-space: nowrap; }
 .pr-cover-draft .block { padding: .5cqw 2.8cqw 1cqw; border-radius: 2cqw; }
 .pr-cover-draft .label { position: absolute; top: 77%; left: 50%; transform: translateX(-50%); font: 800 4.6cqw ui-monospace, monospace; letter-spacing: .4cqw; text-transform: uppercase; background: rgba(10,12,11,.86); padding: 1.8cqw 3.3cqw; border-radius: 1.3cqw; white-space: nowrap; max-width: 90%; overflow: hidden; }
+
+/* Home "Make a reel" (2026-12-03): one card per way to make a reel, the main one filled */
+.pr-make { box-shadow: var(--shadow); display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; padding: 16px; border-radius: 18px; border: 1.5px solid var(--line); background: var(--card); color: inherit; text-decoration: none; font: inherit; cursor: pointer; }
+.pr-make + .pr-make { margin-top: 10px; }
+.pr-make .icon { font-size: 26px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--sunk); flex: none; }
+.pr-make strong { display: block; font-size: 17px; }
+.pr-make small { display: block; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+.pr-make.primary { background: var(--teal); border-color: transparent; color: #fff; }
+.pr-make.primary small { color: rgba(255,255,255,.85); }
+.pr-make.primary .icon { background: rgba(255,255,255,.18); }
+.pr-make:disabled, .pr-make[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+
+/* "Tell the director (optional)" card (DirectorNotes.tsx) */
+.dn-closed { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.dn-closed > span:last-child { font-size: 24px; opacity: 0.5; }
+.dn { display: flex; flex-direction: column; gap: 10px; }
+.dn-own { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1.5px solid var(--line); border-radius: 12px; }
+.dn-own-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 500; font-size: 14px; }
+.dn-own-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dn-own input { border: 1.5px solid var(--line); border-radius: 10px; padding: 9px 10px; font: inherit; font-size: 14px; }

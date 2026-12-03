@@ -18,6 +18,10 @@ const YELLOW = '#ffd23f';
 const INK = '#f5f5f0';
 const OUTLINE = '#0b0d0e';
 const FLOOR_TOP = 1170; // rig "top": feet land near y≈1460
+/** Hybrid reels open with the reel's own hook title at the top for up to 3 s: the stick tag/panel wait until it is gone (owner, 2026-12-03: they overlapped). */
+const HOOK_SLOT = 3.15;
+/** A punch box sits under the feet for this long, with the captions hidden meanwhile (it used to cover the legs). */
+const PUNCH_SECONDS = 1.8;
 const SET_W = 1720; const SET_H = 2140;
 
 export type CinematicProps = {
@@ -100,6 +104,7 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
   const punchShown = scenes.reduce<boolean[]>((acc, s, i) => { acc.push(Boolean(s.punchText) && !acc[i - 1]); return acc; }, []);
   const punchText = punchShown[index] ? scene.punchText : undefined;
   const punchAt = punchText ? punchText.at * FPS : Infinity;
+  const punchOn = Boolean(punchText && time >= punchText.at && time < punchText.at + PUNCH_SECONDS);
   const punchKick = frame >= punchAt ? Math.max(0, 1 - (frame - punchAt) / 14) : 0;
   const zoom = 1.02 + 0.05 * (local / sceneLen) + 0.035 * punchKick;
   const moveDir = Math.sign(camTo - camFrom) || (index % 2 ? 1 : -1);
@@ -145,6 +150,7 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
   const glassTheme: StickTheme = { ...theme, ink: INK, paper: '#0e1113', surface: 'rgba(14,17,19,0.84)', accent, highlight: accent };
   const visualIn = index === 0 && local < 1 ? 0.6 : 0.6 + 0.4 * spring({ frame: local, fps: FPS, config: { damping: 18, stiffness: 170 } });
   const headIn = 0.55 + 0.45 * spring({ frame: local, fps: FPS, config: { damping: 16, stiffness: 190 } });
+  const topIn = bare ? Math.min(1, Math.max(0, (time - HOOK_SLOT) / 0.3)) : 1;
   const chapter = scene.chapter ?? Math.min(2, Math.floor((index / Math.max(1, scenes.length)) * 3));
 
   return (
@@ -161,16 +167,16 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
       {!bare && <Tracker labels={tracker.length ? tracker : [badge]} active={chapter} accent={accent} />}
 
       {/* B-ROLL: a real picture when the Director picked one (float + plate look, 2026-12-02; replaced the white photo frames). */}
-      {photo && <Broll key={index} src={photo} kind={photoKinds[scene.photo!]} local={local} look={brollLook} variant={scene.photo} seed={index + 1} />}
+      {photo && topIn > 0 && <div style={{ opacity: topIn }}><Broll key={index} src={photo} kind={photoKinds[scene.photo!]} local={local} look={brollLook} variant={scene.photo} seed={index + 1} /></div>}
 
       {/* HEADLINE TAG */}
       <div style={{ position: 'absolute', top: 214, left: 64, maxWidth: 940, background: accent, color: '#111', fontSize: scene.headline.length > 30 ? 40 : 46, fontWeight: 900,
-        lineHeight: 1.12, padding: '12px 22px', borderRadius: 10, transform: `translateX(${((1 - headIn) * -80).toFixed(1)}px) rotate(-1deg)`, opacity: Math.min(1, headIn * 1.6), boxShadow: '0 14px 30px rgba(0,0,0,0.45)' }}>
+        lineHeight: 1.12, padding: '12px 22px', borderRadius: 10, transform: `translateX(${((1 - headIn) * -80).toFixed(1)}px) rotate(-1deg)`, opacity: Math.min(1, headIn * 1.6) * topIn, boxShadow: '0 14px 30px rgba(0,0,0,0.45)' }}>
         {scene.headline}
       </div>
 
       {/* VISUAL: the building info panel when there is no B-roll picture (pictures are drawn by <Broll> above). */}
-      <div style={{ position: 'absolute', top: 330, left: 90, right: 90, transform: `translate(${((1 - visualIn) * moveDir * 160).toFixed(1)}px, ${((1 - visualIn) * 40).toFixed(1)}px) scale(${(0.9 + visualIn * 0.1) * (1 + punch * 0.02)})`, opacity: visualIn }}>
+      <div style={{ position: 'absolute', top: 330, left: 90, right: 90, transform: `translate(${((1 - visualIn) * moveDir * 160).toFixed(1)}px, ${((1 - visualIn) * 40).toFixed(1)}px) scale(${(0.9 + visualIn * 0.1) * (1 + punch * 0.02)})`, opacity: visualIn * topIn }}>
         {!photo && (
           <div style={{ transform: 'scale(0.86)', transformOrigin: '50% 0%' }}>
             <Stage template={scene.template} data={{ ...scene.data, title: scene.data.title || scene.note || undefined }} note={scene.note} beat={local} theme={glassTheme} glass />
@@ -203,10 +209,10 @@ export function Cinematic({ scenes, words, duration, faces, badge, theme, tracke
       </div>
 
       {/* PUNCH BOX: slams in on its word. */}
-      {punchText && time >= punchText.at && <PunchBox text={punchText} time={time} accent={accent} />}
+      {punchOn && <PunchBox text={punchText!} time={time} accent={accent} />}
 
       {/* CAPTIONS: clean white, spoken word in the accent (white accent: the other words dimmed). Shown in hybrid reels too. */}
-      {<div style={{ position: 'absolute', top: 1555, left: 70, right: 70, textAlign: 'center', fontSize: 50, fontWeight: 800, lineHeight: 1.3, textShadow: '0 4px 16px rgba(0,0,0,0.9), 0 0 2px #000' }}>
+      {!punchOn && <div style={{ position: 'absolute', top: 1555, left: 70, right: 70, textAlign: 'center', fontSize: 50, fontWeight: 800, lineHeight: 1.3, textShadow: '0 4px 16px rgba(0,0,0,0.9), 0 0 2px #000' }}>
         {group.map((word, i) => (
           <React.Fragment key={word.id || i}>{i > 0 ? ' ' : null}<span style={{ color: gStart + i === activeWord ? accent : whiteAccent ? 'rgba(255,255,255,0.55)' : '#fff' }}>{word.text}</span></React.Fragment>
         ))}
@@ -257,9 +263,10 @@ function PunchBox({ text, time, accent }: { text: StickTimedText; time: number; 
   const t = (time - text.at) * FPS;
   const s = spring({ frame: t, fps: FPS, config: { damping: 10, stiffness: 260, mass: 0.7 } });
   const shake = t < 10 ? Math.sin(t * 2.4) * (10 - t) * 0.9 : 0;
+  const out = Math.min(1, Math.max(0, (text.at + PUNCH_SECONDS - time) / 0.2));
   return (
-    <div style={{ position: 'absolute', top: 1330, left: 0, right: 0, display: 'flex', justifyContent: 'center' }}>
-      <div style={{ background: accent, color: '#111', fontSize: text.text.length > 14 ? 74 : 92, fontWeight: 950, letterSpacing: -1, padding: '10px 30px', borderRadius: 8,
+    <div style={{ position: 'absolute', top: 1492, left: 0, right: 0, display: 'flex', justifyContent: 'center', opacity: out }}>
+      <div style={{ background: accent, color: '#111', fontSize: text.text.length > 14 ? 66 : 82, fontWeight: 950, letterSpacing: -1, padding: '10px 30px', borderRadius: 8,
         border: '5px solid #111', boxShadow: '10px 12px 0 #111', transform: `translateX(${shake.toFixed(1)}px) rotate(-2deg) scale(${(1.6 - 0.6 * s).toFixed(3)})`, opacity: Math.min(1, s * 2), whiteSpace: 'nowrap' }}>
         {text.text}
       </div>

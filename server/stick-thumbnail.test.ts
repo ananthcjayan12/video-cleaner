@@ -57,3 +57,13 @@ test('script text: duo rows by speaker, solo plain words; poses only when their 
   assert.deepEqual((await availablePoses(dir)).map((p) => p.id), ['consult', 'waiting']);
   await fs.rm(dir, { recursive: true });
 });
+
+test('Ananthu thumbnails: own poses, business-owner Manglish rules, key word as a white block', async () => {
+  const { ANANTHU, buildThumbWriterPrompt: write, buildThumbReviewPrompt: review, jithuPosePrompt: posePrompt, thumbnailHtml: html } = await import('./stick-thumbnail.js');
+  const writer = write('AI-യോട് ചുമ്മാ ചോദിച്ചാൽ', false, ANANTHU.poses.slice(0, 2), undefined, ANANTHU);
+  assert.match(writer, /Ananthu at his desk/); assert.match(writer, /desk-explain/); assert.doesNotMatch(writer, /clinic owner/i);
+  assert.match(review('s', false, [{ lines: ['A', 'B'], highlight: [] }], undefined, ANANTHU), /business owner would stop/);
+  assert.match(posePrompt(ANANTHU.poses[0], ANANTHU), /black rectangular glasses with clear lenses/);
+  const page = html({ scene: '/s.jpg', headTop: 660, text: { pose: 'point', lines: ['AI-യോട്', 'ചോദിക്കല്ലേ'], highlight: ['ചോദിക്കല്ലേ'] }, fontsDir: '/f', hi: 'block' });
+  assert.match(page, /\.hi\{color:#0B0B0C;background:#fff/); assert.doesNotMatch(page, /#3B7BFF/);
+});

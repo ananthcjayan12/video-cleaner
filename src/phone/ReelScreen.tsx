@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type AutoJob, type AutoReview, type Me, type Project, type ReelLook } from '../api';
+import { api, type AutoJob, type AutoReview, type Me, type Project, type ReelLook, type StickThumb } from '../api';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
 import { ClipOrder, clipStarts } from '../ClipOrder';
 import { CostLine } from '../Accounts';
 import { go } from './PhoneApp';
+import { ThumbCard } from '../stick/ThumbCard';
+import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from './DirectorNotes';
 
 /** One reel from start to finish: progress you can leave, the review of the cut and the claims, then save and post. */
 const STEP_LABEL: Record<string, string> = {
@@ -24,7 +26,7 @@ function useReel(id: string) {
     const poll = async () => {
       try {
         const next = await api.autoStatus(id); if (cancelled) return; setJob(next); setError('');
-        const busy = next.state === 'running' || next.state === 'review' || next.package?.state === 'running';
+        const busy = next.state === 'running' || next.state === 'review' || next.package?.state === 'running' || Boolean(next.speeding);
         if (busy) timer.current = window.setTimeout(poll, next.state === 'review' ? 4000 : 2500);
       } catch (err) { if (!cancelled) { setError(err instanceof Error ? err.message : String(err)); timer.current = window.setTimeout(poll, 6000); } }
     };
@@ -107,6 +109,7 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
   const [flags, setFlags] = useState(original);
   const [dismissed, setDismissed] = useState<number[]>([]);
   const [notes, setNotes] = useState('');
+  const [director, setDirector] = useState<DirectorDraft>(emptyDirector);
   const [sending, setSending] = useState<'' | 'continue' | 'redo'>('');
   const [error, setError] = useState('');
   const [byWord, setByWord] = useState(false);
@@ -126,7 +129,7 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
       if (action === 'continue') {
         const keepRanges = flagsToRanges(review.words, flags);
         if (!keepRanges.length) throw new Error('Keep at least one sentence.');
-        await api.reviewAuto(id, { action, keepRanges: changed ? keepRanges : undefined });
+        await api.reviewAuto(id, { action, keepRanges: changed ? keepRanges : undefined, director: directorBody(director) });
         onSent();
       } else await api.reviewAuto(id, { action, notes });
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); setSending(''); }
@@ -181,6 +184,7 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
         <textarea className="pr-caption" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Keep the part about kids. Remove the hello at the start." disabled={!!sending} />
         <button type="button" className="pr-btn block" disabled={!!sending || !notes.trim()} onClick={() => void send('redo')}>{sending === 'redo' ? 'Sending…' : 'Redo the cut with my notes'}</button>
       </details>
+      <DirectorNotes value={director} onChange={setDirector} disabled={!!sending} />
       {error && <p className="pr-error">{error}</p>}
       <button type="button" className="pr-btn primary block" disabled={!!sending} onClick={() => void send('continue')}>{sending === 'continue' ? 'Starting…' : 'Make my reel'}</button>
     </>
@@ -200,18 +204,23 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
     try { await navigator.clipboard.writeText(text); onToast('Caption copied. Paste it in Instagram.'); } catch { onToast('Press and hold the caption to copy it.'); }
     void saveCaption().catch(() => undefined);
   }
+  // The owner's own AI reels: a pose thumbnail with a Manglish headline (like Jithu's), made with the reel.
+  const [thumb, setThumb] = useState<StickThumb | null | undefined>(undefined);
+  useEffect(() => { void api.stickThumbnailState(id).then((d) => setThumb(d.thumbnail)).catch(() => setThumb(null)); }, [id, pkg?.state]);
   async function posted(value: boolean) { const result = await api.markPosted(id, value); if (project) onProject({ ...project, postedAt: result.postedAt ?? undefined }); onChanged(); onToast(value ? 'Marked as posted' : 'Moved back to Ready'); }
   return (
     <>
       <div className="pr-top"><h1>Your reel is ready</h1>{project?.postedAt && <span className="pr-pill posted">✓ Posted</span>}</div>
       <small>{project?.name}{job.sourceSeconds && job.finalSeconds ? ` · ${clock(job.sourceSeconds)} of talking → ${clock(job.finalSeconds)} reel` : ''}</small>
-      {job.previewUrl && <video className="pr-video" src={job.previewUrl} controls playsInline preload="metadata" poster={pkg?.thumbnailUrl} />}
+      {job.previewUrl && <RetryVideo src={job.previewUrl} poster={pkg?.thumbnailUrl} />}
       <div className="pr-grid2">
         {job.downloadUrl ? <SaveFile url={job.downloadUrl} type="video/mp4" label="Save video" primary onToast={onToast} /> : <span />}
         {pkg?.thumbnailDownloadUrl ? <SaveFile key={pkg.thumbnailDownloadUrl} url={pkg.thumbnailDownloadUrl} type="image/jpeg" label="Save cover" onToast={onToast} /> : <span />}
         <button type="button" className="pr-btn" disabled={!pkg?.caption} onClick={() => void copy()}>Copy caption</button>
         <button type="button" className="pr-btn" disabled={!pkg || pkg.state === 'running'} onClick={() => go(`cover-${id}`)}>Change cover</button>
       </div>
+      {me && <SpeedRow id={id} job={job} onJob={onJob} onToast={onToast} />}
+      {thumb && <div className="pr-card"><ThumbCard key={thumb.url ?? thumb.state} projectId={id} initial={thumb} title="Thumbnail" hint="A separate image (it is not in the video): pick it as the cover when you post the reel." onToast={onToast} /></div>}
       {pkg?.state === 'running' && <p className="pr-info">Making the cover and caption… about a minute.</p>}
       {pkg?.state === 'failed' && <p className="pr-error">The cover and caption could not be made. <button type="button" className="pr-btn text" onClick={() => void api.remakePackage(id).then(onJob)}>Try again</button></p>}
       {!pkg && <button type="button" className="pr-btn block" onClick={() => void api.remakePackage(id).then(onJob)}>Make cover and post caption</button>}
@@ -226,6 +235,31 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
         : <button type="button" className="pr-btn block" onClick={() => void posted(true)}>I've posted it</button>}
       {me?.role === 'admin' && <CostLine cost={job.cost} />}
     </>
+  );
+}
+
+/** Owner: play the finished reel a little faster (made from the 1x reel each time, so it never stacks). */
+const SPEEDS = [1, 1.05, 1.1, 1.15, 1.2];
+function SpeedRow({ id, job, onJob, onToast }: { id: string; job: AutoJob; onJob: (job: AutoJob) => void; onToast: (text: string) => void }) {
+  const current = job.speed ?? 1; const making = job.speeding;
+  const pick = async (speed: number) => {
+    if (speed === current || making) return;
+    try {
+      onJob(await api.setReelSpeed(id, speed));
+      if (speed !== 1) { // wait for the faster copy
+        const wait = async (): Promise<void> => { const next = await api.autoStatus(id); onJob(next); if (next.speeding) { await new Promise((r) => setTimeout(r, 2500)); return wait(); } };
+        await wait(); onToast(`Reel is now ${speed}x`);
+      } else onToast('Back to normal speed');
+    } catch (err) { onToast(err instanceof Error ? err.message : String(err)); }
+  };
+  return (
+    <div className="pr-card pr-options">
+      <span className="pr-label">Speed</span>
+      <div className="pr-chips">
+        {SPEEDS.map((speed) => <button key={speed} type="button" disabled={Boolean(making)} className={`pr-chip${(making ?? current) === speed ? ' on' : ''}`} onClick={() => void pick(speed)}>{speed === 1 ? (job.builtSpeed ? `As made (${job.builtSpeed}x)` : 'Normal') : job.builtSpeed ? `+${Math.round((speed - 1) * 100)}%` : `${speed}x`}</button>)}
+      </div>
+      <small className="muted">{making ? `Making the faster version… about a minute.` : job.builtSpeed ? `Your voice was made at ${job.builtSpeed}x before the reel was built. The other chips make it faster still.` : 'Faster narration: picture, voice, captions and music speed up together; the voice keeps its pitch.'}</small>
+    </div>
   );
 }
 
@@ -334,4 +368,13 @@ function FaceCover({ id, busy, onToast }: { id: string; busy: boolean; onToast: 
       <small>{started ? 'Working on it. Come back in about 5 minutes and tap Save cover to set it on Instagram.' : 'Uses one of her saved portraits. Makes a new cover image for Instagram (Save cover); the video is not changed.'}</small>
     </div>
   );
+}
+
+/** The reel preview; if it fails to load (server restarting, file just swapped after a speed change), try again a few times. */
+function RetryVideo({ src, poster }: { src: string; poster?: string }) {
+  const [tries, setTries] = useState(0);
+  useEffect(() => setTries(0), [src]);
+  const url = tries ? `${src}${src.includes('?') ? '&' : '?'}try=${tries}` : src;
+  return <video key={url} className="pr-video" src={url} controls playsInline preload="metadata" poster={poster}
+    onError={() => { if (tries < 4) setTimeout(() => setTries((n) => n + 1), 2000 * (tries + 1)); }} />;
 }

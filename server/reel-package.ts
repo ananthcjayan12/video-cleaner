@@ -85,7 +85,7 @@ export function cleanPackage(raw: unknown): PackageText {
     faces: Array.from({ length: FRAME_COUNT }, (_, i) => { const x = Number(Array.isArray(value.faces) ? value.faces[i] : NaN); return Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0.5; }),
     lines, label: text(value.label, 40),
     badges: (Array.isArray(value.badges) ? value.badges : []).slice(0, 2).map((badge: any) => ({ icon: text(badge?.icon, 8), label: text(badge?.label, 10) })).filter((badge: { icon: string }) => badge.icon),
-    caption: text(value.caption, 2200),
+    caption: text(typeof value.caption === 'string' ? value.caption.replace(/(?:\\r)?\\n/g, '\n') : '', 2200), // the AI sometimes writes \n as text
     hashtags: (Array.isArray(value.hashtags) ? value.hashtags : []).map((tag: unknown) => text(tag, 40).replace(/\s+/g, '')).filter(Boolean).map((tag: string) => tag.startsWith('#') ? tag : `#${tag}`).slice(0, 12),
   };
 }

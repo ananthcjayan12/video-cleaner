@@ -42,6 +42,11 @@ export const DEFAULT_MALE_STYLE =
   'not a news reader, not dramatic. Steady, slightly brisk pace.';
 
 export const BUSINESS_AI_STYLE =
+  'An ordinary Malayali guy in his early thirties who builds AI tools, casually telling a friend on his phone how he does something. ' +
+  'Everyday spoken Malayalam with natural Manglish for tech and business words (AI, WhatsApp, GST, research, setup), relaxed and warm, small natural pauses, a slight smile in the voice. ' +
+  'Not a news reader, not an announcer, not a salesman, not an AI voice. Normal conversational speed.';
+/** The previous default, so saved settings still holding it can be moved to the new one. */
+export const OLD_BUSINESS_AI_STYLE =
   'A Malayali AI engineer and tech founder in his early thirties from Kerala, talking directly to Kerala business owners and shopkeepers on Instagram. ' +
   'Native Malayalam speaker with a crisp, energetic Kerala accent and natural Manglish pronunciation for tech and business terms (AI, agent, GST, WhatsApp, dashboard, ROI). ' +
   'Direct, practical, sharp, and conversational like a smart peer demoing a working tool — never a news reader, never salesy hype. Brisk, punchy pace.';
@@ -72,6 +77,10 @@ export type StickStudioSettings = {
   look: 'cinematic' | 'classic';
   /** Who makes the set + photo sheet: ChatGPT in Chrome (falls back to Codex), Codex image generation, Gemini API, or none. */
   picturesEngine: 'chatgpt' | 'codex' | 'gemini' | 'none';
+  /** ElevenLabs voice id of this account's own cloned voice ('' = none). Set: "My face + my voice" reels are offered. */
+  cloneVoiceId: string;
+  /** The talking-head portrait (file in ~/.video-cleaner/looks) for "My face + my voice" reels. */
+  faceLook: string;
 };
 
 export const DEFAULT_STUDIO_SETTINGS: StickStudioSettings = {
@@ -93,6 +102,8 @@ export const DEFAULT_STUDIO_SETTINGS: StickStudioSettings = {
   useOpenverse: false,
   look: 'cinematic',
   picturesEngine: 'chatgpt',
+  cloneVoiceId: '',
+  faceLook: '',
 };
 
 const settingsFile = () => process.env.VIDEO_CLEANER_STICK_SETTINGS || path.join(os.homedir(), '.video-cleaner', 'stick-studio.json');
@@ -124,6 +135,8 @@ export function normalizeStudioSettings(input: Partial<StickStudioSettings> | nu
     useOpenverse: typeof raw.useOpenverse === 'boolean' ? raw.useOpenverse : d.useOpenverse,
     look: raw.look === 'classic' ? 'classic' : 'cinematic',
     picturesEngine: (['chatgpt', 'codex', 'gemini', 'none'] as const).find((e) => e === raw.picturesEngine) ?? d.picturesEngine,
+    cloneVoiceId: typeof raw.cloneVoiceId === 'string' && /^[A-Za-z0-9]{10,40}$/.test(raw.cloneVoiceId) ? raw.cloneVoiceId : d.cloneVoiceId,
+    faceLook: typeof raw.faceLook === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(raw.faceLook) ? raw.faceLook : d.faceLook,
   };
 }
 
@@ -150,6 +163,7 @@ export async function loadStudioSettings(account?: StudioAccount): Promise<Stick
   const raw = await fs.readFile(file, 'utf8').then(JSON.parse).catch(() => null);
   const settings = normalizeStudioSettings(isOwn(account) ? raw : { ...accountStudioDefaults(account!), ...(raw ?? {}) });
   if (!isOwn(account)) settings.faces = accountFacePack(account!.id); // never another face pack
+  if (settings.voiceStyle === OLD_BUSINESS_AI_STYLE) settings.voiceStyle = BUSINESS_AI_STYLE; // owner, 2026-12-03: normal Malayali, not a press voice
   return settings;
 }
 
@@ -227,8 +241,10 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
     ? 'Write in simple, spoken Indian English.'
     : isBusiness
       ? [
-        'Write in everyday spoken Kerala Malayalam (Malayalam script), the way a sharp young Kerala AI engineer talks to local business owners and shopkeepers, not bookish or formal Malayalam.',
-        'English business and tech words that Malayalis normally say in English (AI, agent, WhatsApp, GST, staff, margin, stock, dashboard, workflow, prompt, comment...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "AI-യെ", "WhatsApp-ൽ", "staff-ന്".',
+        'Write in everyday SPOKEN Malayalam (Malayalam script), the way a normal Malayali guy talks to a friend over tea, not a press release, news reader, teacher or AI voice.',
+        'Use spoken forms, never written/bookish ones: "രീതിയിലാ" not "രീതിയിലാണ്", "ചെയ്താ മതി", "ആയിരുന്നപ്പോ", "എന്നാ", "അപ്പൊ", "എല്ലാർക്കും", "ചുമ്മാ", "തപ്പി"; never "ആകുന്നു", "ചെയ്യുന്നതാണ്", "ആയതിനാൽ", "മുഖേന". Short sentences. Talk about the AI like a helper ("അവൻ ചെയ്തോളും").',
+        'English business and tech words that Malayalis normally say in English (AI, WhatsApp, GST, staff, salary, stock, research, setup, login, download, viral, prompt, comment...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "AI-യെ", "WhatsApp-ൽ", "staff-ന്".',
+        'Do not stamp "Kerala" on everything: say "business", "shop", "clinic"; use Kerala only when it adds real meaning.',
         'Numbers as digits.',
       ].join(' ')
       : [
@@ -250,17 +266,25 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
     `LENGTH: about ${seconds} seconds spoken, roughly ${words} words in total.`,
     language,
     isBusiness
-      ? 'SHAPE (STOP -> STAY -> FEEL -> FINISH -> SEND): one tight, causal story using "But / Therefore" beats, never a dull list. Line 1 is the scroll-stopping hook (<3s) calling out a painful Kerala SME bottleneck (missed calls, dead stock, staff churn, GST/credit leaks). Then show why the manual way fails ("But..."), reveal the exact AI workflow/system step-by-step ("Therefore..."), show the concrete result, and end with one sharp single-keyword comment CTA.'
+      ? [
+        'SHAPE: pick the ONE pattern below that fits the concept best (from our study of 15 viral AI/business reels, Dec 2026), then tell it as one flowing story with "but / so" links. Numbered points ("മൂന്ന് കാര്യം. ഒന്ന്... രണ്ട്... മൂന്ന്...") are welcome when there are steps or tools, but each point must lead into the next.',
+        'A. Salary replacement: "N jobs you pay a ₹X salary for that AI can do". One concrete local role per point (billing, WhatsApp replies, Instagram posts, Malayalam→Arabic for Gulf customers). Real rupee number in line 1.',
+        'B. While you sleep / at 2 AM: a specific time, the shop is closed or you are busy, and the AI already did the job (booked the appointment, answered the chat, finished the research). Show the result, then how.',
+        'C. Just dropped / X killed Y: a new AI feature from the last few days, framed around ONE business pain (GST invoices, bank reconciliation, Excel stock). Only use it if the concept is real news.',
+        'D. Proof first, how second: line 1 is the finished result with its number ("22 creators, 15 viral reels, one report"), line 2 reveals AI made it while you did something else, then the steps.',
+        'E. What NOT to do: a fear/safety list (e.g. customer data you must never paste into ChatGPT). Built for shares, so end with a share line, not a keyword.',
+        'Every pattern: line 1 hooks in under 3 seconds with something concrete (a number, a time, a rupee amount, a finished result), never a vague question or "hello friends". Include one surprising, specific detail (a real number or observation) as the twist. Give real value inside the reel itself, so the viewer learns something even without commenting. End on a short, clever takeaway, not a lecture.',
+      ].join('\n')
       : 'SHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a question or a relatable moment that stops the scroll in under 3 seconds. Then the problem or common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.',
-    settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : (isBusiness ? 'End with one clear single-keyword comment CTA (e.g., comment CALLER, STOCK, HIRE, MARGIN, BRAIN, TRUST, XRAY, or BOSS) to get the workflow/template.' : 'End with a natural call to action (follow, save, comment a word, or book).'),
+    settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : (isBusiness ? 'CALL TO ACTION: either ONE comment keyword for a real freebie (a PDF, template or prompt the viewer actually gets, e.g. "RESEARCH എന്ന് comment ചെയ്താ മതി, PDF അയച്ചു തരാം"), or a share line naming who to send it to ("business തുടങ്ങാൻ ആലോചിക്കുന്ന friend-ന് send ചെയ്യ്"). Never pure comment-bait: Malayalam viewers now mock "comment ചെയ്യ്" with nothing behind it. A share line plus one keyword is fine when there is a freebie.' : 'End with a natural call to action (follow, save, comment a word, or book).'),
     'LINES: each line is one spoken sentence or short phrase, 4-14 words, said in one breath. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.',
     isBusiness
-      ? 'BUSINESS RULES: zero hype or fake revenue/profit guarantees (never "guaranteed lakhs/crores", "get rich quick", "zero risk"); explain real, buildable AI workflows and practical steps for Kerala SMEs.'
+      ? 'BUSINESS RULES: zero hype or fake revenue/profit guarantees (never "guaranteed lakhs/crores", "get rich quick", "zero risk"); explain real, buildable AI workflows and practical steps for small businesses; every number must be true.'
       : 'HEALTH RULES: no outcome guarantees, never "painless", "best", "guaranteed", "100%" or similar promises; no patient names or identifiable details; general information only, not a diagnosis.',
     settings.scriptNotes ? `CREATOR'S STANDING NOTES:\n${settings.scriptNotes}` : '',
     input.previous ? `PREVIOUS DRAFT:\nTitle: ${input.previous.title}\n${input.previous.lines.map((line, i) => `${i + 1}. ${line}`).join('\n')}` : '',
     input.feedback ? `CHANGES THE CREATOR ASKED FOR (apply them, keep what they did not mention):\n${input.feedback.trim()}` : '',
-    'Before answering, check: does line 1 hook? Is it one story with a twist and a payoff? Is the length right? Are English words in English letters? Then return JSON: title (short English working title, max 8 words) and lines.',
+    (isBusiness ? 'Before answering, also check: does it sound like a normal Malayali talking, not a press note or AI? Which pattern (A-E) did you use? ' : '') + 'Before answering, check: does line 1 hook? Is it one story with a twist and a payoff? Is the length right? Are English words in English letters? Then return JSON: title (short English working title, max 8 words) and lines.',
   ].filter(Boolean).join('\n\n');
 }
 
@@ -436,6 +460,8 @@ export async function previewVoice(options: { settings: StickStudioSettings; api
 export type NarrationJob = {
   id: string; state: 'running' | 'ready' | 'failed'; progress: number; stage: string;
   uploadId?: string; seconds?: number; error?: string; startedAt: number; abort?: AbortController;
+  /** Own-voice takes are sped to the reel speed right here (owner, 2026-12-03), so the reel is built at that speed. */
+  reelSpeed?: number;
 };
 export const narrationJobs = new Map<string, NarrationJob>();
 export const newNarrationJob = (): NarrationJob => {

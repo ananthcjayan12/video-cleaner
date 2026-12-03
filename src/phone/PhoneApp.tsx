@@ -93,6 +93,12 @@ function HomePage({ me, workspaceName, credits, ideas, projects, onUpload }: { m
   const limit = credits?.limitThisMonth ?? credits?.reelsPerMonth; const used = credits?.reelsThisMonth ?? 0; const left = limit ? Math.max(0, limit - used) : undefined;
   const nextMonth = new Date(); nextMonth.setMonth(nextMonth.getMonth() + 1, 1);
   const working = (projects ?? []).filter((p) => p.reel?.state === 'running' || p.reel?.state === 'review');
+  // "My face + my voice" accounts (cloned voice + face), so the owner's main flow is one tap from Home.
+  const stick = me?.role === 'admin' || Boolean(me?.workspace?.stickReels);
+  const [faces, setFaces] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => { if (stick) void api.studio().then((info) => setFaces(info.faceVoiceAccounts ?? [])).catch(() => undefined); }, [stick]);
+  const [ready, setReady] = useState<Array<{ id: string; title: string; lines: string[] }>>([]);
+  useEffect(() => { if (stick) void api.readyScripts().then((r) => setReady(r.scripts)).catch(() => undefined); }, [stick]);
   const name = me?.role === 'member' ? (workspaceName ?? '') : '';
   return (
     <main className="pr-page">
@@ -112,21 +118,39 @@ function HomePage({ me, workspaceName, credits, ideas, projects, onUpload }: { m
         </button>
       ))}
       <section className="pr-section">
+        <span className="pr-label">Make a reel</span>
+        {ready.map((item) => (
+          <a key={item.id} className="pr-make primary" href={`/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`}>
+            <span className="icon" aria-hidden="true">📝</span>
+            <span><strong>Ready script: {item.title}</strong><small>{item.lines.length} lines · check the script, then make the voice.</small></span>
+          </a>
+        ))}
+        {faces.map((account) => (
+          <a key={account.id} className="pr-make primary" href={`/?mode=stick-reel&start=myface:${encodeURIComponent(account.id)}`} aria-disabled={left === 0}>
+            <span className="icon" aria-hidden="true">🧑</span>
+            <span><strong>My face + my voice{faces.length > 1 ? ` · ${account.name}` : ''}</strong><small>Type an idea or paste a link. AI writes it, your voice and face present it.</small></span>
+          </a>
+        ))}
+        <button type="button" className={`pr-make${faces.length ? '' : ' primary'}`} disabled={left === 0} onClick={() => go('record')}>
+          <span className="icon" aria-hidden="true">🎥</span>
+          <span><strong>Record yourself</strong><small>Teleprompter on your phone camera. We clean it, add captions and pictures.</small></span>
+        </button>
+        <button type="button" className="pr-make" disabled={left === 0} onClick={onUpload}>
+          <span className="icon" aria-hidden="true">⬆️</span>
+          <span><strong>Upload a video</strong><small>A video you already shot.</small></span>
+        </button>
+        {stick && (
+          <a className="pr-make" href="/?mode=stick-reel&start=ai">
+            <span className="icon" aria-hidden="true">🕺</span>
+            <span><strong>Stick-figure reel</strong><small>No camera: AI script and voice, a stick figure acts it out.</small></span>
+          </a>
+        )}
+      </section>
+      <section className="pr-section">
         <span className="pr-label">This week's ideas</span>
         {(ideas?.week ?? []).map((idea) => <IdeaCard key={idea.id} idea={idea} />)}
         {!ideas && <div className="pr-card"><small>Loading ideas…</small></div>}
       </section>
-      {(me?.role === 'admin' || me?.workspace?.stickReels) && (
-        <a className="pr-inprogress" href="/?mode=stick-reel" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <span className="pr-pill review">{me?.role === 'admin' ? 'Owner' : 'New'}</span>
-          <span style={{ flex: 1, minWidth: 0 }}><strong style={{ display: 'block' }}>Stick-figure reels</strong><small>AI script + voice, from an idea, a link or your recording</small></span>
-          <span aria-hidden="true">›</span>
-        </a>
-      )}
-      <div className="pr-actions">
-        <button type="button" className="pr-btn primary" disabled={left === 0} onClick={() => go('record')}><span className="pr-dot" />Record</button>
-        <button type="button" className="pr-btn" disabled={left === 0} onClick={onUpload}>Upload video</button>
-      </div>
       {left === 0 && <p className="pr-info">You've made all your reels for this month. New reels open on the 1st.</p>}
     </main>
   );

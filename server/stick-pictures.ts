@@ -19,13 +19,13 @@ import { recordUsage } from './usage.js';
 export type StickPicturesEngine = 'chatgpt' | 'codex' | 'gemini';
 const REAL = 'Photorealistic, a real photograph: natural light, real materials and real skin texture, true-to-life colours, shot on a full-frame DSLR or a good phone camera, shallow depth of field where natural. Not an illustration, not 3D, not CGI, not cartoon. No text, no letters, no logos, no watermarks.';
 
-const SCREEN = 'A real screen capture, pixel-sharp like an actual phone or computer screenshot: real app interface details (status bar with an IST time, battery, read ticks, timestamps, avatars as initials), crisp readable text exactly as written, natural UI spacing. Generic design with no real brand names or logos. Not a photo of a screen, not an illustration or mock-up.';
+const SCREEN = 'A real screen capture, pixel-sharp like an actual phone or computer screenshot: real app interface details (status bar with an IST time, battery, read ticks, timestamps, avatars as initials), crisp readable text exactly as written, natural UI spacing, the latest 2026 interface style. When the prompt names a real product (for example ElevenLabs, Google Gemini, Google AI Studio, Google Flow, Claude, ChatGPT, Codex, Instagram, WhatsApp, iPhone Shortcuts), recreate that product\'s actual, current 2026 interface exactly as it looks today: its real name and logo, real layout, colours, fonts, sidebar, menus, buttons and icons, so anyone who uses it recognises it at once. Only screens of no particular product use a made-up app name. Not a photo of a screen, not an illustration or mock-up.';
 const ARTICLE = 'A real cropped editorial screenshot: like a screenshot of a news site or blog article (headline, byline, date, first lines, maybe a photo), or a photo of a printed page or handwritten note on real paper. Crisp, readable text exactly as written. Use only the made-up publication name given, never a real newspaper, website or logo.';
 const INDIAN = 'Any people are Indian: Indian faces, skin tones, hair, clothing and surroundings, candid and natural, not models posing.';
 
 /** Film-still language for B-roll photos (the owner asked for cinematic, original pictures, not stock or 2017 looks). */
 const FILM = 'A cinematic film still from a modern Malayalam feature film, not stock photography: a real story moment caught mid-action, motivated practical light (window light, lamps, phone glow, street light), shot on a cinema camera with a 35mm or 50mm lens, shallow depth of field, natural film grain, a restrained teal-and-amber grade, realistic imperfect surroundings. Vary the shot: close-up, over-the-shoulder, insert detail or wide, whichever tells the moment best. Photorealistic, real skin texture. No text overlays, no logos, no watermarks.';
-const PHONE_SCREEN = 'A real phone screenshot in portrait (9:16), exactly as captured on an Android phone: status bar with an IST time and battery, real app layout, crisp readable text exactly as written, natural spacing, large enough to read. Generic design, no real brand names or logos. Not a photo of a phone, not a mock-up.';
+const PHONE_SCREEN = 'A real phone screenshot in portrait (9:16), exactly as captured on an Android phone: status bar with an IST time and battery, real app layout, crisp readable text exactly as written, natural spacing, large enough to read, the latest 2026 interface style. When the prompt names a real product (for example ElevenLabs, Google Gemini, Google AI Studio, Google Flow, Claude, ChatGPT, Codex, Instagram, WhatsApp, iPhone Shortcuts), recreate that product\'s actual, current 2026 interface exactly as it looks today: its real name and logo, real layout, colours, fonts, sidebar, menus, buttons and icons, so anyone who uses it recognises it at once. Only screens of no particular product use a made-up app name. Not a photo of a phone, not a mock-up.';
 
 /** One B-roll picture made on its own (Codex): kind decides the framing and look. */
 export function brollPicturePrompt(prompt: string, kind = 'photo') {
@@ -85,28 +85,29 @@ function spans(runs: Array<[number, number]>, length: number, minSize: number) {
   return out;
 }
 
-/** Cut a 2×3 sheet into separate photos by finding its white gutters; falls back to an even grid with a safe inset. */
-export async function cutSheet(options: { ffmpeg: string; ffprobe: string; sheet: string; outDir: string; prefix: string; signal?: AbortSignal }): Promise<string[]> {
+/** Cut a sheet (2×3 by default, 2×2 for hybrid B-roll) into separate photos by finding its white gutters; falls back to an even grid with a safe inset. */
+export async function cutSheet(options: { ffmpeg: string; ffprobe: string; sheet: string; outDir: string; prefix: string; cols?: number; rows?: number; signal?: AbortSignal }): Promise<string[]> {
+  const nc = options.cols ?? 2; const nr = options.rows ?? 3;
   const probe = JSON.parse((await run(options.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', options.sheet], 30_000, options.signal)).toString()) as { streams: Array<{ width: number; height: number }> };
   const { width: W, height: H } = probe.streams[0];
   const gray = await run(options.ffmpeg, ['-v', 'error', '-i', options.sheet, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], 60_000, options.signal); // W×H bytes (≈1.5 MB)
   const white = (v: number) => v >= 238;
   const colWhite = (x: number) => { let n = 0; for (let y = 0; y < H; y += 2) if (white(gray[y * W + x])) n++; return n >= (H / 2) * 0.97; };
   const rowWhite = (y: number) => { let n = 0; for (let x = 0; x < W; x += 2) if (white(gray[y * W + x])) n++; return n >= (W / 2) * 0.97; };
-  let cols = spans(whiteRuns(colWhite, W, Math.max(4, W * 0.008)), W, W * 0.2);
-  let rows = spans(whiteRuns(rowWhite, H, Math.max(4, H * 0.006)), H, H * 0.15);
-  if (cols.length !== 2 || rows.length !== 3) {
+  let cols = spans(whiteRuns(colWhite, W, Math.max(4, W * 0.008)), W, W * 0.4 / nc);
+  let rows = spans(whiteRuns(rowWhite, H, Math.max(4, H * 0.006)), H, H * 0.45 / nr);
+  if (cols.length !== nc || rows.length !== nr) {
     // Even grid with an inset that stays clear of thin or missing gutters.
     const inset = 0.05;
-    cols = [0, 1].map((c) => [Math.round((c + inset) * W / 2), Math.round((c + 1 - inset) * W / 2)] as [number, number]);
-    rows = [0, 1, 2].map((r) => [Math.round((r + inset) * H / 3), Math.round((r + 1 - inset) * H / 3)] as [number, number]);
+    cols = Array.from({ length: nc }, (_, c) => [Math.round((c + inset) * W / nc), Math.round((c + 1 - inset) * W / nc)] as [number, number]);
+    rows = Array.from({ length: nr }, (_, r) => [Math.round((r + inset) * H / nr), Math.round((r + 1 - inset) * H / nr)] as [number, number]);
   }
   await fs.mkdir(options.outDir, { recursive: true });
   const files: string[] = [];
   for (const [r, [y0, y1]] of rows.entries()) {
     for (const [c, [x0, x1]] of cols.entries()) {
       const pad = 3; // shave anti-aliased gutter edges
-      const name = `${options.prefix}-${r * 2 + c + 1}.jpg`;
+      const name = `${options.prefix}-${r * nc + c + 1}.jpg`;
       await run(options.ffmpeg, ['-v', 'error', '-y', '-i', options.sheet, '-vf', `crop=${x1 - x0 - pad * 2}:${y1 - y0 - pad * 2}:${x0 + pad}:${y0 + pad},scale='min(1400,iw*2)':-2:flags=lanczos`, '-q:v', '3', path.join(options.outDir, name)], 60_000, options.signal);
       files.push(name);
     }

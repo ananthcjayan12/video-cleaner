@@ -4,7 +4,7 @@ import type { ReelSource, SourceJob } from '../server/stick-source';
 export type { ReelSource };
 export type StickPlanState = { state: 'running' | 'failed'; error?: string } | null;
 export type StickPicturesState = { state: 'running' | 'failed' | 'ready'; stage?: string; error?: string } | null;
-export type StudioInfo = { settings: StickStudioSettings; niches?: Array<{ id: Niche; label: string }>; businessStyle?: string; voices: Array<{ id: string; label: string }>; themes: StickTheme[]; facePacks: string[]; scriptEngine: { provider: string; model: string; effort: string }; geminiReady: boolean };
+export type StudioInfo = { settings: StickStudioSettings; faceVoiceAccounts?: Array<{ id: string; name: string }>; elevenLabsReady?: boolean; niches?: Array<{ id: Niche; label: string }>; businessStyle?: string; voices: Array<{ id: string; label: string }>; themes: StickTheme[]; facePacks: string[]; scriptEngine: { provider: string; model: string; effort: string }; geminiReady: boolean };
 export type ScriptJob = { id: string; state: 'running' | 'ready' | 'failed'; script?: StickScript; error?: string };
 export type Word = { id: string; text: string; start: number; end: number };
 export type EditorMediaEntry = {
@@ -186,8 +186,12 @@ export type ComputerInfo = { platform: string; arch: string; cpus: number; cpuMo
 export type Computer = { id: string; name: string; hub: boolean; enabled: boolean; online: boolean; busy: boolean; info: ComputerInfo | null; lastSeen: number | null; createdAt?: string; tasks: Array<{ kind: string; projectId?: string; detail?: string; progress?: number }> };
 export type ComputersData = { defaultRenderOn: string; waiting: number; computers: Computer[]; publicUrl: string };
 export type RenderChoices = { defaultRenderOn: string; options: Array<{ id: string; name: string; online?: boolean }> };
+/** Owner only: work in another account's stick studio ("My face + my voice" uses the account with the cloned voice). */
+let studioAccount = '';
+export const setStudioAccount = (id: string) => { studioAccount = id; };
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
+  const asAccount: Record<string, string> = studioAccount && url.startsWith('/api/stick/') ? { 'x-studio-account': studioAccount } : {};
+  const response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...asAccount, ...(init?.headers ?? {}) } });
   const body = await response.json().catch(() => ({}));
   // Logged out (session expired) on a phone: go to the login page and come back here afterwards.
   if (response.status === 401 && body.login) { window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`; }
@@ -260,7 +264,7 @@ export type EngineProfile = 'in-house' | 'api';
 export type UsageSummary = { costUsd: number; apiUsd: number; estimated: boolean; tokens: { input: number; output: number }; images: number; renderSeconds: number; audioSeconds: number; byTask: Record<string, { costUsd: number; apiUsd: number }> };
 export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business' | 'business-ai';
 export type ReelLook = { label: string; font: string; accent: string; onAccent: string; highlight: string; coverHighlight: string };
-export type Workspace = { limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
+export type Workspace = { limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
 export type ConsoleData = { packs: ConsolePack[]; now: number; workspaces: AdminWorkspace[]; reels: ConsoleReel[]; allowedProfiles: EngineProfile[] };
@@ -277,11 +281,14 @@ export type ThumbHeadline = { lines: string[]; highlight: string[]; why?: string
 /** A Jithu reel's thumbnail: a separate image to share with Jithu (never added to the video). Made with the render; another headline re-sets it in seconds. */
 export type StickThumb = { state: 'none' | 'writing' | 'ready' | 'failed'; plan?: { options: ThumbHeadline[]; pose: string }; text?: { lines: string[]; highlight: string[]; pose: string }; url?: string; error?: string };
 export type StickCaption = { state: 'running' | 'ready' | 'failed'; caption: string; hashtags: string[]; credits?: string; error?: string };
-export type AutoJob = { look?: ReelLook; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; options?: AutoOptions; package?: ReelPackage };
+/** "Tell the director" (optional step after the voice is approved): how to plan the scenes + screenshots with a "where". */
+export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; note: string }> };
+export type AutoJob = { look?: ReelLook; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
 export const api = {
   me: () => request<Me>('/api/me'),
   ideas: () => request<{ niche: Niche; label: string; week: Idea[]; all: Idea[] }>('/api/ideas'),
+  setReelSpeed: (id: string, speed: number) => request<AutoJob>(`/api/projects/${id}/auto/speed`, { method: 'POST', body: JSON.stringify({ speed }) }),
   markPosted: (id: string, posted: boolean) => request<{ postedAt: string | null }>(`/api/projects/${id}/posted`, { method: 'POST', body: JSON.stringify({ posted }) }),
   pushKey: () => request<{ publicKey: string }>('/api/push/key'),
   pushSubscribe: (subscription: PushSubscriptionJSON) => request<{ ok: true }>('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription }) }),
@@ -297,12 +304,13 @@ export const api = {
   testEngines: () => request<{ anthropic: KeyCheck; gemini: KeyCheck }>('/api/admin/engines/test', { method: 'POST' }),
   adminWorkspaces: () => request<{ allowedProfiles: EngineProfile[]; workspaces: AdminWorkspace[] }>('/api/admin/workspaces'),
   createWorkspace: (body: { name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number }) => request<Workspace>('/api/admin/workspaces', { method: 'POST', body: JSON.stringify(body) }),
-  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   addMember: (workspaceId: string, username: string, password: string) => request<{ username: string }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/members`, { method: 'POST', body: JSON.stringify({ username, password }) }),
   removeMember: (username: string) => request<{ ok: true }>(`/api/admin/members/${encodeURIComponent(username)}`, { method: 'DELETE' }),
   createStick: (uploadId: string) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds: [uploadId], stick: true }) }),
   stick: (id: string) => request<{ draft: StickDraft; render: StickRender | null; duration: number; audioUrl: string; customMusic: boolean; facePacks: string[]; themes: StickTheme[]; planned?: boolean; chain?: boolean; plan: StickPlanState; pictures: StickPicturesState; assetBase: string; caption: StickCaption | null; thumbnail: StickThumb | null; postedAt: string | null }>(`/api/projects/${id}/stick`),
   stickCaption: (id: string, notes?: string) => request<{ caption: StickCaption }>(`/api/projects/${id}/stick/caption`, { method: 'POST', body: JSON.stringify({ notes }) }),
+  stickThumbnailState: (id: string) => request<{ thumbnail: StickThumb | null }>(`/api/projects/${id}/stick/thumbnail`),
   stickThumbnail: (id: string, notes?: string) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail`, { method: 'POST', body: JSON.stringify({ notes }) }),
   drawStickThumbnail: (id: string, headline: { lines: string[]; highlight: string[] }) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail/draw`, { method: 'POST', body: JSON.stringify(headline) }),
   editStickCaption: (id: string, edit: { caption: string; hashtags: string[] }) => request<{ caption: StickCaption }>(`/api/projects/${id}/stick/caption`, { method: 'PUT', body: JSON.stringify(edit) }),
@@ -311,20 +319,24 @@ export const api = {
     ? { method: 'PUT', body: JSON.stringify({ uploadId }) } : { method: 'DELETE' }),
   saveStick: (id: string, draft: StickDraft) => request<{ draft: StickDraft }>(`/api/projects/${id}/stick`, { method: 'PUT', body: JSON.stringify(draft) }),
   transcribeStick: (id: string) => request<{ draft: StickDraft }>(`/api/projects/${id}/stick/transcribe`, { method: 'POST' }),
-  planStick: (id: string, body?: { brief?: string; themeId?: string; auto?: boolean }) => request<{ plan: StickPlanState }>(`/api/projects/${id}/stick/plan`, { method: 'POST', body: JSON.stringify(body ?? {}) }),
+  planStick: (id: string, body?: { brief?: string; themeId?: string; auto?: boolean; director?: DirectorBody }) => request<{ plan: StickPlanState }>(`/api/projects/${id}/stick/plan`, { method: 'POST', body: JSON.stringify(body ?? {}) }),
   studio: () => request<StudioInfo>('/api/stick/studio'),
+  readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string }> }>('/api/stick/ready-scripts'),
+  removeReadyScript: (id: string) => request<{ removed: boolean }>(`/api/stick/ready-scripts/${id}`, { method: 'DELETE' }),
   saveStudio: (settings: Partial<StickStudioSettings>) => request<{ settings: StickStudioSettings }>('/api/stick/studio', { method: 'PUT', body: JSON.stringify(settings) }),
   cancelStudioJob: (kind: 'source' | 'script' | 'narrate', jobId: string) => request<{ stopped: boolean }>(`/api/stick/${kind}/${jobId}/cancel`, { method: 'POST' }),
   continueStick: (projectId: string) => request<{ continuing: boolean }>(`/api/projects/${projectId}/stick/continue`, { method: 'POST' }),
   cancelStick: (projectId: string) => request<{ stopped: boolean }>(`/api/projects/${projectId}/stick/cancel`, { method: 'POST' }),
-  stickReels: () => request<{ reels: Array<{ id: string; name: string; updatedAt: string; duration: number; state: 'planning' | 'pictures' | 'rendering' | 'ready' | 'failed' | 'draft'; url?: string }> }>('/api/stick/reels'),
+  stickReels: () => request<{ reels: Array<{ id: string; name: string; updatedAt: string; duration: number; state: 'planning' | 'pictures' | 'rendering' | 'ready' | 'failed' | 'draft'; url?: string; kind?: 'stick' | 'hybrid'; postedAt?: string }> }>('/api/stick/reels'),
   fetchSource: (url: string) => request<{ job: SourceJob }>('/api/stick/source', { method: 'POST', body: JSON.stringify({ url }) }),
   sourceJob: (jobId: string) => request<{ job: SourceJob }>(`/api/stick/source/${jobId}`),
   writeScript: (body: { concept: string; seconds?: number; feedback?: string; previous?: StickScript; source?: ReelSource; duo?: boolean }) => request<{ job: ScriptJob }>('/api/stick/script', { method: 'POST', body: JSON.stringify(body) }),
   scriptJob: (jobId: string) => request<{ job: ScriptJob }>(`/api/stick/script/${jobId}`),
   previewVoice: (body: { voice?: string; voiceStyle?: string; line?: string }) => request<{ url: string }>('/api/stick/voice-preview', { method: 'POST', body: JSON.stringify(body) }),
   duoDraft: (projectId: string, narrationId: string) => request<{ draft: unknown }>('/api/stick/duo-draft', { method: 'POST', body: JSON.stringify({ projectId, narrationId }) }),
-  narrate: (script: StickScript) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script }) }),
+  narrate: (script: StickScript, myVoice = false) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(myVoice ? { myVoice: true } : {}) }) }),
+  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { count: number }; broll: { on: boolean }; stick: { maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody }) =>
+    request<{ projectId: string }>('/api/stick/hybrid', { method: 'POST', body: JSON.stringify(body) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),
   renderStick: (id: string, draft: StickDraft) => request<{ render: StickRender }>(`/api/projects/${id}/stick/render`, { method: 'POST', body: JSON.stringify(draft) }),
@@ -333,7 +345,9 @@ export const api = {
   talkingHeadJob: (jobId: string) => request<{ job: { id: string; state: 'running' | 'ready' | 'failed'; stage: string; projectId?: string; error?: string } }>(`/api/talking-head/${jobId}`),
   startAuto: (id: string, options: AutoOptions) => request<AutoJob>(`/api/projects/${id}/auto`, { method: 'POST', body: JSON.stringify(options) }),
   autoStatus: (id: string) => request<AutoJob>(`/api/projects/${id}/auto`),
-  reviewAuto: (id: string, body: { action: 'continue' | 'redo' | 'reorder'; keepRanges?: KeepRange[]; notes?: string; clipIds?: string[] }) => request<{ ok: boolean }>(`/api/projects/${id}/auto/review`, { method: 'POST', body: JSON.stringify(body) }),
+  /** "Tell the director": a spoken note written down as directions. */
+  directorVoiceNote: (uploadId: string) => request<{ text: string }>('/api/director/voice-note', { method: 'POST', body: JSON.stringify({ uploadId }) }),
+  reviewAuto: (id: string, body: { action: 'continue' | 'redo' | 'reorder'; keepRanges?: KeepRange[]; notes?: string; clipIds?: string[]; director?: DirectorBody }) => request<{ ok: boolean }>(`/api/projects/${id}/auto/review`, { method: 'POST', body: JSON.stringify(body) }),
   remakePackage: (id: string, notes?: string) => request<AutoJob>(`/api/projects/${id}/auto/package`, { method: 'POST', body: JSON.stringify({ notes }) }),
   editPackage: (id: string, edit: PackageEdit) => request<AutoJob>(`/api/projects/${id}/auto/package`, { method: 'PUT', body: JSON.stringify(edit) }),
   addCover: (id: string, coverStyle: 'side' | 'split' | 'post') => request<{ started: boolean }>(`/api/projects/${id}/auto/add-cover`, { method: 'POST', body: JSON.stringify({ remake: true, coverStyle, background: true, thumbnailOnly: true }) }),

@@ -5,8 +5,10 @@ Auto Reel finish (captions, motion graphics, camera kicks, sound). Each segment 
 (streamed, nothing decoded into Python memory), then the pieces are joined without re-encoding.
 
 usage: hybrid_base.py segments.json out_dir W H dark_hex
-segments.json: {"segments": [{"id", "kind": "talking|broll|stick", "mode": "full|blur|card" (talking: "full|split"), "start", "end",
-                 "file": image or video, "offset": seconds into a stick render, "picture": split-screen picture}]}
+segments.json: {"segments": [{"id", "kind": "talking|broll|stick|own", "mode": "full|blur|card" (talking: "full|split"), "start", "end",
+                 "file": image or video, "offset": seconds into a stick render, "picture": split-screen picture,
+                 own videos: "ownVideo": true, "clipStart", "color": ffmpeg colour filter, "wide": landscape/square}]}
+Own photos are laid out like B-roll pictures (full / blur / card).
 
 Picture cards (blur/card) float over the nearest AI face clip, blurred and darkened and looping (owner, 2026-12-02:
 "just play blurred talking head video back"), sitting below the top graphics zone. Full pictures and stick scenes
@@ -67,6 +69,19 @@ def segment(seg, out, w, h, dark, face=None, index=0):
     elif kind == "talking":
         # 480x832 AI face -> full frame; holds its last frame if the clip is a little short
         run(["-i", src, "-vf", f"{cover(w, h)},unsharp=5:5:0.6,tpad=stop_mode=clone:stop_duration=2,fps={FPS}", *encode_args(out, frames)])
+    elif kind == "own" and seg.get("ownVideo"):
+        # the owner's own clip, muted (the voice-over plays): brought to about 1080 on its short side first (4K phone
+        # video), colour converted to BT.709 SDR, then portrait clips fill the frame and wider ones sit full-width
+        # over a blurred copy of themselves; holds its last frame if the beat runs a little past the clip
+        pre = "scale=w='if(gt(iw,ih),-2,1080)':h='if(gt(iw,ih),1080,-2)'," + (seg.get("color") or "format=yuv420p") + f",fps={FPS}"
+        hold = f"tpad=stop_mode=clone:stop_duration=3{FLASH}"
+        src_args = ["-ss", f"{float(seg.get('clipStart') or 0):.3f}", "-i", src]
+        if seg.get("wide"):
+            graph = (f"[0:v]{pre},split[a][b];[a]{cover(w, h)},boxblur=24:2,eq=brightness=-0.22[bg];"
+                     f"[b]scale={w}:-2,setsar=1[fg];[bg][fg]overlay=x=(W-w)/2:y=(H-h)/2,{hold},setsar=1[v]")
+            run([*src_args, "-filter_complex", graph, "-map", "[v]", *encode_args(out, frames)])
+        else:
+            run([*src_args, "-vf", f"{pre},{cover(w, h)},{hold}", *encode_args(out, frames)])
     elif kind == "stick":
         run(["-ss", f"{seg.get('offset', seg['start']):.3f}", "-i", src, "-vf", f"{cover(w, h)},fps={FPS}{FLASH}", *encode_args(out, frames)])
     elif mode == "full":

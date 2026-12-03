@@ -129,3 +129,14 @@ test('captions: each distinct card look is drawn once and the runs cover every f
   assert.equal(stateAt(75), stateAt(85), 'card holds still between word changes');
   assert.equal(stateAt(105), 0, 'gap between phrases is blank');
 });
+
+test('business-ai script prompt follows the viral-reel patterns and spoken Malayalam', async () => {
+  const { buildScriptPrompt, DEFAULT_STUDIO_SETTINGS } = await import('./stick-narration.js');
+  const prompt = buildScriptPrompt({ concept: 'market research with Claude', settings: { ...DEFAULT_STUDIO_SETTINGS, niche: 'business-ai' } });
+  assert.match(prompt, /Proof first, how second/);
+  assert.match(prompt, /Salary replacement/);
+  assert.match(prompt, /SPOKEN Malayalam/);
+  assert.match(prompt, /comment-bait/);
+  const clinic = buildScriptPrompt({ concept: 'brushing', settings: { ...DEFAULT_STUDIO_SETTINGS, niche: 'dental' } });
+  assert.doesNotMatch(clinic, /Proof first/);
+});

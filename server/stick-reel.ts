@@ -901,3 +901,60 @@ export async function renderStickReel(options: {
   progress(0.99, 'Finalizing…');
   return { wroteCredits, openverseCount: openverseCredits.length };
 }
+
+/**
+ * Hybrid reels: draw ONLY the given frame ranges (bare, no audio), back to back in one video at 1080x1920.
+ * One bundle and one composition, one Remotion pass per range. Hybrid reels take only the picture from it.
+ */
+export async function renderStickRanges(options: {
+  project: Project; draft: StickDraft; ranges: Array<{ from: number; to: number }>; output: string; chromeBin?: string | null;
+  ffmpeg: (args: string[]) => Promise<unknown>; progress: (value: number, stage?: string) => void; signal?: AbortSignal; assetBase?: string; accent?: string;
+}) {
+  const { project, draft, ranges, output, ffmpeg, progress, signal } = options;
+  if (!ranges.length) throw new Error('No stick moments to draw.');
+  const stopped = () => { if (signal?.aborted) throw new Error('Stopped.'); };
+  progress(0.03, 'Bundling Remotion composition…');
+  const { selectComposition, renderMedia, makeCancelSignal } = await import('@remotion/renderer');
+  const cancel = makeCancelSignal(); signal?.addEventListener('abort', () => cancel.cancel(), { once: true });
+  const serveUrl = await stickBundle(draft.faces || 'stick-demo');
+  const inputProps = {
+    scenes: draft.scenes, words: draft.words, duration: project.media.duration, faces: draft.faces || 'stick-demo', badge: draft.badge, marquee: draft.marquee,
+    theme: resolveStickTheme(draft.themeId), style: draft.style ?? 'classic', tracker: draft.tracker ?? [], ...(draft.brollLook ? { brollLook: draft.brollLook } : {}),
+    cast: draft.cast ?? [], setUrl: draft.set && options.assetBase ? `${options.assetBase}/${draft.set}` : undefined,
+    photoUrls: (draft.photos ?? []).map((name) => (options.assetBase ? `${options.assetBase}/${name}` : '')).filter(Boolean),
+    photoKinds: draft.photoKinds ?? [], bare: true, ...(options.accent ? { accent: options.accent } : {}),
+  };
+  const browserExecutable = options.chromeBin || undefined;
+  const composition = await selectComposition({ serveUrl, id: 'ReelStudio', inputProps, browserExecutable });
+  const last = composition.durationInFrames - 1;
+  const gl = process.env.STICK_RENDER_GL === 'off' ? undefined : (process.env.STICK_RENDER_GL || 'angle') as 'angle';
+  const scale = Math.min(1, Math.max(0.5, Number(process.env.STICK_RENDER_SCALE) || 0.75));
+  const total = ranges.reduce((n, r) => n + r.to - r.from + 1, 0); let doneFrames = 0;
+  const parts: string[] = [];
+  for (const [i, range] of ranges.entries()) {
+    stopped();
+    const frameRange: [number, number] = [Math.min(range.from, last), Math.min(range.to, last)];
+    const part = output.replace(/\.mp4$/, `.part${i + 1}.mp4`);
+    const draw = (withGl: typeof gl) => renderMedia({
+      serveUrl, composition, inputProps, browserExecutable, codec: 'h264', muted: true, scale, frameRange,
+      ...(process.platform === 'darwin' && process.env.VIDEO_CLEANER_NO_HW_ENCODE !== '1' ? { hardwareAcceleration: 'if-possible' as const } : {}),
+      chromiumOptions: withGl ? { gl: withGl } : undefined, outputLocation: part, cancelSignal: cancel.cancelSignal,
+      onProgress: ({ progress: f }) => progress(0.05 + ((doneFrames + f * (frameRange[1] - frameRange[0] + 1)) / total) * 0.8, `Drawing stick moment ${i + 1} of ${ranges.length} (${Math.round(f * 100)}%)…`),
+    });
+    try { await draw(gl); } catch (error) {
+      if (signal?.aborted || !gl) throw error;
+      console.error('[stick render] GPU drawing failed, retrying without it:', error instanceof Error ? error.message : error);
+      await draw(undefined);
+    }
+    doneFrames += frameRange[1] - frameRange[0] + 1; parts.push(part);
+  }
+  stopped();
+  progress(0.88, 'Joining and sharpening to 1080p…');
+  const list = output.replace(/\.mp4$/, '.parts.txt');
+  await fs.writeFile(list, parts.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n'));
+  const joined = output.replace(/\.mp4$/, '.joined.mp4');
+  await ffmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', joined]);
+  if (scale < 1) await upscaleTo1080(ffmpeg, joined, output); else await fs.rename(joined, output);
+  await Promise.all([...parts, list, joined].map((f) => fs.rm(f, { force: true })));
+  progress(1, 'Stick moments drawn');
+}

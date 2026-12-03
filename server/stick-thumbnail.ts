@@ -52,18 +52,72 @@ export const POSE_LIGHT = [
 
 const IDENTITY = 'The man facing the camera is the man in the attached reference photos (Jithu, a young Malayali marketing consultant). Keep his face exactly: same face shape, thick curly black hair, full black beard and moustache, skin tone, small earring, and his black rectangular glasses with orange-tinted lenses. Do not beautify, slim, age or change him; it must be clearly the same person. He wears a plain black crew-neck t-shirt.';
 
-export function jithuPosePrompt(pose: JithuPose) {
-  return [`A photorealistic cinematic photo. Pose: ${pose.pose}.`, IDENTITY, POSE_LIGHT].join('\n');
+export function jithuPosePrompt(pose: JithuPose, persona: ThumbPersona = JITHU) {
+  return [`A photorealistic cinematic photo. Pose: ${pose.pose}.`, persona.identity, persona.light].join('\n');
 }
+
+/**
+ * Whose thumbnails these are. Jithu (clinic marketing, blue key word) and Ananthu (owner's own business-AI reels,
+ * 2026-12-03: "create the thumbnails feature also just like we did for Jithu"; dark-and-white brand, so the key word is
+ * black on a white block).
+ */
+export type ThumbPersona = {
+  id: string; name: string; poses: JithuPose[]; identity: string; light: string;
+  /** One sentence for the AI: what the reel is and who it is for. */
+  about: (duo: boolean) => string;
+  /** How the thumbnail photo looks, for the headline writer. */
+  scene: string;
+  rules: string;
+  /** Key-word look: Jithu's electric blue, or a white block with black letters. */
+  hi: 'blue' | 'block';
+};
+
+export const ANANTHU_POSES: JithuPose[] = [
+  { id: 'desk-explain', label: 'at his desk with the laptop, explaining (default: tips, how-to, workflows)', pose: 'seated at a dark wooden desk with an open laptop beside him, turned to the camera, explaining with one open hand, confident, a knowing half smile' },
+  { id: 'point', label: 'leaning in, pointing at the viewer (you are doing this wrong)', pose: 'leaning in toward the camera over the desk and pointing his index finger straight at the viewer, eyebrows raised, a "listen to this" look' },
+  { id: 'thinking', label: 'hand on chin, sceptical (myths, is it worth it?, does AI really...)', pose: 'one hand on his chin, eyes glancing up to the side, a sceptical half smile' },
+  { id: 'shocked', label: 'hands on head, shocked (mistakes, money or time wasted, viral numbers)', pose: 'both hands on his head, eyes wide and mouth open in disbelief' },
+  { id: 'count', label: 'counting on fingers (3 steps, 5 tools)', pose: 'both hands up in front of his chest, counting on his fingers and showing three fingers, explaining with energy' },
+  { id: 'phone', label: 'holding up his phone toward the viewer (apps, WhatsApp, Instagram, reels)', pose: 'holding his smartphone up beside his face with the screen turned toward the camera (the screen glows, its content is soft and unreadable), a "look at this" grin' },
+  { id: 'stop', label: 'palm up saying stop (stop doing this, never do this)', pose: 'one palm raised flat toward the camera in a firm "stop" gesture, serious, slightly frowning' },
+  { id: 'arms', label: 'arms crossed, confident (results, secrets, case studies)', pose: 'standing beside the desk with his arms crossed, a confident smirk' },
+];
+
+export const ANANTHU: ThumbPersona = {
+  id: 'ananthu', name: 'Ananthu', poses: ANANTHU_POSES, hi: 'block',
+  identity: 'The man facing the camera is the man in the attached reference photos (Ananthu, a Malayali AI engineer and founder in his early thirties). Keep his face exactly: same face shape, short thick wavy black hair, short black beard and moustache, skin tone, and his black rectangular glasses with clear lenses. Do not beautify, slim, age or change him; it must be clearly the same person. He wears a plain black crew-neck t-shirt.',
+  light: [
+    'LIGHTING (low-key, cinematic, a modern home tech studio in a Kerala house at night; the room lights are OFF):',
+    '- Key: one large soft light camera-left at 45 degrees, slightly above eye level, a soft loop/Rembrandt pattern on his face; negative fill camera-right (about 3:1). Catchlights in his eyes.',
+    '- Rim: a cool white strip light behind him camera-right, a crisp edge on his hair and shoulder that separates him from the dark background.',
+    '- Background 3 stops under the key: deep shadow; only practicals glow softly and out of focus: a laptop and a monitor screen glow, a warm desk lamp, a wooden window with shutters. Clearly a real workspace, but dark and moody.',
+    '- Colour: neutral-cool grade with warm skin, deep rich blacks, no blown highlights, no haze, no neon colours.',
+    'Shot on a full-frame cinema camera, 50mm, f/2, shallow depth of field, tack-sharp on his eyes, natural skin texture. Photorealistic, not CGI.',
+    'Vertical 2:3. He is centred, framed from the chest up (or the waist up when standing), the top of his head at about 40% from the top of the image; the top 38% is dark, out-of-focus background, left clear for a white headline. No text, no logos, no watermark.',
+  ].join('\n'),
+  about: () => 'this Instagram Reel. Ananthu is a Malayali AI engineer who shows small business owners (shops, clinics, startups) practical ways to use AI, in everyday Manglish',
+  scene: 'a dark, cinematic photo of Ananthu at his desk in a home tech studio',
+  rules: [
+    'HOW THE HEADLINE MUST SOUND: like a real Malayali creator talking on camera, in the everyday Manglish people in Kerala actually speak and type. Never like a translated or AI-written title.',
+    '- English for the words Malayalis normally say in English: AI, CLAUDE, CHATGPT, GEMINI, BUSINESS, RESEARCH, REEL, VIRAL, PROMPT, WHATSAPP, STAFF, SHOP, numbers. Written in ALL CAPS.',
+    '- Malayalam script for the everyday spoken words that carry the feeling: question tags, verbs and small words such as മതിയോ?, പോരാ, ആണോ?, ഇല്ലേ?, എന്താ?, ചെയ്യല്ലേ, ചെയ്യും, കിട്ടും, വേണ്ട, ഇനി, വെറുതെ, മാത്രം, ഇങ്ങനെ. Usually 1 or 2 Malayalam words, at most 3. Spoken forms only, spelt the way people write them.',
+    '- The tone: one short spoken hook a business owner would say to himself, e.g. "AI-യോട് / ഇങ്ങനെ ചോദിക്കല്ലേ", "RESEARCH / ഇനി CLAUDE ചെയ്യും".',
+    '- FEW WORDS (a clean thumbnail): 2 to 4 words in total, never more than 5, on 2 lines. Only the hook; the details are in the reel. Short words, so the letters can be huge. At most about 12 characters per line.',
+    '- Start from what Ananthu actually says in the script: reuse or shorten his own phrase. Do not invent a new slogan.',
+    '- Never stamp KERALA on it unless the script is about Kerala.',
+    '- NEVER: colon formulas; English questions translated word for word; formal or written Malayalam (case endings like -ങ്ങളിൽ, -ആകുന്നു, ചെയ്യുക, താങ്കൾ); rare or literary words; a Malayalam word dropped in just to have one; puns; clickbait the script does not back up; emoji.',
+    '- Only what the script says: no invented numbers or results, no income or growth guarantees.',
+  ].join('\n'),
+};
 
 // ---- Per reel: headline + pose (two AI passes), then the layout (Chrome).
 
 /** Where the pose set lives (outside the repo: photos of a real person). */
 export const jithuPoseDir = () => path.join(os.homedir(), '.video-cleaner', 'stick-studio', 'poses', 'jithu');
 /** Poses whose photo exists, in set order. */
-export async function availablePoses(dir = jithuPoseDir()) {
+export async function availablePoses(dir = jithuPoseDir(), persona: ThumbPersona = JITHU) {
   const files = new Set(await fs.readdir(dir).catch(() => [] as string[]));
-  return JITHU_POSES.filter((pose) => files.has(`pose-${pose.id}.png`));
+  return persona.poses.filter((pose) => files.has(`pose-${pose.id}.png`));
 }
 
 export type StickThumbText = { lines: string[]; highlight: string[]; pose: string };
@@ -106,36 +160,39 @@ export const THUMB_REVIEW_SCHEMA = {
 } as const;
 
 const about = (duo: boolean) => `this Instagram Reel${duo ? ', a Malayalam comedy sketch where Jithu explains a marketing tip to a clinic owner and loud Vackachan (an old-school achayan) argues back' : ''}. Jithu is a young Malayali marketing consultant who helps clinic owners (doctors, dentists) get more patients`;
+export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_POSES, identity: IDENTITY, light: POSE_LIGHT, about, scene: 'a dark, cinematic photo of Jithu in a clinic', rules: MANGLISH_RULES, hi: 'blue' };
+/** Where a persona's pose set lives (outside the repo: photos of a real person). */
+export const personaPoseDir = (persona: ThumbPersona) => path.join(os.homedir(), '.video-cleaner', 'stick-studio', 'poses', persona.id);
 
-export function buildThumbWriterPrompt(script: string, duo: boolean, poses: JithuPose[], notes?: string) {
+export function buildThumbWriterPrompt(script: string, duo: boolean, poses: JithuPose[], notes?: string, persona: ThumbPersona = JITHU) {
   return [
-    `Write the thumbnail headline for ${about(duo)}. The thumbnail is a dark, cinematic photo of Jithu in a clinic with a huge 2-line headline of only 2 to 4 words over the top.`,
+    `Write the thumbnail headline for ${persona.about(duo)}. The thumbnail is ${persona.scene} with a huge 2-line headline of only 2 to 4 words over the top.`,
     'The reel script:',
     `"""${script.slice(0, 5000)}"""`,
     '',
-    MANGLISH_RULES,
+    persona.rules,
     '',
     'Return:',
     '- options: 6 different headline options following the rules above. For each: lines (2 lines, top to bottom), highlight (the 1 or 2 words or numbers shown in electric blue, copied exactly from lines: usually the Malayalam word or the key number), why (the script phrase it comes from, in a few words).',
-    `- pose: the id of the photo of Jithu that fits the topic best, one of:\n${poses.map((pose) => `  ${pose.id}: ${pose.label}`).join('\n')}`,
+    `- pose: the id of the photo of ${persona.name} that fits the topic best, one of:\n${poses.map((pose) => `  ${pose.id}: ${pose.label}`).join('\n')}`,
     notes ? `\nThe owner's notes for this thumbnail (follow them): ${notes}` : '',
   ].filter(Boolean).join('\n');
 }
 
-export function buildThumbReviewPrompt(script: string, duo: boolean, candidates: HeadlineOption[], notes?: string) {
+export function buildThumbReviewPrompt(script: string, duo: boolean, candidates: HeadlineOption[], notes?: string, persona: ThumbPersona = JITHU) {
   return [
-    `You are a senior Instagram editor from Kerala, a native Malayalam speaker who writes thumbnails for top Malayali creators. Review the headline options for the thumbnail of ${about(duo)}.`,
+    `You are a senior Instagram editor from Kerala, a native Malayalam speaker who writes thumbnails for top Malayali creators. Review the headline options for the thumbnail of ${persona.about(duo)}.`,
     'The reel script:',
     `"""${script.slice(0, 5000)}"""`,
     '',
-    MANGLISH_RULES,
+    persona.rules,
     '',
     'The candidates:',
     ...candidates.map((option, i) => `${i + 1}. ${option.lines.join(' / ')}`),
     '',
     'Read each one aloud in your head. Throw out any that a Malayali would not actually say, that sound bookish, formal, translated from English or AI-written, that have a spelling or grammar mistake, that are not clear in one second, or that the script does not back up.',
     'Fix small things in the good ones (a more natural word, correct spelling, shorter). You may write a better one from the script if none is natural enough.',
-    'Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why a Malayali clinic owner would stop on it).',
+    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why ${persona.id === 'jithu' ? 'a Malayali clinic owner' : 'a Malayali business owner'} would stop on it).`,
     notes ? `\nThe owner's notes (follow them): ${notes}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -174,12 +231,13 @@ export function cleanThumbPlan(raw: unknown, poses: JithuPose[]): ThumbPlan {
 }
 
 /** The two AI passes: the writer's 6 options, then the reviewer's best 3 (the writer's first 3 if the review fails). */
-export async function planStickThumbnail(options: { script: string; duo: boolean; notes?: string; writer: TextModelChoice; reviewer: TextModelChoice; config: TextModelConfig; workDir: string; poses?: JithuPose[]; log?: (line: string) => void }): Promise<ThumbPlan> {
-  const poses = options.poses ?? await availablePoses(); if (!poses.length) throw new Error('Jithu has no thumbnail poses yet.');
+export async function planStickThumbnail(options: { script: string; duo: boolean; notes?: string; writer: TextModelChoice; reviewer: TextModelChoice; config: TextModelConfig; workDir: string; poses?: JithuPose[]; persona?: ThumbPersona; log?: (line: string) => void }): Promise<ThumbPlan> {
+  const persona = options.persona ?? JITHU;
+  const poses = options.poses ?? await availablePoses(personaPoseDir(persona), persona); if (!poses.length) throw new Error(`${persona.name} has no thumbnail poses yet.`);
   const written = cleanThumbPlan(await generateStructuredText({ choice: options.writer, config: options.config, workDir: options.workDir, outputName: 'stick-thumb-write',
-    prompt: buildThumbWriterPrompt(options.script, options.duo, poses, options.notes), schema: THUMB_WRITER_SCHEMA as unknown as Record<string, unknown> }), poses);
+    prompt: buildThumbWriterPrompt(options.script, options.duo, poses, options.notes, persona), schema: THUMB_WRITER_SCHEMA as unknown as Record<string, unknown> }), poses);
   const reviewed = await generateStructuredText({ choice: options.reviewer, config: options.config, workDir: options.workDir, outputName: 'stick-thumb-review',
-    prompt: buildThumbReviewPrompt(options.script, options.duo, written.options, options.notes), schema: THUMB_REVIEW_SCHEMA as unknown as Record<string, unknown> })
+    prompt: buildThumbReviewPrompt(options.script, options.duo, written.options, options.notes, persona), schema: THUMB_REVIEW_SCHEMA as unknown as Record<string, unknown> })
     .then((raw) => cleanHeadlineOptions(raw, 3)).catch((error) => { options.log?.(`review pass failed, using the writer's options: ${error instanceof Error ? error.message : String(error)}`); return [] as HeadlineOption[]; });
   return { pose: written.pose, options: reviewed.length ? reviewed : written.options.slice(0, 3) };
 }
@@ -216,7 +274,7 @@ export function layoutLines(lines: string[], maxChars = 20) {
  * to the width, no line more than 1.45x another), then the cut-out Jithu on top so his hair covers the lower part of
  * the last line (less when that line is Malayalam). Without a cutout the headline ends just above his head.
  */
-export function thumbnailHtml(options: { scene: string; person?: string; headTop: number; text: StickThumbText; fontsDir: string }) {
+export function thumbnailHtml(options: { scene: string; person?: string; headTop: number; text: StickThumbText; fontsDir: string; hi?: 'blue' | 'block' }) {
   const url = (file: string) => `file://${encodeURI(file)}`;
   const font = (name: string) => url(path.join(options.fontsDir, name)).replace(/\[/g, '%5B').replace(/\]/g, '%5D');
   const lines = layoutLines(options.text.lines);
@@ -232,7 +290,7 @@ html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
 #head{position:absolute;left:0;width:1080px;display:flex;flex-direction:column;align-items:center}
 .line{font-family:Head;color:#fff;line-height:.9;white-space:nowrap;letter-spacing:-.005em;text-shadow:0 4px 0 rgba(0,0,0,.18),0 14px 36px rgba(0,0,0,.55)}
 .ml{font-family:Mal;font-weight:900;font-stretch:62.5%;letter-spacing:-.01em;font-size:1.18em;line-height:.8;display:inline-block;transform:translateY(.04em)}
-.hi{color:#3B7BFF;text-shadow:0 4px 0 rgba(0,0,0,.18),0 14px 36px rgba(0,0,0,.55),0 0 34px rgba(59,123,255,.35)}
+${options.hi === 'block' ? '.hi{color:#0B0B0C;background:#fff;text-shadow:none;display:inline-block;line-height:1;padding:.06em .14em .02em;border-radius:.06em;box-shadow:0 14px 36px rgba(0,0,0,.55)} .line+.line{margin-top:.16em}' : '.hi{color:#3B7BFF;text-shadow:0 4px 0 rgba(0,0,0,.18),0 14px 36px rgba(0,0,0,.55),0 0 34px rgba(59,123,255,.35)}'}
 .person{filter:drop-shadow(0 -4px 18px rgba(0,0,0,.45))}
 </style></head><body>
 <img class="l bg" src="${url(options.scene)}">
@@ -292,12 +350,13 @@ export function preparePose(id: string, ffmpegBin: string, dir = jithuPoseDir())
 }
 
 /** Set the headline on the pose and save a 1080x1920 JPEG at `output` (a few seconds; no AI). */
-export async function composeStickThumbnail(options: { chromeBin: string; ffmpegBin: string; text: StickThumbText; output: string; workDir: string; poseDir?: string; fontsDir?: string }) {
-  const pose = await preparePose(options.text.pose, options.ffmpegBin, options.poseDir);
+export async function composeStickThumbnail(options: { chromeBin: string; ffmpegBin: string; text: StickThumbText; output: string; workDir: string; poseDir?: string; fontsDir?: string; persona?: ThumbPersona }) {
+  const persona = options.persona ?? JITHU;
+  const pose = await preparePose(options.text.pose, options.ffmpegBin, options.poseDir ?? personaPoseDir(persona));
   const work = await fs.mkdtemp(path.join(options.workDir, 'thumb-'));
   try {
     const page = path.join(work, 'thumbnail.html'); const png = path.join(work, 'thumbnail.png');
-    await fs.writeFile(page, thumbnailHtml({ ...pose, text: options.text, fontsDir: options.fontsDir ?? FONTS_DIR }));
+    await fs.writeFile(page, thumbnailHtml({ ...pose, text: options.text, fontsDir: options.fontsDir ?? FONTS_DIR, hi: persona.hi }));
     await exec(options.chromeBin, ['--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files', `--user-data-dir=${path.join(work, 'chrome')}`,
       '--window-size=1080,1920', '--virtual-time-budget=4000', `--screenshot=${png}`, `file://${encodeURI(page)}`], { timeout: 120_000 });
     await exec(options.ffmpegBin, ['-v', 'error', '-y', '-i', png, '-q:v', '2', options.output], { timeout: 60_000 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type ReelSource, type StickCaption, type StickPicturesState, type StickThumb, type StickPlanState, type StudioInfo } from '../api';
+import { api, setStudioAccount, type ReelSource, type StickCaption, type StickPicturesState, type StickThumb, type StickPlanState, type StudioInfo } from '../api';
 import { chooseFiles, uploadAll } from '../device-files';
 import type { StickDraft, StickRender, StickTheme } from '../../server/stick-reel';
 import type { NarrationJob, StickScript, StickStudioSettings } from '../../server/stick-narration';
@@ -8,15 +8,24 @@ import { SceneEditor } from './SceneEditor';
 import { StudioSettings } from './StudioSettings';
 import '../phone/phone.css';
 import './stick.css';
+import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from '../phone/DirectorNotes';
 
 /**
  * Stick-figure reels in the PractiReel phone look. Two ways in:
  *  - Write it for me: concept -> AI script -> owner approves/edits -> AI Malayalam voice -> video
  *  - Use my recording: upload a voiceover or a video with sound -> video
+ *  - My face + my voice (owner): idea or link -> script -> cloned voice -> hybrid AI reel (stick hook, talking head, pictures)
  * Both end in the same pipeline: captions + AI scene plan (background) -> render -> edit & render again.
  */
 
-type Flow = { concept: string; seconds: number; duo?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number };
+type Flow = { concept: string; seconds: number; duo?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
+  /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
+  myFace?: string; faces?: number; sticks?: number; pictures?: boolean;
+  /** The owner's own clips/photos for the hybrid reel; note = where to use it ('' = the director decides). */
+  media?: OwnItem[];
+  /** "Tell the director" (optional, after the voice is approved): notes + screenshots for the planner. */
+  director?: DirectorDraft };
+type OwnItem = { uploadId: string; name: string; kind: 'video' | 'image'; note: string };
 type View = 'home' | 'write' | 'script' | 'voice' | 'reel' | 'settings';
 type StickData = { draft: StickDraft; render: StickRender | null; duration: number; audioUrl: string; customMusic: boolean; facePacks: string[]; themes: StickTheme[]; planned?: boolean; chain?: boolean; plan: StickPlanState; pictures: StickPicturesState; assetBase: string; caption: StickCaption | null; thumbnail: StickThumb | null; postedAt: string | null };
 
@@ -26,11 +35,18 @@ const AUTO_KEY = 'practireel:stickAuto';
 const LENGTHS = [30, 45, 60, 90];
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const loadFlow = (): Flow => { try { return { concept: '', seconds: 0, ...JSON.parse(localStorage.getItem(FLOW_KEY) || '{}') }; } catch { return { concept: '', seconds: 0 }; } };
+/** ?start=myface:<account> or ?start=ai from the Home screen. */
+const startFrom = (value: string | null) => { if (!value) return null; const face = value.match(/^myface:([\w-]{1,64})$/); return face ? { myFace: face[1] } : value === 'ai' ? { myFace: undefined } : null; };
 const wordsOf = (lines: string[]) => lines.join(' ').split(/\s+/).filter(Boolean).length;
 
 export function StickStudio() {
   const [info, setInfo] = useState<StudioInfo | null>(null);
-  const [flow, setFlowState] = useState<Flow>(() => { const shared = new URLSearchParams(window.location.search).get('link'); return shared ? { concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared } : loadFlow(); });
+  const [flow, setFlowState] = useState<Flow>(() => {
+    const params = new URLSearchParams(window.location.search); const shared = params.get('link'); const start = startFrom(params.get('start'));
+    if (shared) return { concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared };
+    if (start) { const next: Flow = { concept: '', seconds: loadFlow().seconds, mode: 'idea', ...(start.myFace ? { myFace: start.myFace } : {}) }; localStorage.setItem(FLOW_KEY, JSON.stringify(next)); return next; }
+    return loadFlow();
+  });
   // Opened from "My reels" (?project=<id>): show that stick reel.
   const [projectId, setProjectId] = useState(() => {
     const opened = new URLSearchParams(window.location.search).get('project');
@@ -44,6 +60,12 @@ export function StickStudio() {
       localStorage.removeItem(PROJECT_KEY); localStorage.removeItem(AUTO_KEY);
       localStorage.setItem(FLOW_KEY, JSON.stringify({ concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared }));
       window.history.replaceState(null, '', '/?mode=stick-reel');
+      return 'write';
+    }
+    if (new URLSearchParams(window.location.search).get('ready')) { localStorage.removeItem(PROJECT_KEY); localStorage.removeItem(AUTO_KEY); return 'home'; }
+    if (startFrom(new URLSearchParams(window.location.search).get('start'))) {
+      // Opened from a Home button ("My face + my voice", "Stick-figure reel"): straight to writing a new reel.
+      localStorage.removeItem(PROJECT_KEY); localStorage.removeItem(AUTO_KEY); window.history.replaceState(null, '', '/?mode=stick-reel');
       return 'write';
     }
     const f = loadFlow();
@@ -66,7 +88,8 @@ export function StickStudio() {
   const show = (next: View) => { setError(''); setView(next); window.scrollTo(0, 0); };
   const openSettings = () => { setBack(view); show('settings'); };
 
-  useEffect(() => { void api.studio().then(setInfo).catch((err) => setError(message(err))); }, []);
+  setStudioAccount(flow.myFace ?? '');
+  useEffect(() => { setStudioAccount(flow.myFace ?? ''); void api.studio().then(setInfo).catch((err) => setError(message(err))); }, [flow.myFace]);
 
   // Script job (write / rewrite) runs in the background; poll it.
   useEffect(() => {
@@ -133,7 +156,7 @@ export function StickStudio() {
 
   const useSource = flow.mode === 'link' && flow.source;
   const writeScript = (withFeedback?: boolean) => act('Starting…', async () => {
-    const { job } = await api.writeScript({ concept: flow.concept, seconds, ...(flow.duo ? { duo: true } : {}), ...(useSource ? { source: flow.source } : {}), ...(withFeedback && flow.script ? { feedback, previous: flow.script } : {}) });
+    const { job } = await api.writeScript({ concept: flow.concept, seconds, ...(flow.duo && !flow.myFace ? { duo: true } : {}), ...(useSource ? { source: flow.source } : {}), ...(withFeedback && flow.script ? { feedback, previous: flow.script } : {}) });
     setFlow({ scriptJobId: job.id, ...(withFeedback ? {} : { script: undefined }) });
     show('script');
   });
@@ -142,7 +165,7 @@ export function StickStudio() {
     if (!flow.script) return;
     const duo = flow.script.duo?.map((line) => ({ ...line, text: line.text.trim() })).filter((line) => line.text);
     const script = duo ? { ...flow.script, duo, lines: duo.map((line) => line.text) } : { ...flow.script, lines: flow.script.lines.map((line) => line.trim()).filter(Boolean) };
-    const { job } = await api.narrate(script);
+    const { job } = await api.narrate(script, Boolean(flow.myFace));
     setNarration(job);
     setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined });
     show('voice');
@@ -158,17 +181,45 @@ export function StickStudio() {
     if (flow.script?.duo?.length && flow.narrationJobId) {
       // Duo: the dialogue's own scenes and timings go on the draft; the director then adds the set and B-roll.
       await api.duoDraft(project.id, flow.narrationJobId);
-      await api.planStick(project.id, { brief, auto: true });
+      await api.planStick(project.id, { brief, auto: true, director: directorBody(flow.director) });
       setProjectId(project.id); show('reel'); return;
     }
     const draft: StickDraft = studio ? { ...current.draft, style: studio.look, themeId: studio.themeId, faces: studio.faces, music: studio.music, sfx: studio.sfx, useOpenverse: studio.useOpenverse, ...(studio.badge ? { badge: studio.badge } : {}) } : current.draft;
     await api.saveStick(project.id, draft);
-    await api.planStick(project.id, { brief, themeId: draft.themeId, auto: true }); // the server goes on to pictures + render by itself
+    await api.planStick(project.id, { brief, themeId: draft.themeId, auto: true, director: directorBody(flow.director) }); // the server goes on to pictures + render by itself
     localStorage.setItem(PROJECT_KEY, project.id);
+    setFlow({ director: undefined }); // used up by this reel
     setProjectId(project.id); show('reel');
   }
 
+  /** "My face + my voice": the approved cloned voice -> hybrid AI reel; its progress shows in the reel page. */
+  const startHybrid = () => act('Starting the reel…', async () => {
+    if (!flow.narrationJobId) return;
+    const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
+      hybrid: { talking: { count: flow.faces ?? 4 }, broll: { on: flow.pictures ?? true }, stick: { maxScenes: flow.sticks ?? 3 } },
+      media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) });
+    const keep: Flow = { concept: '', seconds: flow.seconds };
+    localStorage.setItem(FLOW_KEY, JSON.stringify(keep)); setFlowState(keep);
+    window.location.href = `/?phone=1#reel-${encodeURIComponent(id)}`;
+  });
+
+  /** Your own clips/photos for the hybrid reel: the chooser must open inside the click, so no await before it. */
+  const addOwnMedia = async () => {
+    const files = await chooseFiles('image/*,video/*,.jpg,.jpeg,.png,.heic,.webp,.mov,.mp4,.m4v', true);
+    if (!files.length) return;
+    const room = 12 - (flow.media?.length ?? 0);
+    if (room <= 0) { setError('Up to 12 clips and photos per reel.'); return; }
+    await act('Uploading…', async () => {
+      const chosen = files.slice(0, room); const ids = await uploadAll(chosen, setBusy);
+      const added: OwnItem[] = chosen.map((file, i) => ({ uploadId: ids[i], name: file.name, kind: file.type.startsWith('video') || /\.(mov|mp4|m4v|webm|mkv)$/i.test(file.name) ? 'video' : 'image', note: '' }));
+      setFlowState((current) => { const next = { ...current, media: [...(current.media ?? []), ...added] }; localStorage.setItem(FLOW_KEY, JSON.stringify(next)); return next; });
+    });
+  };
+  const setOwnNote = (uploadId: string, note: string) => setFlow({ media: (flow.media ?? []).map((item) => item.uploadId === uploadId ? { ...item, note } : item) });
+  const removeOwn = (uploadId: string) => setFlow({ media: (flow.media ?? []).filter((item) => item.uploadId !== uploadId) });
+
   const fromRecording = async () => {
+    if (flow.myFace) setFlow({ myFace: undefined });
     const files = await chooseFiles('audio/*,video/*,.mp3,.wav,.m4a,.aac,.mov,.mp4,.m4v,.webm,.mkv', false);
     if (!files.length) return;
     await act('Uploading…', async () => { const [uploadId] = await uploadAll(files, setBusy); setBusy('Setting up…'); await startVideo(uploadId); });
@@ -184,6 +235,17 @@ export function StickStudio() {
   const stopScript = () => { if (flow.scriptJobId) void api.cancelStudioJob('script', flow.scriptJobId).catch(() => undefined); setFlow({ scriptJobId: undefined }); if (!flow.script) show('write'); };
   const stopVoice = () => { if (flow.narrationJobId) void api.cancelStudioJob('narrate', flow.narrationJobId).catch(() => undefined); setNarration(null); setFlow({ narrationJobId: undefined, uploadId: undefined, voiceUrl: undefined }); show('script'); };
 
+  function openReady(item: { id: string; title: string; lines: string[]; myFace?: string }) {
+    const seconds_ = flow.seconds; newReel();
+    setFlow({ seconds: seconds_, mode: 'idea', concept: item.title, script: { title: item.title, lines: item.lines }, ...(item.myFace ? { myFace: item.myFace } : {}) });
+    void api.removeReadyScript(item.id).catch(() => undefined); show('script');
+  }
+  // Opened from the phone Home "Ready script" card (?ready=<id>).
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('ready'); if (!id) return;
+    window.history.replaceState(null, '', '/?mode=stick-reel');
+    void api.readyScripts().then((r) => { const item = r.scripts.find((s_) => s_.id === id); if (item) openReady(item); else setError('That ready script was already opened.'); }).catch((err) => setError(message(err)));
+  }, []);
   function newReel() {
     stopFlowJobs();
     localStorage.removeItem(PROJECT_KEY); localStorage.removeItem(AUTO_KEY);
@@ -193,7 +255,7 @@ export function StickStudio() {
   }
 
   const soloVoice = info?.voices.find((v) => v.id === info.settings.voice)?.label ?? info?.settings.voice ?? '';
-  const voiceLabel = flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
+  const voiceLabel = flow.myFace ? 'Your own voice (Gemini → your ElevenLabs clone)' : flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
   const header = (title: string, onBack?: () => void, backLabel = 'Back') => (
     <>
       <div className="pr-top">
@@ -219,8 +281,7 @@ export function StickStudio() {
     <div className="pr">
       {view === 'home' && (
         <main className="pr-page">
-          {header('Stick-figure reels')}
-          <p className="muted">Your face on a stick figure that acts out the reel, with cards and captions.</p>
+          {header('New reel')}
           {(flow.script || flow.narrationJobId || flow.scriptJobId || flow.sourceJobId || flow.source) && (
             <div className="pr-inprogress">
               <button type="button" className="st-plain" onClick={() => show(flow.narrationJobId ? 'voice' : flow.script || flow.scriptJobId ? 'script' : 'write')}>
@@ -230,20 +291,23 @@ export function StickStudio() {
               <button type="button" className="pr-btn small text" onClick={newReel}>Discard</button>
             </div>
           )}
-          <button type="button" className="st-choice" onClick={() => { if (flow.script || flow.narrationJobId) newReel(); setFlow({ mode: 'idea' }); show('write'); }}>
-            <span className="kind">New · AI voice</span>
-            <strong>Write it for me</strong>
-            <span>Tell the idea. AI writes the script, you approve it, a Malayalam male voice reads it, and the video is made.</span>
-          </button>
-          <button type="button" className="st-choice" onClick={() => { const seconds_ = flow.seconds; newReel(); setFlow({ seconds: seconds_, mode: 'link' }); show('write'); }}>
-            <span className="kind">New · from a reel you liked</span>
-            <strong>From an Instagram or YouTube link</strong>
-            <span>Paste a link. The AI watches it, then writes your own version for you to approve.</span>
+          <ReadyScripts onOpen={openReady} />
+          {(info?.faceVoiceAccounts ?? []).map((account) => (
+            <button key={account.id} type="button" className="st-choice" onClick={() => { const seconds_ = flow.seconds; newReel(); setFlow({ seconds: seconds_, mode: 'idea', myFace: account.id }); show('write'); }}>
+              <span className="kind">Your face + your voice{(info?.faceVoiceAccounts?.length ?? 0) > 1 ? ` · ${account.name}` : ''}</span>
+              <strong>My face + my voice</strong>
+              <span>Type an idea or paste a link. You approve the script, it is read in your voice, and the reel is made.</span>
+            </button>
+          ))}
+          <button type="button" className="st-choice" onClick={() => { const seconds_ = flow.seconds; newReel(); setFlow({ seconds: seconds_, mode: 'idea', myFace: undefined }); show('write'); }}>
+            <span className="kind">AI voice</span>
+            <strong>Stick-figure reel</strong>
+            <span>Type an idea or paste an Instagram / YouTube link. You approve the script, an AI voice reads it, and the reel is made.</span>
           </button>
           <button type="button" className="st-choice" disabled={Boolean(busy)} onClick={() => void fromRecording()}>
-            <span className="kind">Your voice</span>
+            <span className="kind">Your recording</span>
             <strong>Use my recording</strong>
-            <span>Upload a voiceover or a video with sound. We'll use your voice as it is.</span>
+            <span>Upload a voiceover or a video with sound; the stick figure acts it out.</span>
           </button>
           {busy && <p className="pr-info">{busy}</p>}
           {error && <p className="pr-error">{error}</p>}
@@ -254,16 +318,16 @@ export function StickStudio() {
 
       {view === 'write' && (
         <main className="pr-page">
-          {header(flow.mode === 'link' ? 'Make it from a reel' : 'What is the reel about?', () => show('home'))}
+          {header(flow.myFace ? 'My face + my voice' : flow.mode === 'link' ? 'Make it from a reel' : 'What is the reel about?', () => show('home'))}
           <div className="pr-chips">
             <button type="button" className={`pr-chip${flow.mode !== 'link' ? ' on' : ''}`} onClick={() => { if (flow.mode === 'link') setFlow({ mode: 'idea', concept: '' }); }}>Type an idea</button>
             <button type="button" className={`pr-chip${flow.mode === 'link' ? ' on' : ''}`} onClick={() => { if (flow.mode !== 'link') setFlow({ mode: 'link', concept: '' }); }}>From a link</button>
           </div>
-          <div className="pr-chips">
+          {!flow.myFace && <div className="pr-chips">
             <button type="button" className={`pr-chip${!flow.duo ? ' on' : ''}`} onClick={() => setFlow({ duo: false })}>Solo (Jithu)</button>
             <button type="button" className={`pr-chip${flow.duo ? ' on' : ''}`} onClick={() => setFlow({ duo: true })}>Comedy: Jithu &amp; Vackachan</button>
-          </div>
-          {flow.duo && <small className="muted">Vackachan, the Kottayam achayan, hijacks the reel and teaches it his way. Jithu speaks with his usual Gemini voice, Vackachan with ElevenLabs v3.</small>}
+          </div>}
+          {flow.duo && !flow.myFace && <small className="muted">Vackachan, the Kottayam achayan, hijacks the reel and teaches it his way. Jithu speaks with his usual Gemini voice, Vackachan with ElevenLabs v3.</small>}
           {flow.mode === 'link' && (
             <section className="pr-card pr-options">
               <label className="pr-field">Instagram or YouTube link
@@ -376,6 +440,36 @@ export function StickStudio() {
                 <audio className="st-audio" src={flow.voiceUrl} controls preload="metadata" />
                 <small className="muted">{voiceLabel}{flow.voiceSeconds ? ` · ${flow.voiceSeconds.toFixed(0)} s` : ''}</small>
               </section>
+              {flow.myFace ? (
+                <section className="pr-card pr-options">
+                  <strong>What goes in the reel</strong>
+                  <small className="muted">It always opens with a stick-figure scene as the hook.</small>
+                  <div className="pr-field">Your talking face<div className="pr-chips">
+                    {[2, 3, 4, 6].map((n) => <button key={n} type="button" className={`pr-chip${(flow.faces ?? 4) === n ? ' on' : ''}`} onClick={() => setFlow({ faces: n })}>{n} short times</button>)}
+                  </div></div>
+                  <div className="pr-field">Stick-figure scenes (with the hook)<div className="pr-chips">
+                    {[1, 2, 3, 5].map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? 3) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n}</button>)}
+                  </div></div>
+                  <div className="pr-field">Pictures (ChatGPT)<div className="pr-chips">
+                    <button type="button" className={`pr-chip${(flow.pictures ?? true) ? ' on' : ''}`} onClick={() => setFlow({ pictures: true })}>On</button>
+                    <button type="button" className={`pr-chip${(flow.pictures ?? true) ? '' : ' on'}`} onClick={() => setFlow({ pictures: false })}>Off</button>
+                  </div></div>
+                  <div className="pr-field">Your own clips &amp; photos (optional)
+                    <small className="muted">Real B-roll, screen recordings, shop photos. Every one gets used. Say where, or leave it blank and the AI picks the spot. Clip sound is muted.</small>
+                    {(flow.media ?? []).map((item, i) => (
+                      <div key={item.uploadId} className="st-own">
+                        <div className="st-own-head">
+                          <span>{item.kind === 'video' ? '🎬' : '🖼️'} {i + 1}. {item.name}</span>
+                          <button type="button" className="pr-btn small text" onClick={() => removeOwn(item.uploadId)} aria-label={`Remove ${item.name}`}>Remove</button>
+                        </div>
+                        <input type="text" value={item.note} maxLength={300} placeholder="Where to use it, e.g. when I say ‘500 reviews’ (optional)"
+                          onChange={(e) => setOwnNote(item.uploadId, e.target.value)} />
+                      </div>
+                    ))}
+                    <button type="button" className="pr-btn small" style={{ alignSelf: 'flex-start' }} disabled={Boolean(busy) || (flow.media?.length ?? 0) >= 12} onClick={() => void addOwnMedia()}>+ Add clips or photos</button>
+                  </div>
+                </section>
+              ) : (
               <details className="pr-card st-more">
                 <summary>Try another voice</summary>
                 <div className="pr-row">
@@ -387,9 +481,12 @@ export function StickStudio() {
                 </div>
                 <small className="muted">Becomes your default voice.</small>
               </details>
+              )}
+              {/* Hybrid reels take screenshots in "Your own clips & photos" above, so only notes here. */}
+              <DirectorNotes value={flow.director ?? emptyDirector()} onChange={(director) => setFlow({ director })} pictures={!flow.myFace} disabled={Boolean(busy)} />
               {error && <p className="pr-error">{error}</p>}
               <button type="button" className="pr-btn primary block" disabled={Boolean(busy)}
-                onClick={() => void act('Setting up the video…', () => startVideo(flow.uploadId!, [flow.script?.title, flow.concept].filter(Boolean).join('. ')))}>
+                onClick={() => void (flow.myFace ? startHybrid() : act('Setting up the video…', () => startVideo(flow.uploadId!, [flow.script?.title, flow.concept].filter(Boolean).join('. '))))}>
                 {busy || 'Sounds good, make the video'}
               </button>
             </>
@@ -600,23 +697,38 @@ function RecentVoices({ onOpen }: { onOpen: (voice: { id: string; script: StickS
   );
 }
 
-/** Every stick reel made on this computer, newest first. */
+/** The latest reels made here (stick and "my face + my voice"), newest first; the full list is My reels in the app. */
 function MyReels({ onOpen }: { onOpen: (id: string) => void }) {
   const [reels, setReels] = useState<Awaited<ReturnType<typeof api.stickReels>>['reels'] | null>(null);
   useEffect(() => { void api.stickReels().then((r) => setReels(r.reels)).catch(() => setReels([])); }, []);
   if (!reels?.length) return null;
-  const pill = { planning: ['making', 'Planning'], pictures: ['making', 'Pictures'], rendering: ['making', 'Rendering'], ready: ['ready', 'Ready'], failed: ['failed', 'Stopped'], draft: ['posted', 'Draft'] } as const;
+  const pill = { planning: ['making', 'Making'], pictures: ['making', 'Making'], rendering: ['making', 'Making'], ready: ['ready', 'Ready'], failed: ['failed', 'Stopped'], draft: ['posted', 'Draft'] } as const;
+  const open = (reel: (typeof reels)[number]) => { if (reel.kind === 'hybrid') window.location.href = `/?phone=1#reel-${encodeURIComponent(reel.id)}`; else onOpen(reel.id); };
   return (
     <section className="pr-section">
-      <span className="pr-label">My stick reels</span>
-      {reels.map((reel) => (
-        <button key={reel.id} type="button" className="pr-reel" onClick={() => onOpen(reel.id)}>
-          <span className="pr-thumb" aria-hidden="true">🎬</span>
+      <div className="pr-row" style={{ justifyContent: 'space-between' }}><span className="pr-label">Recent reels</span><a className="pr-btn small text" href="/?phone=1#reels">All reels ›</a></div>
+      {reels.slice(0, 5).map((reel) => { const [cls, text] = reel.postedAt ? ['posted', '✓ Posted'] : pill[reel.state]; return (
+        <button key={reel.id} type="button" className="pr-reel" onClick={() => open(reel)}>
+          <span className="pr-thumb" aria-hidden="true">{reel.kind === 'hybrid' ? '🧑' : '🎬'}</span>
           <span className="meta"><strong>{reel.name}</strong><small className="muted">{new Date(reel.updatedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })} · {Math.round(reel.duration)} s</small>
-            <span className={`pr-pill ${pill[reel.state][0]}`} style={{ alignSelf: 'flex-start' }}>{pill[reel.state][1]}</span></span>
+            <span className={`pr-pill ${cls}`} style={{ alignSelf: 'flex-start' }}>{text}</span></span>
           <span aria-hidden="true">›</span>
         </button>
-      ))}
+      ); })}
     </section>
   );
+}
+
+/** Scripts written outside the app (e.g. by Claude), waiting at the script step: tap to review, then make the voice. */
+function ReadyScripts({ onOpen }: { onOpen: (item: { id: string; title: string; lines: string[]; myFace?: string }) => void }) {
+  const [items, setItems] = useState<Array<{ id: string; title: string; lines: string[]; myFace?: string }>>([]);
+  useEffect(() => { void api.readyScripts().then((r) => setItems(r.scripts)).catch(() => undefined); }, []);
+  if (!items.length) return null;
+  return (<>{items.map((item) => (
+    <button key={item.id} type="button" className="st-choice" onClick={() => onOpen(item)}>
+      <span className="kind">Ready script{item.myFace ? ' · your face + your voice' : ''}</span>
+      <strong>{item.title}</strong>
+      <span>{item.lines.length} lines · tap to check the script, then make the voice.</span>
+    </button>
+  ))}</>);
 }

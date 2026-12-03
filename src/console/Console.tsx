@@ -304,6 +304,7 @@ function CustomerPage({ data, id, initialTab, act }: { data: ConsoleData; id: st
         <PlanCard workspace={workspace} act={act} />
         <EnginesCard workspace={workspace} allowed={data.allowedProfiles} act={act} />
         {workspace.id !== 'personal' && <ReelTypesCard workspace={workspace} act={act} />}
+        <ReelSpeedCard workspace={workspace} act={act} />
         <UsageCard workspace={workspace} />
         {workspace.id !== 'personal' && <LoginsCard workspace={workspace} act={act} />}
       </div>}
@@ -334,6 +335,20 @@ function PlanCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: (
         onBlur={() => { if (limit !== String(workspace.reelsPerMonth ?? '')) void act(async () => { await api.updateWorkspace(workspace.id, { reelsPerMonth: Number(limit) || 0 }); return 'Monthly reels saved.'; }); }} /></label>
       {workspace.reelsPerMonth ? <button type="button" className="oc-btn primary block" onClick={() => void act(async () => { await api.addExtraReels(workspace.id, 5); return `Added 5 reels for ${workspace.name} this month.`; })}>Add 5 reels this month</button> : null}
       <small className="oc-muted">Extra reels are for this month only. Their phone gets a notification.</small>
+    </section>
+  );
+}
+
+function ReelSpeedCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
+  const current = workspace.reelSpeed ?? (workspace.id === 'ananthu' ? 1.15 : 1);
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head"><h2>Reel speed</h2><small className="oc-muted">{current === 1 ? 'As recorded' : `${current}x`}</small></div>
+      <div className="oc-segment" role="radiogroup" aria-label="Reel speed">{[1, 1.05, 1.1, 1.15, 1.2].map((speed) => (
+        <button key={speed} type="button" role="radio" aria-checked={current === speed} className={current === speed ? 'on' : ''}
+          onClick={() => current !== speed && void act(async () => { await api.updateWorkspace(workspace.id, { reelSpeed: speed }); return `${workspace.name}'s new reels will come out at ${speed === 1 ? 'normal speed' : `${speed}x`}.`; })}>{speed === 1 ? '1x' : `${speed}x`}</button>
+      ))}</div>
+      <small className="oc-muted">Every new reel of this account is finished at this speed (voice keeps its pitch). Finished reels keep theirs; they can still change it on the reel screen.</small>
     </section>
   );
 }
