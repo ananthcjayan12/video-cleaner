@@ -130,3 +130,10 @@ test('reel speed: Ananthu 1.15x and everyone else 1x until the owner picks one',
   assert.throws(() => updateWorkspace(data, 'a', { reelSpeed: 3 }), /Speed must be one of/);
   assert.equal(memberRoute('POST', '/api/director/voice-note').allowed, true);
 });
+
+test('member routes: "Tell us what to change" and "Redo scenes" on their own reels', () => {
+  for (const [method, path] of [['POST', '/api/projects/p1/auto/feedback'], ['POST', '/api/projects/p1/auto/feedback/apply'], ['POST', '/api/projects/p1/auto/scenes/redo'],
+    ['GET', '/api/projects/p1/auto/scenes'], ['GET', '/api/projects/p1/auto/scenes/pixar-01/thumb']] as const) assert.deepEqual(memberRoute(method, path), { allowed: true, projectId: 'p1' }, path);
+  assert.equal(memberRoute('POST', '/api/projects/p1/auto/effects').allowed, false, 'effects stay owner-only');
+  assert.equal(memberRoute('GET', '/api/projects/p1/auto/feedback').allowed, false);
+});

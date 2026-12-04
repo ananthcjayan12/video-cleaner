@@ -100,7 +100,7 @@ const SCHEMA = obj({
   transitions: { type: 'array', items: obj({ sceneId: S, kind: { type: 'string', enum: BROLL_TRANSITIONS }, title: S }, ['sceneId', 'kind']) },
 });
 
-export function buildMotionPrompt(options: { words: Array<{ id: string; text: string; at: number }>; broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string; category?: 'healthcare' | 'business'; hybrid?: HybridVisual[] } & MotionExtras) {
+export function buildMotionPrompt(options: { words: Array<{ id: string; text: string; at: number }>; broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string; category?: 'healthcare' | 'business'; hybrid?: HybridVisual[]; notes?: string } & MotionExtras) {
   const freebies = options.freebies ?? []; const mascots = options.mascots ?? [];
   // One line per sentence (or 12 words), starting with the reel time of its first word.
   const lines: string[] = []; let line: string[] = []; let lineAt = 0;
@@ -168,6 +168,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     ...(options.broll.length ? options.broll.map((scene) => `- ${scene.id}: ${scene.start.toFixed(1)}-${scene.end.toFixed(1)} s${scene.title ? ` (${scene.title})` : ''}`) : ['- none']),
     '',
     ...hybridRules,
+    ...(options.notes ? ['', `${options.notes}\n(For the on-screen text, titles, hook, punch words, checklists, sounds and captions: follow these directions over your own taste.)`] : []),
     '',
     'TALK (wordId:word, with the reel time of each line). Every wordId you return must be copied exactly from here:',
     ...lines,
@@ -238,11 +239,11 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
 /** Ask the planning engine for the motion plan. Times in the prompt are on the edited reel. */
 export async function planReelMotion(options: {
   textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; words: Word[]; ranges: EditRange[];
-  broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string; category?: 'healthcare' | 'business'; extras?: MotionExtras; hybrid?: HybridVisual[];
+  broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string; category?: 'healthcare' | 'business'; extras?: MotionExtras; hybrid?: HybridVisual[]; notes?: string;
 }) {
   const kept = options.words.map((word, i) => ({ id: word.id, text: word.text, at: editedTime(options.words, options.ranges, i) }))
     .filter((word): word is { id: string; text: string; at: number } => word.at !== undefined);
-  const prompt = buildMotionPrompt({ words: kept, broll: options.broll, duration: options.duration, field: options.field, clinic: options.clinic, category: options.category, hybrid: options.hybrid, ...options.extras });
+  const prompt = buildMotionPrompt({ words: kept, broll: options.broll, duration: options.duration, field: options.field, clinic: options.clinic, category: options.category, hybrid: options.hybrid, notes: options.notes, ...options.extras });
   const raw = await generateStructuredText({ choice: options.choice, config: options.textConfig, workDir: options.workDir, prompt, schema: SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-motion-plan' });
   const plan = validateMotionPlan(raw, new Set(kept.map((word) => word.id)), options.broll.map((scene) => scene.id), options.extras);
   await saveReelMotion(options.workDir, plan);

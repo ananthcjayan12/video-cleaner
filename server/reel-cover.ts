@@ -129,6 +129,18 @@ export async function clinicCoverStyle(workspaceId: string | undefined): Promise
 }
 
 /**
+ * The style a reel's cover is made in: the one asked for, unless the clinic turned it off ("coverStyles" in theme.json,
+ * e.g. Rebirth has no 'split': owner, 2026-12-04, it did not look good for them); then the clinic's default.
+ */
+export async function allowedCoverStyle(workspaceId: string | undefined, wanted?: CoverStyle): Promise<CoverStyle> {
+  const fallback = await clinicCoverStyle(workspaceId);
+  if (!wanted || !workspaceId) return wanted ?? fallback;
+  const theme = await fs.readFile(path.join(brandDir(workspaceId), 'theme.json'), 'utf8').then((text) => JSON.parse(text) as { coverStyles?: unknown }, () => null);
+  const allowed = Array.isArray(theme?.coverStyles) ? theme.coverStyles.filter(isCoverStyle) : [];
+  return !allowed.length || allowed.includes(wanted) ? wanted : fallback;
+}
+
+/**
  * How a clinic set up in Brand setup is described on covers (brands/<id>/clinic.json + theme.json). Without
  * clinic.json the wording stays SmileCraft's (her, a dentist's clinic in Kerala, teal and mint).
  */

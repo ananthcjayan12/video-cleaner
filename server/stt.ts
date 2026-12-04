@@ -6,7 +6,9 @@ import { recordUsage } from './usage.js';
 
 /** Speech-to-text returns the project's transcript.json word schema: { id, text, start, end } in source seconds. */
 export type SttProvider = 'gemini' | 'elevenlabs';
-export type Transcript = { text: string; words: Word[]; language?: string; provider: SttProvider; model: string };
+export type Transcript = { text: string; words: Word[]; language?: string; provider: SttProvider; model: string;
+  /** Word times from ElevenLabs forced alignment (Gemini's own times are only ~±0.3-0.8 s). */
+  aligned?: 'elevenlabs' };
 export type SttConfig = {
   provider: SttProvider; ffmpegBin: string; workDir: string;
   geminiApiKey?: string; geminiModel?: string; elevenLabsApiKey?: string;
@@ -158,6 +160,70 @@ async function transcribeElevenLabs(audioPath: string, config: SttConfig): Promi
   return { text: raw.text ?? words.map((word) => word.text).join(' '), words, language: raw.language_code, provider: 'elevenlabs', model: 'scribe_v2' };
 }
 
-export function transcribeAudio(audioPath: string, config: SttConfig) {
-  return config.provider === 'gemini' ? transcribeGemini(audioPath, config) : transcribeElevenLabs(audioPath, config);
+/**
+ * Gemini writes the words (English words stay in English letters), ElevenLabs forced alignment times them (owner, 2026-12-03).
+ * Gemini's times ran up to 0.8 s early, so the cutter ended kept sentences before their last syllables; ElevenLabs'
+ * alignment and its own Scribe agreed on every word within 0.02 s. If the alignment fails, Gemini's times stay.
+ */
+export async function transcribeAudio(audioPath: string, config: SttConfig & { onNote?: (line: string) => void }) {
+  if (config.provider !== 'gemini') return transcribeElevenLabs(audioPath, config);
+  const transcript = await transcribeGemini(audioPath, config);
+  if (!config.elevenLabsApiKey) return transcript;
+  try {
+    const timed = await alignWords(audioPath, transcript.words, { apiKey: config.elevenLabsApiKey, ffmpegBin: config.ffmpegBin, workDir: config.workDir });
+    config.onNote?.(`ElevenLabs timed ${timed.matched} of ${transcript.words.length} words`);
+    return { ...transcript, words: timed.words, aligned: 'elevenlabs' as const };
+  } catch (error) {
+    config.onNote?.(`ElevenLabs word timing failed, using Gemini's times: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
+    return transcript;
+  }
+}
+
+const normWord = (text: string) => text.toLowerCase().normalize('NFC').replace(/[\s.,!?;:"'“”‘’()\[\]…-]+/g, '');
+
+/** Pairs Gemini's words with the aligner's words in order; a word the aligner split or merged keeps its Gemini times. */
+export function mergeAlignedTimes(words: Word[], aligned: Array<{ text: string; start: number; end: number }>) {
+  const out: Word[] = words.map((word) => ({ ...word })); let matched = 0;
+  if (aligned.length === words.length) {
+    aligned.forEach((a, i) => { out[i].start = a.start; out[i].end = a.end; }); matched = words.length;
+  } else {
+    let j = 0;
+    for (let i = 0; i < words.length && j < aligned.length; i += 1) {
+      const want = normWord(words[i].text);
+      let k = j; while (k < Math.min(aligned.length, j + 4) && normWord(aligned[k].text) !== want) k += 1;
+      if (k < aligned.length && k < j + 4 && normWord(aligned[k].text) === want) { out[i].start = aligned[k].start; out[i].end = aligned[k].end; matched += 1; j = k + 1; }
+    }
+  }
+  // Times must run forward and every word must have some length.
+  for (let i = 0; i < out.length; i += 1) {
+    if (i && out[i].start < out[i - 1].start) out[i].start = out[i - 1].start;
+    if (out[i].end < out[i].start + 0.02) out[i].end = out[i].start + 0.02;
+  }
+  return { words: out, matched };
+}
+
+export async function alignWords(audioPath: string, words: Word[], config: { apiKey: string; ffmpegBin: string; workDir: string }) {
+  if (!words.length) return { words, matched: 0 };
+  const file = path.join(config.workDir, 'align-audio.mp3');
+  await run(config.ffmpegBin, ['-v', 'error', '-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-b:a', '64k', file]);
+  try {
+    const seconds = await audioDuration(config.ffmpegBin, file);
+    const form = new FormData();
+    form.append('file', new Blob([await fs.readFile(file)]), 'audio.mp3');
+    form.append('text', words.map((word) => word.text).join(' '));
+    let raw: any; let lastError: unknown;
+    for (let attempt = 0; attempt < 2 && !raw; attempt += 1) {
+      try {
+        const response = await fetch('https://api.elevenlabs.io/v1/forced-alignment', { method: 'POST', headers: { 'xi-api-key': config.apiKey }, body: form, signal: AbortSignal.timeout(120_000) });
+        if (!response.ok) throw new Error(`ElevenLabs alignment failed: ${response.status} ${(await response.text()).slice(0, 300)}`);
+        raw = await response.json();
+      } catch (error) { lastError = error; }
+    }
+    if (!raw) throw lastError;
+    await recordUsage({ kind: 'stt', provider: 'elevenlabs', model: 'forced-alignment', audioSeconds: seconds });
+    const aligned = (raw.words ?? []).filter((w: any) => String(w.text ?? '').trim() && Number.isFinite(w.start) && Number.isFinite(w.end));
+    const merged = mergeAlignedTimes(words, aligned);
+    if (merged.matched < words.length * 0.8) throw new Error(`only ${merged.matched} of ${words.length} words lined up`);
+    return merged;
+  } finally { await fs.rm(file, { force: true }); }
 }

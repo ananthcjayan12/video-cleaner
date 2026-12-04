@@ -214,3 +214,26 @@ body:has(.pr) { background: #F5F7F6; }
 .dn-own-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 500; font-size: 14px; }
 .dn-own-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dn-own input { border: 1.5px solid var(--line); border-radius: 10px; padding: 9px 10px; font: inherit; font-size: 14px; }
+
+/* Redo a step */
+.pr-redo-step{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid rgba(0,0,0,.06);cursor:pointer}
+.pr-redo-step:first-child{border-top:0}
+.pr-scene{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid rgba(0,0,0,.06)}
+.pr-scene img{width:64px;aspect-ratio:9/16;object-fit:cover;border-radius:8px;background:#eee;flex:none}
+.pr-scene.removed img{opacity:.45}
+.pr-scene-body{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.pr-scene-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.pr-scene-acts .pr-chip{min-height:34px}
+.pr-redo-step input{margin-top:3px;width:20px;height:20px;flex:none}
+.pr-redo-step span{display:flex;flex-direction:column;gap:2px}
+
+/* "Tell us what to change": the AI's plan for the comment */
+.pr-feedback-plan { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(15, 118, 110, 0.07); }
+.pr-feedback-plan ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.pr-card.pr-highlight { box-shadow: 0 0 0 2px var(--accent, #0f766e); }
+
+/* My reels: a small delete button on each card (asks first) */
+.pr-reel-row { position: relative; }
+.pr-reel-row .pr-reel { padding-right: 52px; }
+.pr-reel-del { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.05); font-size: 16px; line-height: 36px; padding: 0; cursor: pointer; }
+.pr-reel-ask { display: grid; gap: 8px; }

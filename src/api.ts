@@ -4,7 +4,7 @@ import type { ReelSource, SourceJob } from '../server/stick-source';
 export type { ReelSource };
 export type StickPlanState = { state: 'running' | 'failed'; error?: string } | null;
 export type StickPicturesState = { state: 'running' | 'failed' | 'ready'; stage?: string; error?: string } | null;
-export type StudioInfo = { settings: StickStudioSettings; faceVoiceAccounts?: Array<{ id: string; name: string }>; elevenLabsReady?: boolean; niches?: Array<{ id: Niche; label: string }>; businessStyle?: string; voices: Array<{ id: string; label: string }>; themes: StickTheme[]; facePacks: string[]; scriptEngine: { provider: string; model: string; effort: string }; geminiReady: boolean };
+export type StudioInfo = { settings: StickStudioSettings; faceVoiceAccounts?: Array<{ id: string; name: string; clonedVoice?: boolean }>; elevenLabsReady?: boolean; niches?: Array<{ id: Niche; label: string }>; businessStyle?: string; voices: Array<{ id: string; label: string }>; themes: StickTheme[]; facePacks: string[]; scriptEngine: { provider: string; model: string; effort: string }; geminiReady: boolean };
 export type ScriptJob = { id: string; state: 'running' | 'ready' | 'failed'; script?: StickScript; error?: string };
 export type Word = { id: string; text: string; start: number; end: number };
 export type EditorMediaEntry = {
@@ -89,7 +89,7 @@ export type SystemStatus = {
   motionGraphics?: { browserPath: string | null; renderer: string };
   matting?: { configured: boolean; pythonInstalled: boolean; dependenciesInstalled: boolean; pythonPath: string | null; detail: string };
   projectsDir: string;
-  overrides?: { apiTextModel?: string; apiEffort?: string; cleanEffort?: string; planningEffort?: string; picturesProvider?: string; picturesModel?: string; picturesEffort?: string; sttProvider?: string; geminiSttModel?: string;
+  overrides?: { codexImageModel?: string; codexImageEffort?: string; apiTextModel?: string; apiEffort?: string; cleanEffort?: string; planningEffort?: string; picturesProvider?: string; picturesModel?: string; picturesEffort?: string; sttProvider?: string; geminiSttModel?: string;
     cleanProvider?: string; cleanModel?: string; planningProvider?: string; planningModel?: string; codexModel?: string; agyBin?: string; claudeBin?: string;
     codexBin: string; grokBin: string; gflowBin: string; ffmpegBin: string; ffprobeBin: string; projectsDir: string;
     imageProvider: string; openAiImageModel: string; geminiImageModel: string; grokModel: string; grokVideoModel?: string; gflowProfile?: string; gflowVideoModel?: string; magnificVideoModel?: string; magnificVideoEndpoint?: string;
@@ -136,6 +136,8 @@ export type BrollScene = {
   generatedAspectRatio?: Exclude<BrollAssetAspectRatio, 'auto'>; orientationChanged?: boolean; videoAttempts?: BrollVideoAttempt[]; activeVideoAttemptId?: string; videoSourceImageRevision?: number; videoStatus?: 'none' | 'stale' | 'generating' | 'ready';
 };
 export type BrollPlan = { version: 2; orientation: 'portrait' | 'landscape'; stylePreset: string; settings: BrollPlanSettings; scenes: BrollScene[]; notes: string[]; googleFlow?: GoogleFlowProjectState };
+/** "Tell us what to change": what the AI will remake for a comment on a finished reel (server/reel-feedback.ts). */
+export type FeedbackPlan = { comment: string; summary: string; scenes: Array<{ sceneId: string; action: SceneAction | 'photo'; note: string }>; from?: string; fromNote?: string; cannot?: string };
 export type ProjectSnapshot = {
   project: Project;
   transcript: { text?: string; words: Word[] } | null;
@@ -189,6 +191,20 @@ export type RenderChoices = { defaultRenderOn: string; options: Array<{ id: stri
 /** Owner only: work in another account's stick studio ("My face + my voice" uses the account with the cloned voice). */
 let studioAccount = '';
 export const setStudioAccount = (id: string) => { studioAccount = id; };
+export type StepEngine = { provider: string; model: string; effort?: string; resolution?: string };
+export type ModelFacts = { variant: string; makes: string; vision?: boolean; intelligence: number; speed: number; cost: number; context?: string; note?: string };
+export type PipelineStepView = {
+  id: string; pipeline: string; label: string; what: string; kind: 'text' | 'image' | 'video' | 'voice' | 'stt' | 'local'; providers: string[]; also?: string; fixed?: string;
+  main: StepEngine | null; backup: StepEngine | null; own: boolean; state: 'good' | 'warn' | 'idle';
+  health: { lastOk?: number; lastError?: string; lastErrorAt?: number; backupAt?: number; backupEngine?: string } | null;
+};
+export type Orchestration = {
+  pipelines: Array<{ id: string; label: string; icon: string; about: string }>; steps: PipelineStepView[];
+  providers: Record<string, { label: string; how: string; about: string }>; flowModels: Array<{ id: string; label: string; facts: ModelFacts | null }>;
+  ready: Record<string, boolean>; customers: StepEngine;
+  /** App default for Codex image gen (Settings panel); a picture step with no model/effort of its own uses it. */
+  codexImage: { model: string; effort: string };
+};
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const asAccount: Record<string, string> = studioAccount && url.startsWith('/api/stick/') ? { 'x-studio-account': studioAccount } : {};
   const response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...asAccount, ...(init?.headers ?? {}) } });
@@ -253,7 +269,11 @@ export async function uploadFile(file: File, onProgress?: (progress: UploadProgr
 
 export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'broll-plan' | 'broll-images' | 'edit' | 'captions' | 'compose';
 export type AutoStage = { id: AutoStageId; label: string; state: 'pending' | 'running' | 'done' | 'skipped' | 'failed'; detail?: string; seconds?: number };
-export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' | 'chatgpt'; broll?: boolean; captions?: boolean; review?: boolean; thumbnail?: boolean; postCaption?: boolean; renderOn?: string };
+export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' | 'chatgpt'; broll?: boolean; captions?: boolean; review?: boolean; thumbnail?: boolean; postCaption?: boolean; renderOn?: string; cutaways?: CutawaySwitches;
+  /** Her own clips & photos for a camera reel (uploads + where to use them). */
+  media?: Array<{ uploadId: string; note: string }>;
+  /** "Voice-over + clips": the upload is her voice-over; Gemini edits the media onto it. */
+  narrated?: boolean };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = { state: 'running' | 'ready' | 'failed'; error?: string; frames: string[]; frame: number; lines: string[]; label: string; badges: ThumbnailBadge[]; caption: string; hashtags: string[]; thumbnailUrl?: string; thumbnailDownloadUrl?: string };
 export type PackageEdit = Partial<Pick<ReelPackage, 'frame' | 'lines' | 'label' | 'badges' | 'caption' | 'hashtags'>>;
@@ -264,7 +284,12 @@ export type EngineProfile = 'in-house' | 'api';
 export type UsageSummary = { costUsd: number; apiUsd: number; estimated: boolean; tokens: { input: number; output: number }; images: number; renderSeconds: number; audioSeconds: number; byTask: Record<string, { costUsd: number; apiUsd: number }> };
 export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business' | 'business-ai';
 export type ReelLook = { label: string; font: string; accent: string; onAccent: string; highlight: string; coverHighlight: string };
-export type Workspace = { limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
+/** Cartoon cut-aways in camera reels (server/cutaway-switches.ts). */
+export type CutawaySwitches = { pixar: { on: boolean; share: number }; stick: { on: boolean; maxScenes: number } };
+export type SceneAction = 'animate' | 'picture' | 'still' | 'remove' | 'restore';
+/** One made scene of a finished reel ("Redo scenes"). */
+export type ReelScene = { id: string; kind: 'cartoon' | 'stick' | 'picture'; start?: number; end?: number; line: string; state: 'clip' | 'still' | 'picture' | 'removed'; actions: SceneAction[] };
+export type Workspace = { limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
 export type ConsoleData = { packs: ConsolePack[]; now: number; workspaces: AdminWorkspace[]; reels: ConsoleReel[]; allowedProfiles: EngineProfile[] };
@@ -282,6 +307,11 @@ export type ThumbHeadline = { lines: string[]; highlight: string[]; why?: string
 export type StickThumb = { state: 'none' | 'writing' | 'ready' | 'failed'; plan?: { options: ThumbHeadline[]; pose: string }; text?: { lines: string[]; highlight: string[]; pose: string }; url?: string; error?: string };
 export type StickCaption = { state: 'running' | 'ready' | 'failed'; caption: string; hashtags: string[]; credits?: string; error?: string };
 /** "Tell the director" (optional step after the voice is approved): how to plan the scenes + screenshots with a "where". */
+export type FreeGuide = {
+  id: string; createdAt: number; updatedAt: number; kind: 'pdf' | 'idea'; idea?: string; notes?: string; pdfName?: string;
+  state: 'working' | 'ready' | 'failed' | 'publishing' | 'published'; stage?: string; error?: string; running: boolean;
+  title?: string; slug?: string; url?: string; pdfUrl?: string; publishedAt?: number; revisions?: string[]; previewUrl?: string; pdfPreviewUrl?: string;
+};
 export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; note: string }> };
 export type AutoJob = { look?: ReelLook; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
@@ -294,17 +324,28 @@ export const api = {
   pushSubscribe: (subscription: PushSubscriptionJSON) => request<{ ok: true }>('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription }) }),
   pushUnsubscribe: (endpoint: string) => request<{ ok: true }>('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) }),
   console: () => request<ConsoleData>('/api/admin/console'),
+  codexUsage: () => request<CodexUsage>('/api/admin/codex-usage'),
   computers: () => request<ComputersData>('/api/admin/computers'),
+  guides: () => request<{ guides: FreeGuide[] }>('/api/admin/guides'),
+  createGuideIdea: (idea: string, notes: string) => request<FreeGuide>('/api/admin/guides', { method: 'POST', body: JSON.stringify({ idea, notes }) }),
+  createGuidePdf: (file: File, notes: string) => request<FreeGuide>(`/api/admin/guides?name=${encodeURIComponent(file.name)}&notes=${encodeURIComponent(notes)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/pdf' } }),
+  reviseGuide: (id: string, feedback: string) => request<FreeGuide>(`/api/admin/guides/${id}/revise`, { method: 'POST', body: JSON.stringify({ feedback }) }),
+  stopGuide: (id: string) => request<{ ok: boolean }>(`/api/admin/guides/${id}/stop`, { method: 'POST' }),
+  publishGuide: (id: string) => request<FreeGuide>(`/api/admin/guides/${id}/publish`, { method: 'POST' }),
+  deleteGuide: (id: string) => request<{ ok: boolean }>(`/api/admin/guides/${id}`, { method: 'DELETE' }),
   addComputer: (name: string) => request<{ node: { id: string; name: string }; token: string }>('/api/admin/computers', { method: 'POST', body: JSON.stringify({ name }) }),
   updateComputer: (id: string, change: { enabled?: boolean; name?: string; remove?: boolean }) => request<{ ok: true }>(`/api/admin/computers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(change) }),
   setRenderDefault: (renderOn: string) => request<{ ok: true }>('/api/admin/render-default', { method: 'PUT', body: JSON.stringify({ renderOn }) }),
   renderChoices: () => request<RenderChoices>('/api/render-choices'),
   addExtraReels: (id: string, reels = 5) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}/extra-reels`, { method: 'POST', body: JSON.stringify({ reels }) }),
   nudge: (id: string) => request<{ sent: number }>(`/api/admin/workspaces/${encodeURIComponent(id)}/nudge`, { method: 'POST' }),
+  orchestration: () => request<Orchestration>('/api/orchestration'),
+  orchestrationModels: (provider: string, kind: string, refresh = false) => request<{ models: Array<{ id: string; label: string; facts: ModelFacts | null; about?: string; contextText?: string }>; source: string; note?: string }>(`/api/orchestration/models?provider=${encodeURIComponent(provider)}&kind=${kind}${refresh ? '&refresh=1' : ''}`),
+  saveStep: (id: string, body: { main?: StepEngine | null; backup?: StepEngine | null; reset?: boolean }) => request<PipelineStepView>(`/api/orchestration/steps/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   testEngines: () => request<{ anthropic: KeyCheck; gemini: KeyCheck }>('/api/admin/engines/test', { method: 'POST' }),
   adminWorkspaces: () => request<{ allowedProfiles: EngineProfile[]; workspaces: AdminWorkspace[] }>('/api/admin/workspaces'),
   createWorkspace: (body: { name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number }) => request<Workspace>('/api/admin/workspaces', { method: 'POST', body: JSON.stringify(body) }),
-  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; cutaways?: CutawaySwitches | null }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   addMember: (workspaceId: string, username: string, password: string) => request<{ username: string }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/members`, { method: 'POST', body: JSON.stringify({ username, password }) }),
   removeMember: (username: string) => request<{ ok: true }>(`/api/admin/members/${encodeURIComponent(username)}`, { method: 'DELETE' }),
   createStick: (uploadId: string) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds: [uploadId], stick: true }) }),
@@ -352,6 +393,11 @@ export const api = {
   editPackage: (id: string, edit: PackageEdit) => request<AutoJob>(`/api/projects/${id}/auto/package`, { method: 'PUT', body: JSON.stringify(edit) }),
   addCover: (id: string, coverStyle: 'side' | 'split' | 'post') => request<{ started: boolean }>(`/api/projects/${id}/auto/add-cover`, { method: 'POST', body: JSON.stringify({ remake: true, coverStyle, background: true, thumbnailOnly: true }) }),
   stopAuto: (id: string) => request<AutoJob>(`/api/projects/${id}/auto/stop`, { method: 'POST' }),
+  reelScenes: (id: string) => request<{ scenes: ReelScene[] }>(`/api/projects/${id}/auto/scenes`),
+  reelFeedback: (id: string, comment: string) => request<FeedbackPlan>(`/api/projects/${id}/auto/feedback`, { method: 'POST', body: JSON.stringify({ comment }) }),
+  applyFeedback: (id: string) => request<AutoJob>(`/api/projects/${id}/auto/feedback/apply`, { method: 'POST', body: '{}' }),
+  redoScenes: (id: string, changes: Array<{ id: string; action: SceneAction; note?: string }>) => request<AutoJob>(`/api/projects/${id}/auto/scenes/redo`, { method: 'POST', body: JSON.stringify({ changes }) }),
+  redoAuto: (id: string, from: string) => request<AutoJob>(`/api/projects/${id}/auto/redo`, { method: 'POST', body: JSON.stringify({ from }) }),
   status: () => request<SystemStatus>('/api/system/status'),
   settings: () => request<SystemStatus>('/api/settings'),
   agyModels: () => request<{ models: ModelOption[] }>('/api/models/agy'),
@@ -359,7 +405,7 @@ export const api = {
   saveSettings: (body: Record<string, string>) => request<SystemStatus>('/api/settings', { method: 'PUT', body: JSON.stringify(body) }),
 
   listProjects: () => request<Project[]>('/api/projects'),
-  selectProject: (uploadIds?: string[], auto?: boolean, workspaceId?: string) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds, auto, workspaceId }) }),
+  selectProject: (uploadIds?: string[], auto?: boolean, workspaceId?: string, narrated?: boolean) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds, auto, workspaceId, ...(narrated ? { narrated } : {}) }) }),
   openProject: (id: string) => request<ProjectSnapshot>(`/api/projects/${id}/open`, { method: 'POST' }),
   renameProject: (id: string, name: string) => request<Project>(`/api/projects/${id}/meta`, { method: 'PUT', body: JSON.stringify({ name }) }),
   deleteProject: (id: string) => request<{ deleted: boolean; id: string }>(`/api/projects/${id}`, { method: 'DELETE' }),
@@ -439,4 +485,11 @@ export const api = {
   exportVideo: (id: string, mode: 'fast' | 'quality') => request<{ started: boolean; outputPath: string; encoder: string; hardware: boolean; targetBitRate: number }>(`/api/projects/${id}/export`, { method: 'POST', body: JSON.stringify({ mode }) }),
   exportStatus: (id: string) => request<ExportStatus>(`/api/projects/${id}/export-status`),
   stopExport: (id: string) => request<{ stopping: boolean; resumable: boolean }>(`/api/projects/${id}/export-stop`, { method: 'POST' }),
+};
+
+export type CodexUsage = {
+  now: { usedPercent: number; windowMins: number; resetsAt: number; plan?: string } | null; planUsd: number; apiImageUsd: number;
+  allTime: { images: number; failed: number; batches: number }; thisWeek: { images: number };
+  measured: { images: number; percent: number; perImage?: number; perWeek?: number; perMonth?: number; planUsdPerImage?: number; apiUsdPerMonthSame?: number };
+  byTask: Record<string, number>; byAccount: Record<string, number>;
 };

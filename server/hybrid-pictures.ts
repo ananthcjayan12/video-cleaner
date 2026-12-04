@@ -4,6 +4,7 @@ import { generateWithAgentCli, type ImageProviderConfig } from './broll.js';
 import { generateChatGptImages, type BrowserEngine, type ChatGptImageRequest } from './chatgpt-images.js';
 import type { HybridLook, HybridSegment } from './hybrid-reel.js';
 import { cutSheet } from './stick-pictures.js';
+import { reportStep } from './pipelines.js';
 import { recordUsage } from './usage.js';
 
 /**
@@ -68,7 +69,10 @@ export async function makeHybridPictures(options: {
   /** Tests swap the image makers. */
   makeCodex?: (prompt: string, outPng: string) => Promise<void>;
   makeChatGpt?: (requests: ChatGptImageRequest[]) => Promise<void>;
+  /** Orchestration: which maker goes first and whether the other makes what it missed. */
+  order?: Array<'codex' | 'chatgpt'>; codexModel?: string; codexEffort?: string; step?: string;
 }): Promise<Map<string, string>> {
+  const order = options.order?.length ? options.order : ['codex', 'chatgpt'] as const;
   const out = path.join(options.dir, 'hybrid-broll'); await fs.mkdir(out, { recursive: true });
   const files = new Map<string, string>();
   const have = async (file: string) => ((await fs.stat(file).catch(() => null))?.size ?? 0) > 10_000;
@@ -82,35 +86,44 @@ export async function makeHybridPictures(options: {
   const sheets = jobs.filter((job) => job.kind === 'sheet').length;
   options.say(`Codex image gen: ${jobs.length - sheets} high-res + ${sheets} sheet${sheets === 1 ? '' : 's'} of 4 (${jobs.reduce((n, job) => n + (job.kind === 'sheet' ? job.segs.length : 1), 0)} pictures)…`);
 
+  const config = { ...options.config, codexImageModel: options.codexModel, codexImageEffort: options.codexEffort };
   const makeCodex = options.makeCodex ?? (async (prompt: string, outPng: string) => {
-    await generateWithAgentCli('codex-cli', prompt, options.config, options.workDir, outPng);
+    await generateWithAgentCli('codex-cli', prompt, config, options.workDir, outPng);
     await recordUsage({ kind: 'image', provider: 'codex-imagegen', images: 1, task: 'hybrid pictures' });
   });
-  let next = 0; let done = 0;
-  const worker = async () => {
-    while (next < jobs.length) {
-      const job = jobs[next++];
-      for (let attempt = 0; attempt < 2 && !(await have(raw(job))); attempt++) {
-        if (options.signal?.aborted) throw new Error('Stopped.');
-        try { await makeCodex(hybridJobPrompt(job), raw(job)); }
-        catch (error) { options.note(`codex ${job.id}: ${error instanceof Error ? error.message.slice(0, 160) : String(error)}`); }
+  const missingJobs = async () => { const left: HybridPictureJob[] = []; for (const job of jobs) if (!(await have(raw(job)))) left.push(job); return left; };
+  const runCodex = async (list: HybridPictureJob[]) => {
+    let next = 0; let done = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        const job = list[next++];
+        for (let attempt = 0; attempt < 2 && !(await have(raw(job))); attempt++) {
+          if (options.signal?.aborted) throw new Error('Stopped.');
+          try { await makeCodex(hybridJobPrompt(job), raw(job)); }
+          catch (error) { options.note(`codex ${job.id}: ${error instanceof Error ? error.message.slice(0, 160) : String(error)}`); }
+        }
+        options.note(`Codex pictures: ${++done} of ${list.length}`);
       }
-      options.note(`Codex pictures: ${++done} of ${jobs.length}`);
-    }
+    };
+    await Promise.all([worker(), worker(), worker()]);
   };
-  await Promise.all([worker(), worker(), worker()]);
-
-  // ChatGPT in Chrome only for what Codex could not make.
-  const missing: HybridPictureJob[] = [];
-  for (const job of jobs) if (!(await have(raw(job)))) missing.push(job);
-  if (missing.length) {
-    options.say(`Codex missed ${missing.length}; ChatGPT in Chrome makes those…`);
-    const requests: ChatGptImageRequest[] = missing.map((job) => ({ id: job.id, prompt: hybridJobPrompt(job), aspect: '9:16', outputPath: raw(job) }));
+  const runChatGpt = async (list: HybridPictureJob[]) => {
+    const requests: ChatGptImageRequest[] = list.map((job) => ({ id: job.id, prompt: hybridJobPrompt(job), aspect: '9:16', outputPath: raw(job) }));
     const makeChatGpt = options.makeChatGpt ?? (async (reqs: ChatGptImageRequest[]) => {
       await generateChatGptImages({ engine: options.browser, workDir: options.workDir, requests: reqs, batch: true, signal: options.signal, onLine: (line) => options.note(line.slice(0, 160)) });
     });
     await makeChatGpt(requests).catch((error) => options.say(`ChatGPT pictures failed: ${error instanceof Error ? error.message.slice(0, 160) : error}`));
+  };
+  // The step's main maker first; the backup (if any) only for what it could not make.
+  let usedBackup = false;
+  for (const [n, maker] of order.entries()) {
+    const list = n === 0 ? jobs : await missingJobs();
+    if (!list.length) break;
+    if (n > 0) { usedBackup = true; options.say(`${order[0] === 'codex' ? 'Codex' : 'ChatGPT'} missed ${list.length}; ${maker === 'codex' ? 'Codex image gen' : 'ChatGPT in Chrome'} makes those…`); }
+    if (maker === 'codex') await runCodex(list); else await runChatGpt(list);
   }
+  const left = (await missingJobs()).length;
+  await reportStep(options.step, left ? { ok: false, error: `${left} of ${jobs.length} pictures missing` } : { ok: true, ...(usedBackup ? { backup: order[1] === 'codex' ? 'Codex image gen' : 'ChatGPT in Chrome' } : {}) });
 
   for (const job of jobs) {
     if (!(await have(raw(job)))) continue;

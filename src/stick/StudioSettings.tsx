@@ -107,8 +107,8 @@ export function StudioSettings({ info, onSaved, onBack }: { info: StudioInfo; on
         </div></div>
         <label>Who makes the set &amp; real photos
           <select value={s.picturesEngine} onChange={(e) => set({ picturesEngine: e.target.value as StickStudioSettings['picturesEngine'] })}>
-            <option value="chatgpt">ChatGPT in Chrome (your plan; Codex if it fails)</option>
-            <option value="codex">Codex image generation (your ChatGPT plan, no browser)</option>
+            <option value="chatgpt">Codex image gen → ChatGPT in Chrome if it fails (your plan)</option>
+            <option value="codex">Codex image gen only (no ChatGPT backup)</option>
             <option value="gemini">Gemini API (paid per picture, ~₹6)</option>
             <option value="none">No pictures (plain dark set)</option>
           </select>

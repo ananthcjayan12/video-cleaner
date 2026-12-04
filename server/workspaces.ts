@@ -5,6 +5,7 @@ import path from 'node:path';
 import { hashPassword, type AuthFile } from './auth.js';
 import { ENGINE_PROFILES, type EngineProfile } from './usage.js';
 import { nicheValue, type Niche } from './ideas.js';
+import { cutawaySwitchesFrom } from './cutaway-switches.js';
 
 /**
  * Workspaces: one per account (you, your clinic, each customer). Each has an engine profile:
@@ -16,7 +17,13 @@ import { nicheValue, type Niche } from './ideas.js';
 /** extraReels: reels added on top of the plan for one month only (e.g. "5 more" bought mid-month). */
 export type Workspace = { id: string; name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number; /** The owner allowed stick-figure reels for this account. */ stickReels?: boolean; extraReels?: { month: string; reels: number };
   /** Speed every finished reel of this account gets (owner console; owner, 2026-12-03: only Ananthu at 1.15 by default). */
-  reelSpeed?: number; createdAt: string };
+  reelSpeed?: number;
+  /** Which computer renders this account's reels (owner console; owner, 2026-12-03): 'hub' (default), 'auto' or a render computer id. */
+  renderOn?: string;
+  /** The account's logins may redo a finished reel from any step (owner console; owner, 2026-12-03). */
+  redoSteps?: boolean;
+  /** Cartoon cut-aways in this account's camera reels (owner console; owner, 2026-12-03: Pixar ~40% + stick, on for Pooja). */
+  cutaways?: import('./cutaway-switches.js').CutawaySwitches; createdAt: string };
 /** Speeds the owner can pick for an account's reels. */
 export const REEL_SPEEDS = [1, 1.05, 1.1, 1.15, 1.2];
 export const reelSpeedValue = (value: unknown) => REEL_SPEEDS.find((speed) => Math.abs(speed - Number(value)) < 0.001);
@@ -86,13 +93,16 @@ export function createWorkspace(data: WorkspaceFile, input: { name: string; prof
   data.workspaces.push(workspace);
   return workspace;
 }
-export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown }) {
+export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; cutaways?: unknown }) {
   const workspace = data.workspaces.find((w) => w.id === id); if (!workspace) throw new Error('Account not found.');
   if (typeof patch.name === 'string' && patch.name.trim()) workspace.name = patch.name.trim().slice(0, 80);
   if (patch.profile !== undefined) workspace.profile = profileValue(patch.profile);
   if (patch.niche !== undefined) workspace.niche = nicheValue(patch.niche);
   if (patch.reelsPerMonth !== undefined) workspace.reelsPerMonth = reelLimit(patch.reelsPerMonth);
   if (typeof patch.stickReels === 'boolean') workspace.stickReels = patch.stickReels || undefined;
+  if (typeof patch.redoSteps === 'boolean') workspace.redoSteps = patch.redoSteps || undefined;
+  if (patch.cutaways !== undefined) workspace.cutaways = cutawaySwitchesFrom(patch.cutaways); // both off -> undefined
+  if (typeof patch.renderOn === 'string') { if (!/^(hub|auto|node-[a-z0-9-]{1,40})$/.test(patch.renderOn)) throw new Error('Unknown computer.'); workspace.renderOn = patch.renderOn === 'hub' ? undefined : patch.renderOn; }
   if (patch.reelSpeed !== undefined) { const speed = reelSpeedValue(patch.reelSpeed); if (!speed) throw new Error(`Speed must be one of ${REEL_SPEEDS.join(', ')}.`); workspace.reelSpeed = speed; }
   return workspace;
 }
@@ -148,7 +158,9 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   const projectId = decodeURIComponent(match[1]); const rest = match[2] ?? '';
   const ok = (rest === '' && method === 'DELETE') || (rest === '/meta' && method === 'PUT') || (rest === '/posted' && method === 'POST')
     || (rest === '/auto' && (method === 'GET' || method === 'POST'))
-    || (/^\/auto\/(review|stop|package|speed)$/.test(rest) && (method === 'POST' || (rest === '/auto/package' && method === 'PUT')))
+    || (/^\/auto\/(review|stop|package|speed|redo)$/.test(rest) && (method === 'POST' || (rest === '/auto/package' && method === 'PUT')))
+    || (/^\/auto\/(feedback|feedback\/apply|scenes\/redo)$/.test(rest) && method === 'POST') // "Tell us what to change", "Redo scenes" (the server checks the account's redo switch)
+    || (/^\/auto\/scenes(\/[a-z0-9-]+\/thumb)?$/i.test(rest) && method === 'GET')
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
     || (/^\/exports\/[^/]+$/.test(rest) && method === 'GET')
     || (/^\/stick(\/[a-z-]+(\/[^/]+)?)?$/.test(rest) && ['GET', 'PUT', 'POST', 'DELETE'].includes(method));

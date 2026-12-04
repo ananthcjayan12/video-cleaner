@@ -12,7 +12,12 @@ const exec = promisify(execFile);
  * screenshots/pictures, each with an optional "where" line. Saved per reel in <workDir>/director.json and read by the
  * planner of that reel kind: the talk-to-camera B-roll planner, the hybrid director, and the stick-figure planner.
  */
-export type DirectorPicture = { id: string; file: string; name: string; note: string };
+/** kind "video" (camera reels, 2026-12-04): a clip of hers (treatment, event, screen recording) that Gemini places as B-roll (server/own-videos.ts). */
+export type DirectorPicture = { id: string; file: string; name: string; note: string; kind?: 'image' | 'video'; seconds?: number;
+  /** Added on the new-reel screen ("Your own clips & photos"); kept when the director step is saved later. */
+  fromStart?: boolean };
+export const directorImages = (notes?: DirectorNotes | null) => (notes?.pictures ?? []).filter((p) => p.kind !== 'video');
+export const directorVideos = (notes?: DirectorNotes | null) => (notes?.pictures ?? []).filter((p) => p.kind === 'video');
 export type DirectorNotes = { notes: string; pictures: DirectorPicture[] };
 
 export const MAX_DIRECTOR_PICTURES = 6;
@@ -34,14 +39,24 @@ export async function loadDirectorNotes(workDir: string): Promise<DirectorNotes 
 }
 
 /** Copy the creator's pictures into the reel folder as P1.jpg, P2.jpg… (JPEG, so every planner/renderer can read them). */
-export async function storeDirectorPictures(options: { workDir: string; ffmpegBin: string; pictures: Array<{ source: string; name: string; note: string }> }): Promise<DirectorPicture[]> {
+export async function storeDirectorPictures(options: { workDir: string; ffmpegBin: string; pictures: Array<{ source: string; name: string; note: string; kind?: 'image' | 'video' }>; startAt?: number; max?: number; fromStart?: boolean }): Promise<DirectorPicture[]> {
   const dir = path.join(options.workDir, 'director'); await fs.mkdir(dir, { recursive: true });
   const out: DirectorPicture[] = [];
-  for (const [i, picture] of options.pictures.slice(0, MAX_DIRECTOR_PICTURES).entries()) {
-    const id = `P${i + 1}`; const file = path.join(dir, `${id}.jpg`);
+  for (const [i, picture] of options.pictures.slice(0, options.max ?? MAX_DIRECTOR_PICTURES).entries()) {
+    const id = `P${(options.startAt ?? 0) + i + 1}`; const from = options.fromStart ? { fromStart: true } : {};
+    if (picture.kind === 'video') { // kept as it is (linked, not copied when possible); Gemini watches it later
+      const file = path.join(dir, `${id}${path.extname(picture.source).toLowerCase() || '.mp4'}`); await fs.rm(file, { force: true });
+      await fs.link(picture.source, file).catch(() => fs.copyFile(picture.source, file));
+      const { stdout } = await exec(options.ffmpegBin.replace(/ffmpeg(\.exe)?$/, 'ffprobe$1'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 60_000 }).catch(() => ({ stdout: '' }));
+      const seconds = Number(String(stdout).trim());
+      if (!(seconds > 0.5)) throw new Error(`${picture.name} could not be read as a video.`);
+      out.push({ id, file, name: picture.name.slice(0, 80), note: picture.note.trim().slice(0, 300), kind: 'video', seconds: Math.round(seconds * 10) / 10, ...from });
+      continue;
+    }
+    const file = path.join(dir, `${id}.jpg`);
     await exec(options.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', picture.source, '-frames:v', '1', '-vf', "scale='min(2160,iw)':-2", '-q:v', '2', file], { timeout: 60_000 })
       .catch(() => { throw new Error(`${picture.name} could not be read as a picture (use JPG, PNG or a screenshot).`); });
-    out.push({ id, file, name: picture.name.slice(0, 80), note: picture.note.trim().slice(0, 300) });
+    out.push({ id, file, name: picture.name.slice(0, 80), note: picture.note.trim().slice(0, 300), ...from });
   }
   return out;
 }
@@ -52,8 +67,9 @@ export function directorNotesPrompt(notes: DirectorNotes | null | undefined, pic
   return [
     'THE CREATOR\'S DIRECTIONS (follow them; they outrank your own taste and any default rule except the output format):',
     notes.notes.trim() ? notes.notes.trim() : '',
-    notes.pictures.length && picturesLine ? picturesLine : '',
-    ...(picturesLine ? notes.pictures.map((p) => `  ${p.id}: "${p.name}". WHERE: ${p.note || '(no note: put it on the line it shows best)'}`) : []),
+    directorImages(notes).length && picturesLine ? picturesLine : '',
+    directorVideos(notes).length && picturesLine ? `The creator's own VIDEOS (${directorVideos(notes).map((v) => v.id).join(', ')}) are placed by another step; do not plan anything for them.` : '',
+    ...(picturesLine ? directorImages(notes).map((p) => `  ${p.id}: "${p.name}". WHERE: ${p.note || '(no note: put it on the line it shows best)'}`) : []),
   ].filter(Boolean).join('\n');
 }
 

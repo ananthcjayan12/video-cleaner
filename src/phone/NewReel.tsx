@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, uploadFile, type Me, type RenderChoices } from '../api';
 import { go, picturesPreference, type PendingReel } from './PhoneApp';
+import { chooseFiles } from '../device-files';
+
+/** Her own clips & photos (owner, 2026-12-04): a treatment, a clinic event, a screen recording… Gemini watches the videos and puts the right parts on the right words. */
+type OwnPick = { file: File; note: string; kind: 'video' | 'image' };
+const isVideo = (file: File) => file.type.startsWith('video') || /\.(mov|mp4|m4v|webm|mkv)$/i.test(file.name);
 
 /** Last step before a reel is made: length (and, for the owner, which account), then the upload with time left. */
 const LENGTHS: Array<{ label: string; value?: number }> = [{ label: 'Auto' }, { label: '30 s', value: 30 }, { label: '45 s', value: 45 }, { label: '60 s', value: 60 }, { label: '90 s', value: 90 }];
@@ -15,6 +20,13 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
   // Several clips: the owner sets their order here (the gallery's order is not always the planned one).
   const [order, setOrder] = useState<number[]>(() => (pending?.files ?? []).map((_, i) => i));
   const [lengths, setLengths] = useState<Record<number, number>>({});
+  const [pixar, setPixar] = useState(0); const [stick, setStick] = useState(false);
+  const [own, setOwn] = useState<OwnPick[]>([]);
+  const scrolledToClips = useRef(false); // "Talk + your own clips": show that section once
+  const addOwn = async () => { // the chooser must open inside the click
+    const picked = await chooseFiles('image/*,video/*,.jpg,.jpeg,.png,.heic,.webp,.mov,.mp4,.m4v', true);
+    setOwn((now) => [...now, ...picked.map((file) => ({ file, note: '', kind: isVideo(file) ? 'video' as const : 'image' as const }))].slice(0, 12));
+  };
   const urls = useMemo(() => (pending?.files ?? []).map((file) => URL.createObjectURL(file)), [pending?.files]);
   useEffect(() => () => urls.forEach((url) => URL.revokeObjectURL(url)), [urls]);
   const startedAt = useRef(0);
@@ -26,9 +38,11 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
     return <main className="pr-page"><div className="pr-empty"><strong>No video chosen</strong><span>Record a reel or upload a video from Home.</span>
       <button type="button" className="pr-btn primary" onClick={() => go('home')}>Go to Home</button></div></main>;
   }
-  const files = order.map((i) => pending.files[i]).filter(Boolean); const total = files.reduce((sum, file) => sum + file.size, 0);
+  const files = order.map((i) => pending.files[i]).filter(Boolean); const total = [...files, ...own.map((o) => o.file)].reduce((sum, file) => sum + file.size, 0);
   const account = me?.role === 'member' ? me.workspace : me?.workspaces?.find((w) => w.id === workspaceId);
   const apiOnly = account?.effectiveProfile === 'api';
+  // Cartoon scenes (owner, 2026-12-03): the account may allow them; the doctor turns them on per reel (off by default).
+  const allowed = !apiOnly ? account?.cutaways : undefined;
 
   async function make() {
     setError(''); setPhase('uploading'); startedAt.current = Date.now();
@@ -42,10 +56,19 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
         }));
         done += file.size;
       }
+      const media: Array<{ uploadId: string; note: string }> = [];
+      for (const item of own) {
+        media.push({ uploadId: await uploadFile(item.file, ({ sent }) => {
+          const all = done + sent; const elapsed = (Date.now() - startedAt.current) / 1000; const rate = elapsed > 2 ? all / elapsed : 0;
+          setProgress({ sent: all, size: total, eta: rate ? (total - all) / rate : undefined });
+        }), note: item.note.trim() });
+        done += item.file.size;
+      }
       setPhase('starting');
-      const project = await api.selectProject(ids, true, me?.role === 'admin' ? workspaceId : undefined);
+      const project = await api.selectProject(ids, true, me?.role === 'admin' ? workspaceId : undefined, pending?.narrated);
       if (pending?.idea) await api.renameProject(project.id, pending.idea.title).catch(() => undefined);
-      await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn });
+      await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}),
+        ...(allowed && (pixar > 0 || stick) ? { cutaways: { pixar: { on: pixar > 0 && allowed.pixar.on, share: pixar || 0.4 }, stick: { on: stick && allowed.stick.on, maxScenes: allowed.stick.maxScenes } } } : {}) });
       onStarted(project.id);
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); setPhase('idle'); }
   }
@@ -70,7 +93,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
       <button type="button" className="pr-back" onClick={onCancel}>‹ Cancel</button>
       <h1>Ready to make your reel</h1>
       <div className="pr-card pr-files">
-        <strong style={{ color: 'var(--ink)' }}>{pending.idea?.title ?? (pending.source === 'camera' ? 'Your recording' : 'Your video')}</strong>
+        <strong style={{ color: 'var(--ink)' }}>{pending.idea?.title ?? (pending.narrated ? 'Your voice-over' : pending.source === 'camera' ? 'Your recording' : 'Your video')}</strong>
         {files.length === 1 && <span>{files[0].name.replace(/-\d{10,}/, '')} · {mb(files[0].size)}</span>}
         {files.length > 1 && <>
           <small>Your clips play in this order. Use ↑ ↓ to put them in the order you planned (for example the ending last).</small>
@@ -98,6 +121,11 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
         <div className="pr-field">Reel length<div className="pr-chips">{LENGTHS.map((option) => (
           <button key={option.label} type="button" className={`pr-chip${length === option.value ? ' on' : ''}`} onClick={() => setLength(option.value)}>{option.label}</button>
         ))}</div><small>Auto keeps every idea once and cuts the rest.</small></div>
+        {allowed?.pixar.on && <div className="pr-field">Pixar cartoon clips<div className="pr-chips">{[0, 0.2, 0.3, 0.4, 0.5].map((share) => (
+          <button key={share} type="button" className={`pr-chip${pixar === share ? ' on' : ''}`} onClick={() => setPixar(share)}>{share ? `${Math.round(share * 100)}%` : 'Off'}</button>
+        ))}</div><small>Animated story clips over your talk, opening with one as the hook. The % is how much of the reel they cover; your voice plays throughout. Takes about 20–40 minutes longer.</small></div>}
+        {allowed?.stick.on && <label className="pr-field" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><span>Stick-figure scenes<small style={{ display: 'block' }}>Up to {allowed.stick.maxScenes} short scenes with your cartoon head.</small></span>
+          <input type="checkbox" checked={stick} onChange={() => setStick(!stick)} style={{ width: 22, height: 22 }} /></label>}
         {me?.role === 'admin' && (me.workspaces?.length ?? 0) > 1 && (
           <label className="pr-field">For account<select value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>
             {me.workspaces!.map((w) => <option key={w.id} value={w.id}>{w.name}{w.effectiveProfile === 'api' ? ' (API)' : ''}</option>)}
@@ -110,9 +138,24 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
           </select></label>
         )}
       </div>
+      <div className={`pr-card pr-options${pending.withClips || pending.narrated ? ' pr-highlight' : ''}`} ref={(el) => { if (el && (pending.withClips || pending.narrated) && !scrolledToClips.current) { scrolledToClips.current = true; el.scrollIntoView({ block: 'center' }); } }}>
+        <div className="pr-field">{pending.narrated ? 'Your clips & photos (add at least one)' : <>Your own clips &amp; photos{pending.withClips ? '' : ' (optional)'}</>}
+          <small>A treatment you did, a clinic event, a screen recording, before/after photos. We watch your videos and show the right part when you talk about it (muted). Say where, or leave it blank and we pick the spot.</small>
+          {own.map((item, i) => (
+            <div key={`${item.file.name}-${i}`} className="dn-own">
+              <div className="dn-own-head"><span>{item.kind === 'video' ? '🎬' : '🖼️'} {i + 1}. {item.file.name.slice(0, 40)} · {mb(item.file.size)}</span>
+                <button type="button" className="pr-btn small text" onClick={() => setOwn((now) => now.filter((_, j) => j !== i))} aria-label={`Remove ${item.file.name}`}>Remove</button></div>
+              <input type="text" value={item.note} maxLength={300} placeholder={item.kind === 'video' ? 'What it shows / where, e.g. the root canal I did, when I talk about pain (optional)' : 'Where to show it, e.g. when I say ‘white patches’ (optional)'}
+                onChange={(e) => setOwn((now) => now.map((o, j) => j === i ? { ...o, note: e.target.value } : o))} />
+            </div>
+          ))}
+          <button type="button" className="pr-btn small" style={{ alignSelf: 'flex-start' }} disabled={own.length >= 12} onClick={() => void addOwn()}>+ Add clips or photos</button>
+        </div>
+      </div>
       <p className="pr-info">Next: we write down what you said, cut it, and show it to you before anything is made. A reel is only counted when it's finished.</p>
       {error && <p className="pr-error">{error}</p>}
-      <button type="button" className="pr-btn primary block" onClick={() => void make()}>{error ? 'Try again' : 'Make my reel'}</button>
+      {pending.narrated && !own.length && <p className="pr-info">Add your procedure clips or any clips above. Gemini watches them and edits them to your voice.</p>}
+      <button type="button" className="pr-btn primary block" disabled={Boolean(pending.narrated) && !own.length} onClick={() => void make()}>{error ? 'Try again' : 'Make my reel'}</button>
     </main>
   );
 }

@@ -16,7 +16,7 @@ const MAX_FILE_BYTES = 40 * 1024 * 1024 * 1024;
 const EXTENSIONS: Record<UploadKind, string[]> = {
   video: ['.mov', '.mp4', '.m4v', '.webm', '.mkv'],
   image: ['.png', '.jpg', '.jpeg', '.webp', '.heic', '.heif'],
-  audio: ['.mp3', '.wav', '.m4a', '.aac'],
+  audio: ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.flac'],
 };
 
 export function uploadKindFor(name: string): UploadKind | null {

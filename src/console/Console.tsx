@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModelSelect } from '../ModelSelect';
-import { api, type ComputersData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type EngineProfile, type KeyCheck, type Me, type Niche, type SystemStatus } from '../api';
+import { api, type ComputersData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type Niche, type SystemStatus } from '../api';
 import { LookPreview } from '../phone/LookPreview';
 import { BrandSetup } from './BrandSetup';
+import { PipelinesPage } from './Pipelines';
 import './console.css';
 
 /**
  * Desktop owner console: customers, reels, field looks and AI engines in one place.
- * Hash routes: #overview, #customers, #customer-<id> (#customer-<id>/brand opens Brand setup), #reels, #packs, #engines, #computers.
+ * Hash routes: #overview, #customers, #customer-<id> (#customer-<id>/brand opens Brand setup), #reels, #packs, #guides, #engines, #computers.
  */
 const USD_TO_INR = 88; // rough, for reading costs at a glance
 const inr = (usd: number) => `₹${Math.round(usd * USD_TO_INR).toLocaleString('en-IN')}`;
@@ -18,11 +19,11 @@ const PROFILE_LABEL: Record<EngineProfile, string> = { 'in-house': 'In-house', a
 const PROVIDER_LABEL: Record<string, string> = { 'claude-cli': 'Claude CLI', 'codex-cli': 'Codex CLI', 'agy-cli': 'Antigravity CLI', anthropic: 'Claude API', gemini: 'Gemini', openai: 'OpenAI' };
 const DAY = 86_400_000;
 
-type Route = { page: 'overview' | 'customers' | 'customer' | 'reels' | 'packs' | 'engines' | 'computers'; id?: string; tab?: string };
+type Route = { page: 'overview' | 'customers' | 'customer' | 'reels' | 'packs' | 'engines' | 'pipelines' | 'computers' | 'guides'; id?: string; tab?: string };
 function parseRoute(): Route {
   const hash = window.location.hash.replace(/^#/, '');
   if (hash.startsWith('customer-')) { const [id, tab] = hash.slice(9).split('/'); return { page: 'customer', id: decodeURIComponent(id), tab }; }
-  return { page: (['customers', 'reels', 'packs', 'engines', 'computers'].includes(hash) ? hash : 'overview') as Route['page'] };
+  return { page: (['customers', 'reels', 'packs', 'engines', 'pipelines', 'computers', 'guides'].includes(hash) ? hash : 'overview') as Route['page'] };
 }
 const go = (hash: string) => { window.location.hash = hash; };
 const phoneLink = (hash = '') => `/?phone=1${hash ? `#${hash}` : ''}`;
@@ -69,7 +70,7 @@ export function Console({ me }: { me: Me | null }) {
     try { setToast(await work()); await load(); } catch (err) { setToast(err instanceof Error ? err.message : String(err)); }
   }, [load]);
 
-  const nav: Array<[Route['page'], string, string, string]> = [['overview', 'Overview', 'Overview', '⌂'], ['customers', 'Customers', 'Customers', '👥'], ['reels', 'Reels', 'Reels', '▶'], ['packs', 'Niche packs', 'Looks', '◈'], ['engines', 'AI engines', 'Engines', '✦'], ['computers', 'Computers', 'PCs', '🖥']];
+  const nav: Array<[Route['page'], string, string, string]> = [['overview', 'Overview', 'Overview', '⌂'], ['customers', 'Customers', 'Customers', '👥'], ['reels', 'Reels', 'Reels', '▶'], ['packs', 'Niche packs', 'Looks', '◈'], ['guides', 'Free guides', 'Guides', '📄'], ['pipelines', 'Pipelines', 'AI map', '🧭'], ['engines', 'AI engines', 'Engines', '✦'], ['computers', 'Computers', 'PCs', '🖥']];
   const active = route.page === 'customer' ? 'customers' : route.page;
   let page: React.ReactNode = <p className="oc-muted">Loading…</p>;
   if (data) {
@@ -79,6 +80,8 @@ export function Console({ me }: { me: Me | null }) {
     else if (route.page === 'reels') page = <ReelsPage data={data} />;
     else if (route.page === 'packs') page = <PacksPage data={data} />;
     else if (route.page === 'computers') page = <ComputersPage act={act} />;
+    else if (route.page === 'guides') page = <GuidesPage act={act} />;
+    else if (route.page === 'pipelines') page = <PipelinesPage toast={setToast} />;
     else page = <EnginesPage data={data} status={status} onStatus={setStatus} act={act} />;
   }
   return (
@@ -129,6 +132,7 @@ function Overview({ data, status, act }: { data: ConsoleData; status: SystemStat
         <Stat icon="₹" label="Spent this month" value={inr(costNow)} sub="what you actually paid (APIs)" />
         <Stat icon="📊" label="Avg cost per reel" value={measured.length ? inr(paid / measured.length) : '—'} sub={`on paid APIs · ${measured.length} reel${measured.length === 1 ? '' : 's'} measured · target ₹${TARGET_INR}`} />
       </section>
+      <CodexUsageCard />
       <div className="oc-grid">
         <section className="oc-card">
           <div className="oc-card-head"><h2>Customers</h2><a className="oc-btn primary" href="#customers">+ Add customer</a></div>
@@ -141,6 +145,31 @@ function Overview({ data, status, act }: { data: ConsoleData; status: SystemStat
       </div>
       <section className="oc-card"><div className="oc-card-head"><h2>Cost per reel</h2><small className="oc-muted">Last 30 days · on paid APIs (what a customer reel costs)</small></div><CostChart reels={reels} now={now} /></section>
     </>
+  );
+}
+
+/** Codex (ChatGPT plan) usage by the pictures, to compare the $20 plan with paying the image API per picture. */
+function CodexUsageCard() {
+  const [u, setU] = useState<CodexUsage | null>(null); const [err, setErr] = useState('');
+  useEffect(() => { api.codexUsage().then(setU, (e) => setErr(e instanceof Error ? e.message : String(e))); }, []);
+  if (err) return <section className="oc-card"><div className="oc-card-head"><h2>Codex plan usage</h2></div><p className="oc-muted">{err}</p></section>;
+  if (!u) return null;
+  const m = u.measured; const usd = (n?: number) => n === undefined ? '—' : `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`;
+  const reset = u.now?.resetsAt ? new Date(u.now.resetsAt * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+  const cheaper = m.planUsdPerImage === undefined ? '' : m.planUsdPerImage < u.apiImageUsd ? `The $${u.planUsd} plan is cheaper (${usd(m.planUsdPerImage)} vs ${usd(u.apiImageUsd)} a picture).` : `The image API is cheaper (${usd(u.apiImageUsd)} vs ${usd(m.planUsdPerImage)} a picture on the plan).`;
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head"><h2>Codex plan usage · pictures</h2><small className="oc-muted">{u.now?.plan ?? 'plan'} · weekly limit resets {reset}</small></div>
+      <section className="oc-stats">
+        <Stat icon="⏱" label="Weekly limit used" value={u.now ? `${u.now.usedPercent}%` : '—'} sub="all Codex use (pictures + text)" />
+        <Stat icon="🖼" label="Pictures" value={`${u.thisWeek.images}`} sub={`this week · ${u.allTime.images} since tracking${u.allTime.failed ? ` · ${u.allTime.failed} failed` : ''}`} />
+        <Stat icon="%" label="Per picture" value={m.perImage === undefined ? '—' : `${m.perImage.toFixed(2)}%`} sub={m.images ? `of the weekly limit · from ${m.images} measured picture${m.images === 1 ? '' : 's'}${m.images < 25 ? ' (rough until ~25)' : ''}` : 'needs a few pictures first'} />
+        <Stat icon="$" label="Plan vs API" value={m.perMonth ? `~${m.perMonth}/month` : '—'} sub={m.perMonth ? `${usd(m.planUsdPerImage)} a picture on the $${u.planUsd} plan · API ${usd(u.apiImageUsd)} (${usd(m.apiUsdPerMonthSame)} for the same pictures)` : `API ${usd(u.apiImageUsd)} a picture`} />
+      </section>
+      {cheaper && <p><b>{cheaper}</b></p>}
+      <p className="oc-muted">By account: {Object.entries(u.byAccount).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none yet'}{Object.keys(u.byTask).length ? ` · By step: ${Object.entries(u.byTask).map(([k, v]) => `${k} ${v}`).join(' · ')}` : ''}</p>
+      <p className="oc-muted">Codex shows only whole percent of the weekly limit, so the per-picture figure is the total rise ÷ pictures, measured around each run of pictures. Text steps on Codex running at the same time are counted in too.</p>
+    </section>
   );
 }
 
@@ -305,6 +334,7 @@ function CustomerPage({ data, id, initialTab, act }: { data: ConsoleData; id: st
         <EnginesCard workspace={workspace} allowed={data.allowedProfiles} act={act} />
         {workspace.id !== 'personal' && <ReelTypesCard workspace={workspace} act={act} />}
         <ReelSpeedCard workspace={workspace} act={act} />
+        <RenderComputerCard workspace={workspace} act={act} />
         <UsageCard workspace={workspace} />
         {workspace.id !== 'personal' && <LoginsCard workspace={workspace} act={act} />}
       </div>}
@@ -353,6 +383,25 @@ function ReelSpeedCard({ workspace, act }: { workspace: AdminWorkspace; act: (wo
   );
 }
 
+function RenderComputerCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
+  const [computers, setComputers] = useState<ComputersData['computers']>([]);
+  useEffect(() => { void api.computers().then((d) => setComputers(d.computers)).catch(() => undefined); }, []);
+  const current = workspace.renderOn || 'hub';
+  const others = computers.filter((c) => !c.hub && c.enabled);
+  const name = (id: string) => id === 'hub' ? 'This laptop (hub)' : id === 'auto' ? 'Any free computer' : computers.find((c) => c.id === id)?.name ?? id;
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head"><h2>Render computer</h2><small className="oc-muted">{name(current)}</small></div>
+      <select value={current} aria-label="Render computer" onChange={(e) => { const next = e.target.value; void act(async () => { await api.updateWorkspace(workspace.id, { renderOn: next }); return `${workspace.name}'s reels now render on ${name(next)}.`; }); }}>
+        <option value="hub">This laptop (hub)</option>
+        {others.map((c) => <option key={c.id} value={c.id}>{c.name}{c.online ? '' : ' (offline now)'}</option>)}
+        <option value="auto">Any free computer</option>
+      </select>
+      <small className="oc-muted"> Cutting, captions and the final video of this account's reels run here. A render computer also makes their pictures when it has ChatGPT.</small>
+    </section>
+  );
+}
+
 function ReelTypesCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
   const on = Boolean(workspace.stickReels);
   return (
@@ -361,8 +410,33 @@ function ReelTypesCard({ workspace, act }: { workspace: AdminWorkspace; act: (wo
       <div className="oc-kv"><span>Talk to camera</span><strong>Always on</strong></div>
       <label className="oc-inline"><span>Stick-figure reels <small className="oc-muted">(AI script + voice, their own face)</small></span>
         <input type="checkbox" checked={on} onChange={() => void act(async () => { await api.updateWorkspace(workspace.id, { stickReels: !on }); return on ? `Stick reels switched off for ${workspace.name}.` : `${workspace.name} can now make stick reels from their app.`; })} style={{ width: 22, height: 22 }} /></label>
+      <label className="oc-inline"><span>Redo a step <small className="oc-muted">(go back to any step of a finished reel)</small></span>
+        <input type="checkbox" checked={Boolean(workspace.redoSteps)} onChange={() => void act(async () => { await api.updateWorkspace(workspace.id, { redoSteps: !workspace.redoSteps }); return workspace.redoSteps ? `${workspace.name} can no longer redo steps.` : `${workspace.name} can now redo any step of a reel.`; })} style={{ width: 22, height: 22 }} /></label>
       <small className="oc-muted">Stick reels need the account's stick-reel faces (Brand setup → Stick-reel faces). {workspace.profile === 'api' ? 'API account: pictures use Gemini, never your ChatGPT.' : 'In-house: uses your Claude CLI and ChatGPT.'}</small>
+      <CutawaysCard workspace={workspace} act={act} />
     </section>
+  );
+}
+
+/** Cartoon cut-aways in this account's talk-to-camera reels (owner, 2026-12-03): Pixar clips (~40%) + stick scenes. */
+function CutawaysCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
+  const current = workspace.cutaways;
+  const value = current ?? { pixar: { on: false, share: 0.4 }, stick: { on: false, maxScenes: 2 } };
+  const save = (next: CutawaySwitches, message: string) => void act(async () => { await api.updateWorkspace(workspace.id, { cutaways: next.pixar.on || next.stick.on ? next : null }); return message; });
+  const api_ = workspace.profile === 'api';
+  return (
+    <div style={{ marginTop: 14, borderTop: '1px solid rgba(0,0,0,0.08)', paddingTop: 12 }}>
+      <div className="oc-kv"><span>Cartoon scenes in camera reels</span><strong>{current ? 'Allowed' : 'Not offered'}</strong></div>
+      <label className="oc-inline"><span>Offer Pixar clips <small className="oc-muted">(she turns them on per reel and picks 20–50%; Codex keyframes + Google Flow credits)</small></span>
+        <input type="checkbox" disabled={api_} checked={value.pixar.on} onChange={() => save({ ...value, pixar: { ...value.pixar, on: !value.pixar.on } }, value.pixar.on ? `Pixar clips no longer offered to ${workspace.name}.` : `${workspace.name} can now add Pixar clips when making a reel.`)} style={{ width: 22, height: 22 }} /></label>
+      <label className="oc-inline"><span>Offer stick-figure scenes <small className="oc-muted">(she turns them on per reel; needs Stick-reel faces)</small></span>
+        <input type="checkbox" disabled={api_} checked={value.stick.on} onChange={() => save({ ...value, stick: { ...value.stick, on: !value.stick.on } }, value.stick.on ? `Stick scenes no longer offered to ${workspace.name}.` : `${workspace.name} can now add stick scenes when making a reel.`)} style={{ width: 22, height: 22 }} /></label>
+      {value.stick.on && <label className="oc-inline"><span>Stick scenes per reel (up to)</span>
+        <select value={String(value.stick.maxScenes)} aria-label="Stick scenes" onChange={(e) => save({ ...value, stick: { ...value.stick, maxScenes: Number(e.target.value) } }, `Up to ${e.target.value} stick scenes per reel for ${workspace.name}.`)}>
+          {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select></label>}
+      <small className="oc-muted">{api_ ? 'API accounts cannot use cut-aways (Flow and Codex run on your subscriptions).' : 'Pixar characters come from Brand setup\'s cast folder (brands/<id>/pixar-cast). Flow uses the clinic\'s Flow account, else the story-reels one.'}</small>
+    </div>
   );
 }
 
@@ -497,7 +571,7 @@ function EnginesPage({ data, status, onStatus, act }: { data: ConsoleData; statu
             <dt>Speech to text</dt><dd>{status.transcription ? `${status.transcription.provider === 'gemini' ? 'Gemini' : 'ElevenLabs'} · ${status.transcription.model}` : '—'}</dd>
             <dt>Stick voice</dt><dd>Gemini TTS · voice and model in the stick app's Settings</dd>
           </dl>
-          <small className="oc-muted">Effort = how long the model thinks. Higher is slower and better. API providers use the keys on the right (OpenAI key in the <a href="/?advanced=1">advanced settings</a>).</small>
+          <small className="oc-muted">These are shared defaults: a step set on its own in 🧭 Pipelines uses that instead. Effort = how long the model thinks. Higher is slower and better. API providers use the keys on the right (OpenAI key in the <a href="/?advanced=1">advanced settings</a>).</small>
         </section>
         <section className="oc-card">
           <div className="oc-card-head"><h2>☁️ API <small className="oc-muted">customers</small></h2></div>
@@ -563,13 +637,8 @@ function ComputersPage({ act }: { act: (work: () => Promise<string>) => Promise<
       <header className="oc-head"><h1>Computers</h1></header>
       <p className="oc-muted">Reels are rendered one at a time per computer. This laptop keeps all reels, accounts and settings; other computers render (cutting, captions, the final video and stick-figure videos) and send the result back. When a reel names one computer, that computer also makes the reel's ChatGPT pictures and draws its stick scenes, if it shows "ChatGPT" below (Chrome signed in to ChatGPT, with Claude in Chrome).</p>
       <section className="oc-card">
-        <div className="oc-card-head"><h2>Where new reels render</h2>{data.waiting > 0 && <span className="oc-pill">{data.waiting} waiting</span>}</div>
-        <select value={data.defaultRenderOn} aria-label="Default render computer" onChange={(e) => void run(async () => { await api.setRenderDefault(e.target.value); return 'Saved.'; })}>
-          <option value="auto">Any free computer (recommended)</option>
-          <option value="hub">Only this laptop</option>
-          {data.computers.filter((c) => !c.hub).map((c) => <option key={c.id} value={c.id}>Only {c.name}</option>)}
-        </select>
-        <small className="oc-muted"> "Any free computer" uses the next free one, and keeps a reel's steps on the computer that already has its files. "Only …" a render computer also sends it the ChatGPT pictures and stick drawing.</small>
+        <div className="oc-card-head"><h2>Where reels render</h2>{data.waiting > 0 && <span className="oc-pill">{data.waiting} waiting</span>}</div>
+        <p className="oc-muted">Each customer has its own render computer: Customers → the customer → Render computer. New accounts use this laptop (hub).</p>
       </section>
       <section className="oc-card">
         <div className="oc-card-head"><h2>Render computers</h2></div>
@@ -610,5 +679,100 @@ function ComputersPage({ act }: { act: (work: () => Promise<string>) => Promise<
         )}
       </section>
     </>
+  );
+}
+
+/* ---------- Free guides ---------- */
+const GUIDE_STATE: Record<FreeGuide['state'], { label: string; tone: Status['tone'] }> = {
+  working: { label: 'Being made', tone: 'info' }, publishing: { label: 'Publishing', tone: 'info' }, ready: { label: 'Ready to check', tone: 'warn' },
+  failed: { label: 'Failed', tone: 'muted' }, published: { label: 'Live', tone: 'good' },
+};
+function GuidesPage({ act }: { act: (work: () => Promise<string>) => Promise<void> }) {
+  const [guides, setGuides] = useState<FreeGuide[] | null>(null); const [error, setError] = useState('');
+  const [idea, setIdea] = useState(''); const [notes, setNotes] = useState(''); const [file, setFile] = useState<File | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const load = useCallback(async () => { try { setGuides((await api.guides()).guides); setError(''); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  const busy = guides?.some((g) => g.running) ?? false;
+  useEffect(() => { if (!busy) return; const timer = setInterval(() => void load(), 4000); return () => clearInterval(timer); }, [busy, load]);
+  const run = (work: () => Promise<string>) => act(async () => { const message = await work(); await load(); return message; });
+  const submit = () => void run(async () => {
+    const made = file ? await api.createGuidePdf(file, notes.trim()) : await api.createGuideIdea(idea.trim(), notes.trim());
+    setIdea(''); setNotes(''); setFile(null); if (fileInput.current) fileInput.current.value = ''; setOpen(made.id);
+    return file ? 'Claude is reading the PDF and writing the page.' : 'Claude is researching in Gemini and writing the guide.';
+  });
+  return (
+    <>
+      <header className="oc-head"><h1>Free guides</h1></header>
+      <p className="oc-muted">Give a PDF or an idea. Claude researches it in Gemini (in this laptop's Chrome), writes the guide, and builds a FlossPost page with a PDF download. Check the preview, then Publish to get a link to share, like <a href="https://flosspost.srshti.co.in/free/clinic-trust/" target="_blank" rel="noreferrer">/free/clinic-trust/</a>.</p>
+      <section className="oc-card">
+        <div className="oc-card-head"><h2>New guide</h2></div>
+        <form className="oc-guide-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <label className="oc-guide-drop">
+            <input ref={fileInput} type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            {file ? <span>📄 <b>{file.name}</b> · {(file.size / 1e6).toFixed(1)} MB <button type="button" className="oc-btn small" onClick={(e) => { e.preventDefault(); setFile(null); if (fileInput.current) fileInput.current.value = ''; }}>Remove</button></span> : <span>📄 <b>Add a PDF</b> (its content becomes the page; the PDF is the download)</span>}
+          </label>
+          {!file && <><div className="oc-muted oc-small">or write the idea</div>
+            <textarea value={idea} onChange={(e) => setIdea(e.target.value)} rows={3} placeholder="e.g. How to set up Harvey, the free AI sales assistant from the reel, step by step for beginners" aria-label="Guide idea" /></>}
+          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes for Claude (optional): audience, what to include, links…" aria-label="Notes for Claude" maxLength={2000} />
+          <div><button type="submit" className="oc-btn primary" disabled={busy || (!file && idea.trim().length < 4)}>{file ? 'Make the page' : 'Research & make the guide'}</button>
+            {busy && <small className="oc-muted"> One guide at a time: wait for the current one.</small>}</div>
+        </form>
+      </section>
+      {error && <div className="oc-banner critical">Could not load: {error}</div>}
+      {guides?.length === 0 && <p className="oc-muted">No guides yet.</p>}
+      {guides?.map((g) => <GuideCard key={g.id} guide={g} open={open === g.id || g.running} onToggle={() => setOpen(open === g.id ? null : g.id)} run={run} />)}
+    </>
+  );
+}
+function GuideCard({ guide: g, open, onToggle, run }: { guide: FreeGuide; open: boolean; onToggle: () => void; run: (work: () => Promise<string>) => Promise<void> }) {
+  const [feedback, setFeedback] = useState('');
+  const state = GUIDE_STATE[g.state];
+  const unpublished = g.publishedAt && g.state === 'ready';
+  const share = async () => {
+    if (!g.url) return '';
+    if (navigator.share) { await navigator.share({ title: g.title, url: g.url }).catch(() => undefined); return ''; }
+    await navigator.clipboard?.writeText(g.url); return 'Link copied.';
+  };
+  return (
+    <section className="oc-card oc-guide">
+      <div className="oc-card-head" onClick={onToggle} style={{ cursor: 'pointer' }}>
+        <h2>{g.title || (g.kind === 'pdf' ? g.pdfName : g.idea?.slice(0, 80))}</h2>
+        <span className={`oc-status ${state.tone}`}>{unpublished ? 'Changes not live' : state.label}</span>
+      </div>
+      <small className="oc-muted">{g.kind === 'pdf' ? `From PDF ${g.pdfName}` : 'From an idea'} · {date(g.createdAt)}{g.stage ? ` · ${g.stage}…` : ''}</small>
+      {g.error && <p className="oc-banner critical">{g.error}</p>}
+      {g.url && (
+        <div className="oc-guide-link">
+          <a href={g.url} target="_blank" rel="noreferrer"><b>{g.url}</b></a>
+          <span>
+            <button type="button" className="oc-btn small" onClick={() => void run(async () => { await navigator.clipboard?.writeText(g.url!); return 'Link copied.'; })}>Copy link</button>{' '}
+            <a className="oc-btn small" href={`https://wa.me/?text=${encodeURIComponent(`${g.title ?? 'Free guide'}\n${g.url}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>{' '}
+            <button type="button" className="oc-btn small" onClick={() => void run(share)}>Share…</button>
+          </span>
+        </div>
+      )}
+      {open && (
+        <>
+          {g.running && <p className="oc-muted">⏳ {g.stage ?? 'Working'}… This takes a few minutes{g.kind === 'idea' && g.state === 'working' ? ' (Gemini research, then writing)' : ''}. You can leave this page. <button type="button" className="oc-btn small" onClick={() => void run(async () => { await api.stopGuide(g.id); return 'Stopping…'; })}>Stop</button></p>}
+          {g.previewUrl && !g.running && (
+            <>
+              <iframe className="oc-guide-preview" src={g.previewUrl} title="Page preview" />
+              <p><a href={g.previewUrl} target="_blank" rel="noreferrer">Open the preview full size</a> · <a href={g.pdfPreviewUrl} target="_blank" rel="noreferrer">Open the PDF</a></p>
+              <div className="oc-guide-actions">
+                <button type="button" className="oc-btn primary" onClick={() => void run(async () => { await api.publishGuide(g.id); return 'Publishing to the FlossPost site…'; })}>{g.publishedAt ? (unpublished ? 'Publish the changes' : 'Publish again') : 'Publish & get the link'}</button>
+                <form onSubmit={(e) => { e.preventDefault(); const text = feedback.trim(); if (!text) return; void run(async () => { await api.reviseGuide(g.id, text); setFeedback(''); return 'Claude is making the changes.'; }); }}>
+                  <input value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Ask for changes, e.g. shorter, add a section on costs…" aria-label="Changes" maxLength={2000} />{' '}
+                  <button type="submit" className="oc-btn small" disabled={!feedback.trim()}>Change it</button>
+                </form>
+              </div>
+            </>
+          )}
+          {g.state === 'failed' && !g.previewUrl && <button type="button" className="oc-btn small" onClick={() => void run(async () => { await api.reviseGuide(g.id, ''); return 'Trying again.'; })}>Try again</button>}
+          {!g.running && <p><button type="button" className="oc-btn small" onClick={() => { if (window.confirm(g.publishedAt ? 'Delete this draft? The live page stays on the site.' : 'Delete this guide?')) void run(async () => { await api.deleteGuide(g.id); return 'Deleted.'; }); }}>Delete draft</button></p>}
+        </>
+      )}
+    </section>
   );
 }

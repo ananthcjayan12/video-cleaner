@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chatGptImagePrompt } from './chatgpt-images.js';
-import { cleanCoverText, coverImagePrompt, coverRequest } from './reel-cover.js';
+import { allowedCoverStyle, cleanCoverText, coverImagePrompt, coverRequest } from './reel-cover.js';
 
 test('the AI cover headline is cleaned and needs at least two lines', () => {
   assert.deepEqual(cleanCoverText({ lines: ['  പല്ല്  Clean ചെയ്താൽ ', 'Enamel', 'പോകുമോ?', 'extra'], picture: ' a scaler. ' }), { lines: ['പല്ല് Clean ചെയ്താൽ', 'Enamel', 'പോകുമോ?'], picture: 'a scaler.' });
@@ -82,4 +82,19 @@ test('a clinic portrait is picked at random, not the same one twice in a row', a
       assert.match(pick, /^portrait-[123]\.png$/); assert.notEqual(pick, prev); prev = pick;
     }
   } finally { delete process.env.VIDEO_CLEANER_BRANDS_DIR; await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('a clinic can turn a cover style off; the reel then gets its default style', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cover-styles-'));
+  const before = process.env.VIDEO_CLEANER_BRANDS_DIR; process.env.VIDEO_CLEANER_BRANDS_DIR = dir;
+  try {
+    await fs.mkdir(path.join(dir, 'rebirth'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'rebirth', 'theme.json'), JSON.stringify({ coverStyle: 'side', coverStyles: ['side', 'post'] }));
+    assert.equal(await allowedCoverStyle('rebirth', 'split'), 'side');
+    assert.equal(await allowedCoverStyle('rebirth', 'post'), 'post');
+    assert.equal(await allowedCoverStyle('rebirth'), 'side');
+    await fs.mkdir(path.join(dir, 'open'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'open', 'theme.json'), JSON.stringify({ coverStyle: 'side' }));
+    assert.equal(await allowedCoverStyle('open', 'split'), 'split'); // no list: every style is allowed
+  } finally { if (before === undefined) delete process.env.VIDEO_CLEANER_BRANDS_DIR; else process.env.VIDEO_CLEANER_BRANDS_DIR = before; await fs.rm(dir, { recursive: true, force: true }); }
 });

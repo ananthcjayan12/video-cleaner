@@ -46,7 +46,12 @@ def hw_device():
 def run(args, **kw):
     return subprocess.run(args, check=True, **kw)
 
-words = json.loads(WORDS.read_text())['words']
+WORDS_DATA = json.loads(WORDS.read_text())
+words = WORDS_DATA['words']
+# Word times from ElevenLabs forced alignment are exact (±0.02 s): cut on them with a small lead-in and decay instead of
+# hunting for quiet around Gemini's ±0.3-0.8 s guesses (that hunt ended sentences early, 2026-12-03).
+ALIGNED = bool(WORDS_DATA.get('aligned'))
+LEAD_IN, DECAY = 0.08, 0.10
 keep = json.loads(KEEP.read_text())['keep']  # [[firstWordIndex, lastWordIndex], ...]
 TOTAL = CLIPS[-1]['end']
 
@@ -74,6 +79,8 @@ f2t = lambda f: f / 100
 
 def snap_start(first, prev_end):
     """Latest quiet frame before the first word's onset; start 60 ms before the voice comes in."""
+    if ALIGNED:
+        return max(prev_end if prev_end is not None else 0.0, first - LEAD_IN)
     lo = t2f(max(prev_end - 0.05 if prev_end is not None else first - 0.6, 0)); hi = t2f(first + 0.15)
     quiet = [f for f in range(lo, hi + 1) if db[f] < QUIET]
     if not quiet:
@@ -86,6 +93,8 @@ def snap_end(last, next_start):
     """Where the voice stops after the last word: the first 0.25 s of quiet (a short dip inside the last syllable is
     not the end; it cut "ചെയ്തേക്കണേ" short, 2026-11-29), plus 100 ms of natural decay. Same rule as
     server/reel-ending.ts voiceEndIndex."""
+    if ALIGNED:
+        return min(next_start if next_start is not None else TOTAL, last + DECAY)
     lo = t2f(last - 0.15); hi = t2f(min(next_start + 0.05 if next_start is not None else last + 0.6, len(db) / 100))
     if not any(db[f] < QUIET for f in range(lo, hi + 1)):
         return f2t(min(range(lo, hi + 1), key=lambda f: db[f]))
@@ -172,7 +181,7 @@ def encode_shots(hw):
         dec = ['-hwaccel', 'videotoolbox'] if vt else ['-hwaccel', 'vaapi', '-hwaccel_device', hw] if va else []
         out = (['-c:v', 'h264_videotoolbox', '-b:v', '24M', '-allow_sw', '1'] if vt else ['-c:v', 'h264_vaapi', '-qp', '17'] if va
                else ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '17'])
-        up = ',format=nv12,hwupload' if va else ''
+        up = ',scale=out_range=tv,format=nv12,hwupload' if va else ''
         duration = shot['end'] - shot['start']
         # Exact frame count: '-t' alone can round up a frame per shot, and over many cuts the picture drifts behind the voice.
         frames = ['-frames:v', str(round(duration * FPS))]

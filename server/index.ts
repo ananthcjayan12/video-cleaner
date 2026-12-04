@@ -1,11 +1,14 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { ANANTHU, cleanHeadline, composeStickThumbnail, JITHU, planStickThumbnail, stickScriptText, type StickThumbText, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
-import { listStickFacePacks, loadStickDraft, makeStickDraft, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, type StickDraft, type StickRender } from './stick-reel.js';
+import { listStickFacePacks, loadStickDraft, makeStickDraft, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
+import { FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, healthState, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
+import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { cleanDuoLines, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs } from './stick-source.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, MALE_VOICES, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
 import { pickOwnClipStarts } from './own-clip-timing.js';
@@ -54,6 +57,7 @@ import {
   type BrollPlanSettings,
   type ImageProvider,
   type VideoProvider,
+  CODEX_IMAGE_EFFORT, CODEX_IMAGE_MODEL, setCodexImageDefaults,
 } from './broll.js';
 import {
   addEmotionCue,
@@ -89,20 +93,25 @@ import { brandFile, brandStatus, CARICATURE_CLIPS, caricatureDir, caricatureKeyf
 import { brandDir } from './brand-theme.js';
 import { isolateReelVoice, restorePlainVoice } from './voice-isolation.js';
 import { appendOutroAt, extendSpeakerVideo, patchReelEnd, rebuildRawVoice, truncateWav, voiceEndAt } from './reel-ending.js';
-import { COVER_SECONDS, clinicCoverStyle, coverFile, coverRequest, isCoverStyle, isFaceStyle, pickCoverFace, planCoverText, portraitRequest, randomPortrait, type CoverStyle } from './reel-cover.js';
+import { COVER_SECONDS, allowedCoverStyle, clinicCoverStyle, coverFile, coverRequest, isCoverStyle, isFaceStyle, pickCoverFace, planCoverText, portraitRequest, randomPortrait, type CoverStyle } from './reel-cover.js';
 /** Where the speaker sits in a split screen; must match SPLIT_BOX in remotion/captions/src/Graphics.tsx. */
 const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
+import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
 import { addExtraReels, limitThisMonth, addMember, allowedProfiles, createWorkspace, effectiveProfile, loadWorkspaces, memberAuth, memberRoute, normalizeUsername, PERSONAL_WORKSPACE, reelsThisMonth, removeMember, REEL_SPEEDS, reelSpeedValue, workspaceReelSpeed, saveWorkspaces, sessionUsername, updateWorkspace, type SessionUser, type Workspace } from './workspaces.js';
 import { verifyAccessJwt } from './access.js';
-import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHere, runBrowserSession, setChatGptRouter, type BrowserEngine, type ChatGptImageRequest } from './chatgpt-images.js';
+import { generateImagesCodexFirst } from './codex-first-images.js';
+import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHere, HOST_KIND, runBrowserSession, setChatGptRouter, type BrowserEngine, type ChatGptImageRequest } from './chatgpt-images.js';
 import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, readCookie, SESSION_COOKIE, SESSION_DAYS, verifySession } from './auth.js';
-import { cleanDirectorText, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
+import { cutOwnVideoPart, planOwnVideos, type OwnVideoPart } from './own-videos.js';
+import { narrationPlaceholder, placeShots, planMontage, renderMontage, type MontageItem, type PlacedShot } from './montage.js';
+import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedbackNote } from './reel-feedback.js';
+import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
-import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage } from './auto-reel.js';
+import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage } from './auto-reel.js';
 import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, extractCandidateFrames, FRAME_COUNT, framePaths, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
 import { buildCaptionPhrases, type CaptionWordIn } from './captions.js';
 import { buildCleanPrompt, cleanIntensityValue, keptDuration, targetDurationValue, targetFeedback, type CleanNotes } from './clean.js';
@@ -133,6 +142,8 @@ dotenv.config({ path: path.resolve('.env.local') });
 dotenv.config({ path: path.resolve('.env') });
 
 type LocalSettings = {
+  /** Orchestration console: per-step engine + backup (server/pipelines.ts). */
+  steps?: Record<string, StepSetting>;
   /** Clean every auto reel's voice with DeepFilterNet (free, local). On unless set to false. */
   voiceIsolation?: boolean;
   elevenLabsApiKey?: string; openAiApiKey?: string; geminiApiKey?: string; imageProvider?: ImageProvider;
@@ -148,7 +159,7 @@ type LocalSettings = {
   magnificApiKey?: string; magnificVideoModel?: string; magnificVideoEndpoint?: string;
   // Legacy names from the initial Magnific integration; retained for automatic migration.
   freepikApiKey?: string; freepikVideoModel?: string; freepikVideoEndpoint?: string;
-  cleanProvider?: TextProvider; cleanModel?: string; planningProvider?: TextProvider; planningModel?: string; codexModel?: string; agyBin?: string;
+  cleanProvider?: TextProvider; cleanModel?: string; planningProvider?: TextProvider; planningModel?: string; codexModel?: string; codexImageModel?: string; codexImageEffort?: string; agyBin?: string;
   codexBin?: string; claudeBin?: string; grokBin?: string; gflowBin?: string; ffmpegBin?: string; ffprobeBin?: string; projectsDir?: string;
 };
 type FfmpegCapabilities = { videoToolboxDecode: boolean; h264VideoToolbox: boolean; hevcVideoToolbox: boolean };
@@ -187,7 +198,7 @@ async function sessionUser(req: express.Request): Promise<SessionUser | null> {
   if (auth && name === auth.username && verifySession(auth, token)) return { username: auth.username, role: 'admin' };
   if (name) {
     const member = (await loadWorkspaces()).members.find((candidate) => candidate.username === name);
-    if (member && verifySession(memberAuth(member), token)) return member.admin ? { username: member.username, role: 'admin' } : { username: member.username, role: 'member', workspaceId: member.workspaceId };
+    if (member && verifySession(memberAuth(member), token)) return member.admin ? { username: member.username, role: 'admin', workspaceId: member.workspaceId } : { username: member.username, role: 'member', workspaceId: member.workspaceId };
   }
   const teamDomain = localSettings.accessTeamDomain || process.env.CF_ACCESS_TEAM_DOMAIN || '';
   const aud = localSettings.accessAud || process.env.CF_ACCESS_AUD || '';
@@ -300,6 +311,7 @@ async function loadSettings() {
       await saveSettings();
     }
   } catch { localSettings = {}; }
+  setCodexImageDefaults({ model: localSettings.codexImageModel, effort: localSettings.codexImageEffort });
 }
 async function saveSettings() { await fs.mkdir(CONFIG_DIR, { recursive: true }); await fs.writeFile(CONFIG_PATH, JSON.stringify(localSettings, null, 2), { mode: 0o600 }); }
 async function detectBinary(name: string) {
@@ -314,7 +326,8 @@ async function detectBinary(name: string) {
   }
   return '';
 }
-function providerValue(value: unknown): ImageProvider { return ['openai', 'gemini', 'grok-cli', 'codex-cli', 'chatgpt-browser'].includes(String(value)) ? value as ImageProvider : 'gemini'; }
+/** Default: Codex image gen first, ChatGPT in Chrome only if it fails (owner, 2026-12-04: "codex image everywhere instead of chatgpt"). */
+function providerValue(value: unknown): ImageProvider { return ['openai', 'gemini', 'grok-cli', 'codex-cli', 'chatgpt-browser'].includes(String(value)) ? value as ImageProvider : 'chatgpt-browser'; }
 function textProviderValue(value: unknown): TextProvider { return TEXT_PROVIDERS.includes(value as TextProvider) ? value as TextProvider : 'claude-cli'; }
 function videoProviderValue(value: unknown): VideoProvider { return ['grok-cli', 'google-flow', 'magnific'].includes(String(value)) ? value as VideoProvider : 'grok-cli'; }
 function displayTemplateValue(value: unknown): BrollDisplayTemplate {
@@ -366,6 +379,7 @@ async function resolvedSettings() {
     picturesModel: localSettings.picturesModel ?? (localSettings.picturesProvider === 'codex' ? '' : DEFAULT_PICTURES_ENGINE.model), picturesEffort: localSettings.picturesEffort || DEFAULT_PICTURES_ENGINE.effort,
     planningProvider: textProviderValue(localSettings.planningProvider || process.env.BROLL_PLANNING_PROVIDER), planningModel: localSettings.planningModel || process.env.BROLL_PLANNING_MODEL || '',
     codexModel: localSettings.codexModel || process.env.CODEX_MODEL || '',
+    codexImageModel: localSettings.codexImageModel || CODEX_IMAGE_MODEL, codexImageEffort: localSettings.codexImageEffort || CODEX_IMAGE_EFFORT,
     openAiImageModel: localSettings.openAiImageModel || process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2',
     geminiImageModel: localSettings.geminiImageModel || process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image',
     grokModel: localSettings.grokModel || process.env.GROK_IMAGE_MODEL || '',
@@ -391,6 +405,35 @@ function textEngines(settings: Settings, profile: EngineProfile = currentProfile
 }
 function picturesEngine(settings: Awaited<ReturnType<typeof resolvedSettings>>) {
   return { provider: settings.picturesProvider, model: settings.picturesModel || undefined, effort: settings.picturesEffort || undefined, claudeBin: settings.claudeBin, codexBin: settings.codexBin };
+}
+/** One step's text engine: its own console setting, else the older shared setting it followed. API profile (customers) is unchanged. */
+function stepText(settings: Settings, id: string, profile: EngineProfile = currentProfile()): TextModelChoice {
+  const step = stepById(id); const legacy = textEngines(settings, profile)[step?.legacy ?? 'planning'];
+  if (profile === 'api') return { ...legacy, step: id };
+  const own = localSettings.steps?.[id];
+  const pick = (e?: StepEngine | null): TextModelChoice | undefined => e?.provider ? { provider: textProviderValue(e.provider), model: e.model ?? '', effort: e.effort || undefined } : undefined;
+  return { ...(pick(own?.main) ?? legacy), step: id, backup: pick(own?.backup) };
+}
+function stepSetting(id: string): StepSetting { const own = localSettings.steps?.[id]; const def = STEP_DEFAULTS[id] ?? {}; return { main: own?.main?.provider ? own.main : def.main, backup: own && 'backup' in own ? own.backup : def.backup }; }
+/** A picture step: which maker goes first, the Codex model, and who drives ChatGPT in Chrome. Spread into generateImagesCodexFirst. */
+function imageRoute(settings: Settings, id: string) {
+  const { main, backup } = stepSetting(id);
+  const kind = (e?: StepEngine | null) => !e ? null : e.provider === 'codex-imagegen' ? 'codex' as const : 'chatgpt' as const;
+  const order = [kind(main), kind(backup)].filter((k, i, all): k is 'codex' | 'chatgpt' => Boolean(k) && all.indexOf(k) === i);
+  const driver = [main, backup].find((e) => e && e.provider !== 'codex-imagegen');
+  const codex = [main, backup].find((e) => e?.provider === 'codex-imagegen');
+  const engine = driver ? { provider: driver.provider === 'chatgpt-codex' ? 'codex' as const : 'claude' as const, model: driver.model || undefined, effort: driver.effort || undefined, claudeBin: settings.claudeBin, codexBin: settings.codexBin } : picturesEngine(settings);
+  return { engine: engine as BrowserEngine, order: order.length ? order : ['codex', 'chatgpt'] as Array<'codex' | 'chatgpt'>, codexEffort: codex?.effort || undefined, codexModel: codex?.model || undefined, step: id };
+}
+/** Stick pictures: the console step wins once the owner sets it; until then the stick studio's own choice. */
+function stickPicturesEngine<T extends string>(studioChoice: T): T | 'codex' | 'chatgpt' {
+  const main = localSettings.steps?.['stick-pictures']?.main; if (!main?.provider) return studioChoice;
+  return main.provider === 'codex-imagegen' ? 'codex' : 'chatgpt';
+}
+/** A Google Flow step: model, resolution and the Claude model that drives the browser. */
+function flowStep(settings: Settings, id: string) {
+  const main = stepSetting(id).main ?? STEP_DEFAULTS[id]!.main!;
+  return { model: main.model || 'Omni 1.2 Flash', resolution: (main.resolution === '720p' ? '720p' : '360p') as '360p' | '720p', engine: { ...DEFAULT_PICTURES_ENGINE, model: DEFAULT_PICTURES_ENGINE.model, effort: main.effort || DEFAULT_PICTURES_ENGINE.effort, claudeBin: settings.claudeBin } as BrowserEngine };
 }
 async function hydrateProjects(clear = false) {
   const settings = await resolvedSettings();
@@ -795,11 +838,12 @@ async function transcribeProject(project: Project) {
   const result = await transcribeAudio(audioPath, {
     provider: settings.sttProvider, ffmpegBin: settings.ffmpegBin, workDir: project.workDir,
     geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiSttModel, elevenLabsApiKey: settings.elevenLabsApiKey,
+    onNote: (line) => console.log(`[reel ${project.id}] ${line}`),
   });
   const words = result.words;
   project.transcript = { text: result.text, words };
   project.edl = { keepRanges: [{ startWordId: words[0].id, endWordId: words.at(-1)!.id, reason: 'Original recording' }], notes: [] }; await invalidateBroll(project);
-  await Promise.all([atomicWriteJson(path.join(project.workDir, 'transcript.json'), { ...project.transcript, language: result.language, provider: result.provider, model: result.model }), touchProject(project)]);
+  await Promise.all([atomicWriteJson(path.join(project.workDir, 'transcript.json'), { ...project.transcript, language: result.language, provider: result.provider, model: result.model, aligned: result.aligned }), touchProject(project)]);
   return project.transcript;
 }
 
@@ -972,12 +1016,74 @@ app.get('/api/models/list', route(async (req, res) => {
   try { res.json(await listProviderModels(provider, kind, await resolvedSettings())); }
   catch (error) { res.json({ models: [], source: 'live', note: error instanceof Error ? error.message : String(error) }); }
 }));
+/* ---------- Orchestration console: every AI step, its engine, backup and health ---------- */
+function stepView(settings: Settings, step: (typeof STEPS)[number], health: Record<string, import('./pipelines.js').StepHealth>) {
+  let main: StepEngine | null = null; let backup: StepEngine | null = null;
+  const own = Boolean(localSettings.steps?.[step.id]?.main?.provider);
+  if (step.kind === 'text') {
+    const choice = stepText(settings, step.id, 'in-house');
+    main = { provider: choice.provider, model: choice.model, effort: choice.effort };
+    backup = choice.backup ? { provider: choice.backup.provider, model: choice.backup.model, effort: choice.backup.effort } : null;
+  } else if (step.id === 'stt') main = { provider: settings.sttProvider, model: settings.sttProvider === 'gemini' ? settings.geminiSttModel : 'scribe_v2' };
+  else if (step.providers.length) { const set = stepSetting(step.id); main = set.main ?? null; backup = set.backup ?? null; }
+  return { ...step, main, backup, own, health: health[step.id] ?? null, state: healthState(health[step.id]) };
+}
+app.get('/api/orchestration', route(async (_req, res) => {
+  requireAdmin(res);
+  const [settings, health, status] = await Promise.all([resolvedSettings(), loadStepHealth(), systemStatus()]);
+  res.json({
+    pipelines: PIPELINES, steps: STEPS.map((step) => stepView(settings, step, health)), providers: PROVIDER_INFO, flowModels: FLOW_MODELS.map((id) => ({ id, label: id, facts: modelFacts(id) })),
+    ready: { 'claude-cli': status.claude.authenticated, 'codex-cli': status.codex.authenticated, 'agy-cli': status.agy?.installed ?? false, anthropic: Boolean(settings.anthropicApiKey), openai: Boolean(settings.openAiApiKey), gemini: Boolean(settings.geminiApiKey), elevenlabs: Boolean(settings.elevenLabsApiKey), 'codex-imagegen': status.codex.authenticated, 'chatgpt-claude': status.claude.authenticated, 'chatgpt-codex': status.codex.authenticated, flow: status.claude.authenticated },
+    customers: { provider: 'anthropic', model: settings.apiTextModel, effort: settings.apiEffort },
+    codexImage: { model: settings.codexImageModel, effort: settings.codexImageEffort },
+  });
+}));
+/** Every model a provider offers for a kind of job, with our ratings. */
+app.get('/api/orchestration/models', route(async (req, res) => {
+  requireAdmin(res);
+  const provider = String(req.query.provider ?? ''); const kindParam = String(req.query.kind ?? 'text');
+  const kind = (['text', 'tts', 'image', 'stt'].includes(kindParam) ? kindParam : 'text') as ModelKind;
+  const lookup = provider === 'codex-imagegen' ? 'codex-cli' : provider === 'chatgpt-claude' || provider === 'flow' ? 'claude-cli' : provider === 'chatgpt-codex' ? 'codex-cli' : provider;
+  if (provider === 'elevenlabs') return void res.json({ models: [{ id: 'scribe_v2', label: 'Scribe v2', facts: { variant: 'Scribe', makes: 'speech to text', intelligence: 4, speed: 4, cost: 3 } }], source: 'built-in' });
+  const list = await listProviderModels(lookup, kind, await resolvedSettings(), { all: true, force: req.query.refresh === '1' }).catch((error) => ({ models: [], source: 'live' as const, note: error instanceof Error ? error.message : String(error) }));
+  res.json({ ...list, models: list.models.map((m) => { const facts = modelFacts(m.id); const k = m.context ? (m.context >= 1_000_000 ? `${Math.round(m.context / 100_000) / 10}M` : `${Math.round(m.context / 1000)}K`) : undefined; return { ...m, facts: facts && k ? { ...facts, context: k } : facts, contextText: k }; }) });
+}));
+/** Save one step: main and/or backup engine (null backup = none). Empty body resets the step to today's default. */
+app.put('/api/orchestration/steps/:id', route(async (req, res) => {
+  requireAdmin(res);
+  const step = stepById(routeParam(req.params.id)); if (!step || !step.providers.length) return void res.status(404).json({ error: 'This step cannot be changed here.' });
+  const clean = (value: unknown): StepEngine | null => {
+    if (!value || typeof value !== 'object') return null;
+    const v = value as Record<string, unknown>; const provider = String(v.provider ?? '');
+    if (!step.providers.includes(provider)) throw Object.assign(new Error(`${provider || 'That engine'} cannot run ${step.label}.`), { status: 400 });
+    return { provider, model: String(v.model ?? '').slice(0, 120), ...(v.effort ? { effort: String(v.effort).slice(0, 12) } : {}), ...(v.resolution ? { resolution: v.resolution === '720p' ? '720p' : '360p' } : {}) };
+  };
+  if (step.id === 'stt') {
+    const main = clean(req.body?.main); if (!main) return void res.status(400).json({ error: 'Pick an engine.' });
+    localSettings.sttProvider = sttProviderValue(main.provider, 'gemini'); if (main.provider === 'gemini' && main.model) localSettings.geminiSttModel = main.model;
+  } else if (req.body?.reset) { if (localSettings.steps) delete localSettings.steps[step.id]; }
+  else {
+    const steps = localSettings.steps ?? (localSettings.steps = {}); const prev = steps[step.id] ?? {};
+    const next: StepSetting = { ...prev };
+    if ('main' in (req.body ?? {})) next.main = clean(req.body.main) ?? undefined;
+    if ('backup' in (req.body ?? {})) next.backup = clean(req.body.backup);
+    if (!next.main && step.kind === 'text') { const c = stepText(await resolvedSettings(), step.id, 'in-house'); next.main = { provider: c.provider, model: c.model, effort: c.effort }; }
+    if (!next.main) next.main = stepSetting(step.id).main;
+    steps[step.id] = next;
+  }
+  await saveSettings();
+  const [settings, health] = await Promise.all([resolvedSettings(), loadStepHealth()]);
+  res.json(stepView(settings, step, health));
+}));
 app.get('/api/models/codex', route(async (_req, res) => { const settings = await resolvedSettings(); res.json({ models: await availableCodexModels(settings.codexBin) }); }));
-app.get('/api/settings', route(async (_req, res) => { const status = await systemStatus(); res.json({ ...status, overrides: { apiTextModel: localSettings.apiTextModel ?? '', apiEffort: localSettings.apiEffort ?? '', codexBin: localSettings.codexBin ?? '', claudeBin: localSettings.claudeBin ?? '', agyBin: localSettings.agyBin ?? '', sttProvider: localSettings.sttProvider ?? '', geminiSttModel: localSettings.geminiSttModel ?? '', cleanEffort: localSettings.cleanEffort ?? '', planningEffort: localSettings.planningEffort ?? '', picturesProvider: localSettings.picturesProvider ?? '', picturesModel: localSettings.picturesModel ?? '', picturesEffort: localSettings.picturesEffort ?? '', scriptProvider: localSettings.scriptProvider ?? '', scriptModel: localSettings.scriptModel ?? '', scriptEffort: localSettings.scriptEffort ?? '', cleanProvider: localSettings.cleanProvider ?? '', cleanModel: localSettings.cleanModel ?? '', planningProvider: localSettings.planningProvider ?? '', planningModel: localSettings.planningModel ?? '', codexModel: localSettings.codexModel ?? '', grokBin: localSettings.grokBin ?? '', gflowBin: localSettings.gflowBin ?? '', ffmpegBin: localSettings.ffmpegBin ?? '', ffprobeBin: localSettings.ffprobeBin ?? '', projectsDir: localSettings.projectsDir ?? '', imageProvider: localSettings.imageProvider ?? '', openAiImageModel: localSettings.openAiImageModel ?? '', geminiImageModel: localSettings.geminiImageModel ?? '', grokModel: localSettings.grokModel ?? '', grokVideoModel: localSettings.grokVideoModel ?? '', gflowProfile: localSettings.gflowProfile ?? '', gflowVideoModel: localSettings.gflowVideoModel ?? '', magnificVideoModel: localSettings.magnificVideoModel ?? '', magnificVideoEndpoint: localSettings.magnificVideoEndpoint ?? '' } }); }));
+app.get('/api/settings', route(async (_req, res) => { const status = await systemStatus(); res.json({ ...status, overrides: { codexImageModel: localSettings.codexImageModel ?? '', codexImageEffort: localSettings.codexImageEffort ?? '', apiTextModel: localSettings.apiTextModel ?? '', apiEffort: localSettings.apiEffort ?? '', codexBin: localSettings.codexBin ?? '', claudeBin: localSettings.claudeBin ?? '', agyBin: localSettings.agyBin ?? '', sttProvider: localSettings.sttProvider ?? '', geminiSttModel: localSettings.geminiSttModel ?? '', cleanEffort: localSettings.cleanEffort ?? '', planningEffort: localSettings.planningEffort ?? '', picturesProvider: localSettings.picturesProvider ?? '', picturesModel: localSettings.picturesModel ?? '', picturesEffort: localSettings.picturesEffort ?? '', scriptProvider: localSettings.scriptProvider ?? '', scriptModel: localSettings.scriptModel ?? '', scriptEffort: localSettings.scriptEffort ?? '', cleanProvider: localSettings.cleanProvider ?? '', cleanModel: localSettings.cleanModel ?? '', planningProvider: localSettings.planningProvider ?? '', planningModel: localSettings.planningModel ?? '', codexModel: localSettings.codexModel ?? '', grokBin: localSettings.grokBin ?? '', gflowBin: localSettings.gflowBin ?? '', ffmpegBin: localSettings.ffmpegBin ?? '', ffprobeBin: localSettings.ffprobeBin ?? '', projectsDir: localSettings.projectsDir ?? '', imageProvider: localSettings.imageProvider ?? '', openAiImageModel: localSettings.openAiImageModel ?? '', geminiImageModel: localSettings.geminiImageModel ?? '', grokModel: localSettings.grokModel ?? '', grokVideoModel: localSettings.grokVideoModel ?? '', gflowProfile: localSettings.gflowProfile ?? '', gflowVideoModel: localSettings.gflowVideoModel ?? '', magnificVideoModel: localSettings.magnificVideoModel ?? '', magnificVideoEndpoint: localSettings.magnificVideoEndpoint ?? '' } }); }));
 app.put('/api/settings', route(async (req, res) => {
   const body = req.body ?? {}; const previousProjectsDir = (await resolvedSettings()).projectsDir;
   if (typeof body.elevenLabsApiKey === 'string' && body.elevenLabsApiKey.trim()) localSettings.elevenLabsApiKey = body.elevenLabsApiKey.trim(); if (typeof body.openAiApiKey === 'string' && body.openAiApiKey.trim()) localSettings.openAiApiKey = body.openAiApiKey.trim(); if (typeof body.geminiApiKey === 'string' && body.geminiApiKey.trim()) localSettings.geminiApiKey = body.geminiApiKey.trim(); if (typeof body.magnificApiKey === 'string' && body.magnificApiKey.trim()) localSettings.magnificApiKey = body.magnificApiKey.trim(); if (typeof body.anthropicApiKey === 'string' && body.anthropicApiKey.trim()) localSettings.anthropicApiKey = body.anthropicApiKey.trim();
   if (typeof body.apiEffort === 'string') localSettings.apiEffort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(body.apiEffort) ? body.apiEffort : undefined; if (typeof body.imageProvider === 'string') localSettings.imageProvider = providerValue(body.imageProvider);
+  if (typeof body.codexImageModel === 'string') localSettings.codexImageModel = body.codexImageModel.trim().slice(0, 80) || undefined;
+  if (typeof body.codexImageEffort === 'string') localSettings.codexImageEffort = ['low', 'medium', 'high', 'xhigh'].includes(body.codexImageEffort) ? body.codexImageEffort : undefined;
+  setCodexImageDefaults({ model: localSettings.codexImageModel, effort: localSettings.codexImageEffort });
   if (typeof body.sttProvider === 'string') localSettings.sttProvider = body.sttProvider ? sttProviderValue(body.sttProvider, 'gemini') : undefined;
   if (typeof body.picturesProvider === 'string') localSettings.picturesProvider = body.picturesProvider === 'codex' ? 'codex' : body.picturesProvider === 'claude' ? 'claude' : undefined;
   if (typeof body.picturesModel === 'string') localSettings.picturesModel = body.picturesModel.trim();
@@ -992,7 +1098,8 @@ app.put('/api/settings', route(async (req, res) => {
 
 app.get('/api/projects', route(async (_req, res) => {
   await hydrateProjects(true); const user = userOf(res);
-  const visible = [...projects.values()].filter((project) => user.role === 'admin' || projectWorkspaceId(project) === user.workspaceId);
+  // An admin login tied to an account (e.g. "ananthu") sees only that account's reels (owner, 2026-12-04); the owner sees all.
+  const visible = [...projects.values()].filter((project) => (user.role === 'admin' && !user.workspaceId) || projectWorkspaceId(project) === user.workspaceId);
   const summaries = await Promise.all(visible.map(async (project) => ({ ...await summarizeProject(project, brollPlans.get(project.id)), workspaceId: projectWorkspaceId(project), postedAt: project.postedAt, reel: await reelStatus(project) })));
   summaries.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   res.json(summaries);
@@ -1015,10 +1122,15 @@ app.post('/api/projects/select', route(async (req, res) => {
     const best = ranked.sort((a, b) => b.s - a.s || Date.parse(b.p.updatedAt) - Date.parse(a.p.updatedAt))[0]?.p;
     if (best) return void res.json(await summarizeProject(best, null));
   }
-  const sourcePaths = await uploadedOr(req, stickUpload?.kind ?? 'video', () => pickNativeFiles()); if (!sourcePaths.length) return void res.status(400).json({ error: 'No video clips selected' }); const probed = await Promise.all(sourcePaths.map(async (sourcePath) => withDuration(sourcePath, await probe(sourcePath)))); if (relaxed) { const silent = probed.find((item) => !item.media.audioCodec); if (silent) throw new Error(`${path.basename(silent.sourcePath)} has no audio track.`); } else assertCompatibleClips(probed);
+  // "Narration + clips" (2026-12-04): the voice-over (a voice note or a video with her voice) starts the reel as a black video with that sound; the clips come with the reel.
+  const narratedUpload = req.body?.narrated === true && Array.isArray(req.body?.uploadIds) && req.body.uploadIds.length === 1 ? await readUpload(await uploadsDir(), String(req.body.uploadIds[0])) : undefined;
+  if (req.body?.narrated === true && (!narratedUpload || !['audio', 'video'].includes(narratedUpload.kind))) throw new Error('Upload one voice-over (a voice recording or a video with your voice).');
+  const sourcePaths = narratedUpload
+    ? [await narrationPlaceholder((await resolvedSettings()).ffmpegBin!, await completedUploadPath(await uploadsDir(), narratedUpload.id, narratedUpload.kind), `${await completedUploadPath(await uploadsDir(), narratedUpload.id, narratedUpload.kind)}.narration.mp4`)]
+    : await uploadedOr(req, stickUpload?.kind ?? 'video', () => pickNativeFiles()); if (!sourcePaths.length) return void res.status(400).json({ error: 'No video clips selected' }); const probed = await Promise.all(sourcePaths.map(async (sourcePath) => withDuration(sourcePath, await probe(sourcePath)))); if (relaxed) { const silent = probed.find((item) => !item.media.audioCodec); if (silent) throw new Error(`${path.basename(silent.sourcePath)} has no audio track.`); } else assertCompatibleClips(probed);
   // A customer's reels always go to their own account; the owner can make one for any account (default: Personal).
   const user = userOf(res); const requestedWorkspace = typeof req.body?.workspaceId === 'string' ? req.body.workspaceId : '';
-  const workspaceId = user.role === 'member' ? user.workspaceId! : (await loadWorkspaces()).workspaces.some((w) => w.id === requestedWorkspace) ? requestedWorkspace : PERSONAL_WORKSPACE.id;
+  const workspaceId = user.role === 'member' ? user.workspaceId! : (await loadWorkspaces()).workspaces.some((w) => w.id === requestedWorkspace) ? requestedWorkspace : user.workspaceId ?? PERSONAL_WORKSPACE.id;
   const project = await newProjectFrom(probed, workspaceId);
   res.json(await summarizeProject(project, null));
 }));
@@ -1043,7 +1155,10 @@ app.put('/api/projects/:id/meta', route(async (req, res) => {
 }));
 
 app.delete('/api/projects/:id', route(async (req, res) => {
-  const id = routeParam(req.params.id); const project = getProject(id); stopStickWork(id); projects.delete(id); brollPlans.delete(id); motionPlans.delete(id); exportJobs.delete(id); await fs.rm(project.workDir, { recursive: true, force: true }); res.json({ deleted: true, id });
+  const id = routeParam(req.params.id); const project = getProject(id);
+  if (['running', 'review'].includes(autoJobs.get(id)?.state ?? '')) return void res.status(409).json({ error: 'This reel is still being made. Stop it first, then delete it.' });
+  autoJobs.delete(id); console.log(`[project ${id}] deleted (${project.name})`);
+  stopStickWork(id); projects.delete(id); brollPlans.delete(id); motionPlans.delete(id); exportJobs.delete(id); await fs.rm(project.workDir, { recursive: true, force: true }); res.json({ deleted: true, id });
 }));
 
 app.post('/api/projects/:id/relink', route(async (req, res) => {
@@ -1161,7 +1276,7 @@ async function cleanProject(project: Project, intensity: ReturnType<typeof clean
   const settings = await resolvedSettings();
   if (!project.transcript) await transcribeProject(project);
   const words = project.transcript!.words;
-  const choice = textEngines(settings).clean;
+  const choice = stepText(settings, 'clean');
   await atomicWriteJson(path.join(project.workDir, 'edl.schema.json'), EDL_SCHEMA);
   // Several clips: planned sections in the owner's order; the AI trims inside them but never drops one.
   const sections = clipSections(words, syncProjectTimeline(project)); const clipsNote = clipSectionsPrompt(words, sections);
@@ -1338,7 +1453,9 @@ app.post('/api/projects/:id/thumbnail/generate', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id));
   const settings = await resolvedSettings();
   const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir);
-  const provider = plan?.settings.provider || settings.imageProvider;
+  const chosen = plan?.settings.provider || settings.imageProvider;
+  // Reference covers run on Codex (Gemini only for API accounts or when picked by hand).
+  const provider: ImageProvider = currentProfile() === 'api' || chosen === 'gemini' ? 'gemini' : 'codex-cli';
   const hook = typeof req.body?.hook === 'string' ? req.body.hook.trim().slice(0, 200) : undefined;
   const transcript = project.transcript?.text || project.transcript?.words?.map((word) => word.text).join(' ') || project.name;
   const state = await generateProjectThumbnail({
@@ -1351,7 +1468,7 @@ app.post('/api/projects/:id/thumbnail/generate', route(async (req, res) => {
       geminiApiKey: settings.geminiApiKey,
       geminiModel: (provider === 'gemini' && plan?.settings.imageModel?.trim()) || settings.geminiImageModel,
       codexBin: settings.codexBin,
-      codexModel: (provider === 'codex-cli' && plan?.settings.imageModel?.trim()) || settings.codexModel,
+      codexModel: settings.codexModel, codexImageModel: (plan?.settings.provider === 'codex-cli' && plan?.settings.imageModel?.trim()) || undefined,
       ffmpegBin: settings.ffmpegBin,
     },
   });
@@ -1385,7 +1502,7 @@ app.post('/api/projects/:id/presenter-matte', route(async (req, res) => {
 app.post('/api/projects/:id/broll/scenes/:sceneId/generate', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const sceneId = routeParam(req.params.sceneId); const settings = await resolvedSettings(); const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir); if (!plan) throw new Error('B-roll plan has not been created yet');
   const regenerationComment = typeof req.body?.regenerationComment === 'string' ? req.body.regenerationComment.trim().slice(0, 2000) : undefined;
-  const scene = await generateBrollImage({ workDir: project.workDir, plan, sceneId, regenerationComment, config: { openAiApiKey: settings.openAiApiKey, openAiModel: settings.openAiImageModel, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, grokBin: settings.grokBin, grokModel: settings.grokModel, grokVideoModel: settings.grokVideoModel, codexBin: settings.codexBin, codexModel: settings.codexModel, ffmpegBin: settings.ffmpegBin, claudeBin: settings.claudeBin, picturesEngine: picturesEngine(settings) } }); brollPlans.set(project.id, plan); await touchProject(project); res.json({ scene, imageUrl: `/api/projects/${project.id}/broll/scenes/${scene.id}/image?v=${encodeURIComponent(scene.generatedAt ?? '')}` });
+  const scene = await generateBrollImage({ workDir: project.workDir, plan, sceneId, regenerationComment, config: { openAiApiKey: settings.openAiApiKey, openAiModel: settings.openAiImageModel, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, grokBin: settings.grokBin, grokModel: settings.grokModel, grokVideoModel: settings.grokVideoModel, codexBin: settings.codexBin, codexModel: settings.codexModel, ffmpegBin: settings.ffmpegBin, claudeBin: settings.claudeBin, picturesEngine: imageRoute(settings, 'broll-pictures').engine, pictureRoute: imageRoute(settings, 'broll-pictures') } }); brollPlans.set(project.id, plan); await touchProject(project); res.json({ scene, imageUrl: `/api/projects/${project.id}/broll/scenes/${scene.id}/image?v=${encodeURIComponent(scene.generatedAt ?? '')}` });
 }));
 app.post('/api/projects/:id/broll/scenes/:sceneId/manual-image', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const settings = await resolvedSettings(); const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir); if (!plan) throw new Error('B-roll plan has not been created yet'); const sourcePath = (await uploadedOr(req, 'image', async () => [await pickNativeImageFile()]))[0]; if (!sourcePath) return void res.status(400).json({ error: 'No image selected' }); const scene = await importBrollImage({ workDir: project.workDir, plan, sceneId: routeParam(req.params.sceneId), sourcePath, ffmpegBin: settings.ffmpegBin }); brollPlans.set(project.id, plan); await touchProject(project); res.json({ scene, imageUrl: `/api/projects/${project.id}/broll/scenes/${scene.id}/image?v=${encodeURIComponent(scene.generatedAt ?? '')}` }); }));
 app.post('/api/projects/:id/broll/scenes/:sceneId/manual-video', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const settings = await resolvedSettings(); const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir); if (!plan) throw new Error('B-roll plan has not been created yet'); const sourcePath = (await uploadedOr(req, 'video', async () => [await pickNativeFile('Choose a completed B-roll video')]))[0]; if (!sourcePath) return void res.status(400).json({ error: 'No video selected' }); const media = await probe(sourcePath); if (!media.videoCodec) throw new Error('The selected file does not contain a video stream.'); const scene = await importBrollVideo({ workDir: project.workDir, plan, sceneId: routeParam(req.params.sceneId), sourcePath, ffmpegBin: settings.ffmpegBin }); brollPlans.set(project.id, plan); await touchProject(project); res.json({ scene, videoUrl: `/api/projects/${project.id}/broll/scenes/${scene.id}/video?v=${encodeURIComponent(scene.videoGeneratedAt ?? '')}` }); }));
@@ -1394,7 +1511,7 @@ app.get('/api/projects/:id/broll/scenes/:sceneId/image', route(async (req, res) 
 app.post('/api/projects/:id/broll/scenes/:sceneId/fix-meta', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const settings = await resolvedSettings();
   const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir); if (!plan) throw new Error('B-roll plan has not been created yet');
-  const scene = await fixSceneForMetaPolicy({ textConfig: settings, workDir: project.workDir, plan, sceneId: routeParam(req.params.sceneId), config: { openAiApiKey: settings.openAiApiKey, openAiModel: settings.openAiImageModel, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, grokBin: settings.grokBin, grokModel: settings.grokModel, grokVideoModel: settings.grokVideoModel, codexBin: settings.codexBin, codexModel: settings.codexModel, ffmpegBin: settings.ffmpegBin, claudeBin: settings.claudeBin, picturesEngine: picturesEngine(settings) } });
+  const scene = await fixSceneForMetaPolicy({ textConfig: settings, workDir: project.workDir, plan, sceneId: routeParam(req.params.sceneId), config: { openAiApiKey: settings.openAiApiKey, openAiModel: settings.openAiImageModel, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, grokBin: settings.grokBin, grokModel: settings.grokModel, grokVideoModel: settings.grokVideoModel, codexBin: settings.codexBin, codexModel: settings.codexModel, ffmpegBin: settings.ffmpegBin, claudeBin: settings.claudeBin, picturesEngine: imageRoute(settings, 'broll-pictures').engine, pictureRoute: imageRoute(settings, 'broll-pictures') } });
   brollPlans.set(project.id, plan); await touchProject(project); res.json(scene);
 }));
 app.post('/api/projects/:id/broll/scenes/:sceneId/video-prompt', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const settings = await resolvedSettings(); const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir); if (!plan) throw new Error('B-roll plan has not been created yet'); const sceneId = routeParam(req.params.sceneId); if (plan.scenes.find(candidate => candidate.id === sceneId)?.videoTreatment === 'still') throw new Error('This scene uses a still motion effect and does not need a video prompt.'); const scene = await createVideoPrompt({ textConfig: settings, workDir: project.workDir, plan, sceneId }); brollPlans.set(project.id, plan); await touchProject(project); res.json(scene); }));
@@ -1570,7 +1687,7 @@ async function reelStatus(project: Project) {
   const current = job.stages?.find((item) => item.state === 'running');
   const interrupted = !autoJobs.has(project.id) && (job.state === 'running' || job.state === 'review');
   // The owner's own AI reels show their pose thumbnail in the list once it is made.
-  const own = OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] ? await loadStickThumb(project) : null;
+  const own = await ownThumbReel(project) ? await loadStickThumb(project) : null;
   return { state: interrupted ? 'failed' : job.state, step: current?.label, queuePosition: job.queuePosition, finishedAt: job.finishedAt, coverUrl: own?.url ? `${own.url}?inline=1` : job.package?.thumbnailUrl, previewUrl: job.previewUrl };
 }
 /**
@@ -1624,6 +1741,18 @@ app.get('/api/me', route(async (_req, res) => {
 }));
 const requireAdmin = (res: express.Response) => { if (!isAdmin(res)) throw Object.assign(new Error('Only the owner can do this.'), { status: 403 }); };
 // ---- Owner console: everything for the overview, customer pages and reels list in one read.
+/** Codex plan usage by the pictures (owner, 2026-12-04): weekly % now, % per picture, plan vs image API. All accounts. */
+app.get('/api/admin/codex-usage', route(async (_req, res) => {
+  requireAdmin(res); await hydrateProjects();
+  const settings = await resolvedSettings();
+  const summary = summarizeCodexUsage(await loadCodexBatches(), await readCodexUsage(settings.codexBin || 'codex'));
+  const names = new Map((await loadWorkspaces()).workspaces.map((w) => [w.id, w.id === PERSONAL_WORKSPACE.id ? 'Jithu / owner' : w.name]));
+  const byAccount: Record<string, number> = {};
+  for (const [id, n] of Object.entries(summary.byProject)) { const project = projects.get(id); const name = project ? names.get(projectWorkspaceId(project)) ?? projectWorkspaceId(project) : 'Other / scripts'; byAccount[name] = (byAccount[name] ?? 0) + n; }
+  const withProject = Object.values(summary.byProject).reduce((a, b) => a + b, 0);
+  if (summary.allTime.images > withProject) byAccount['Other / scripts'] = (byAccount['Other / scripts'] ?? 0) + summary.allTime.images - withProject;
+  res.json({ ...summary, byProject: undefined, byAccount });
+}));
 app.get('/api/admin/console', route(async (_req, res) => {
   requireAdmin(res); await hydrateProjects(); const data = await loadWorkspaces();
   const reels = await Promise.all([...projects.values()].map(async (project) => {
@@ -1696,6 +1825,92 @@ app.post('/api/admin/workspaces/:workspaceId/members', route(async (req, res) =>
 app.delete('/api/admin/members/:username', route(async (req, res) => {
   requireAdmin(res); const data = await loadWorkspaces(); removeMember(data, routeParam(req.params.username)); await saveWorkspaces(data); res.json({ ok: true });
 }));
+// ---- Free guides (owner console → Free guides): PDF or idea → Claude researches in Gemini (Chrome) → FlossPost /free/ page + PDF.
+const guideJobs = new Map<string, AbortController>();
+let guidesChecked = false;
+function guideEngine(settings: Awaited<ReturnType<typeof resolvedSettings>>): BrowserEngine {
+  // Writing quality matters more than speed here: Claude CLI's default model; Codex only when Claude is missing.
+  if (settings.claudeBin) return { provider: 'claude', effort: 'medium', claudeBin: settings.claudeBin, codexBin: settings.codexBin };
+  return { ...(picturesEngine(settings) as BrowserEngine), provider: 'codex' };
+}
+async function guideView(guide: Guide) {
+  const ready = await fs.stat(pageFile(guide.id)).then(() => true, () => false);
+  return { ...guide, running: guideJobs.has(guide.id), previewUrl: ready ? `/api/admin/guides/${guide.id}/preview?v=${guide.updatedAt}` : undefined, pdfPreviewUrl: ready ? `/api/admin/guides/${guide.id}/pdf?v=${guide.updatedAt}` : undefined };
+}
+function startGuideJob(guide: Guide, feedback?: string) {
+  if (guideJobs.size) throw Object.assign(new Error('Another guide is being made. Wait for it to finish.'), { status: 409 });
+  const abort = new AbortController(); guideJobs.set(guide.id, abort);
+  void (async () => {
+    try {
+      const settings = await resolvedSettings();
+      guide.state = 'working'; guide.error = undefined; guide.stage = feedback ? 'Claude is making your changes' : guide.kind === 'idea' ? 'Researching in Gemini and writing' : 'Reading the PDF and writing'; await saveGuide(guide);
+      const content = await runGuideSession({ guide, engine: guideEngine(settings), feedback, signal: abort.signal,
+        onLine: (line) => { if (/gemini/i.test(line)) { guide.stage = 'Researching in Gemini'; void saveGuide(guide); } } });
+      guide.stage = 'Building the page and PDF'; await saveGuide(guide);
+      // A published guide keeps its address; changes go live with the next Publish.
+      if (guide.publishedAt && guide.slug) content.slug = guide.slug; else guide.slug = content.slug;
+      await buildGuide(guide, content, await detectChromeBin());
+      Object.assign(guide, { state: 'ready', stage: undefined, title: content.title }); await saveGuide(guide);
+    } catch (error) {
+      Object.assign(guide, { state: 'failed', stage: undefined, error: (error instanceof Error ? error.message : String(error)).slice(0, 500) }); await saveGuide(guide);
+    } finally { guideJobs.delete(guide.id); }
+  })();
+}
+app.get('/api/admin/guides', route(async (_req, res) => {
+  requireAdmin(res); if (!guidesChecked) { guidesChecked = true; await markInterruptedGuides(new Set(guideJobs.keys())); }
+  res.json({ guides: await Promise.all((await listGuides()).map(guideView)) });
+}));
+// Body: the PDF itself (Content-Type application/pdf, ?name=&notes=), or JSON { idea, notes }.
+app.post('/api/admin/guides', express.raw({ type: 'application/pdf', limit: '40mb' }), route(async (req, res) => {
+  requireAdmin(res);
+  const pdf = Buffer.isBuffer(req.body) ? req.body : undefined;
+  const guide = await createGuide(pdf ? { pdf, pdfName: String(req.query.name ?? ''), notes: String(req.query.notes ?? '') } : { idea: req.body?.idea, notes: req.body?.notes });
+  startGuideJob(guide); res.status(201).json(await guideView(guide));
+}));
+app.post('/api/admin/guides/:id/revise', route(async (req, res) => {
+  requireAdmin(res); const guide = await loadGuide(routeParam(req.params.id)); const feedback = String(req.body?.feedback ?? '').trim().slice(0, 2000);
+  const retry = guide.state === 'failed' && !(await fs.stat(contentFile(guide.id)).catch(() => null));
+  if (!retry && !feedback) return void res.status(400).json({ error: 'Write what to change.' });
+  startGuideJob(guide, retry ? undefined : feedback);
+  if (!retry) { guide.revisions = [...(guide.revisions ?? []), feedback]; await saveGuide(guide); }
+  res.json(await guideView(guide));
+}));
+app.post('/api/admin/guides/:id/stop', route(async (req, res) => {
+  requireAdmin(res); const id = routeParam(req.params.id); guideJobs.get(id)?.abort(); res.json({ ok: true });
+}));
+app.post('/api/admin/guides/:id/publish', route(async (req, res) => {
+  requireAdmin(res); const guide = await loadGuide(routeParam(req.params.id));
+  if (guideJobs.size) return void res.status(409).json({ error: 'Wait for the guide that is being made or published.' });
+  if (!(await fs.stat(pageFile(guide.id)).catch(() => null))) return void res.status(409).json({ error: 'The guide is not ready yet.' });
+  const abort = new AbortController(); guideJobs.set(guide.id, abort);
+  guide.state = 'publishing'; guide.error = undefined; guide.stage = 'Publishing'; await saveGuide(guide);
+  void (async () => {
+    try {
+      const done = await publishGuide(guide, (stage) => { guide.stage = stage; void saveGuide(guide); });
+      Object.assign(guide, { state: 'published', stage: undefined, ...done, publishedAt: Date.now() });
+    } catch (error) { Object.assign(guide, { state: guide.publishedAt ? 'published' : 'ready', stage: undefined, error: (error instanceof Error ? error.message : String(error)).slice(0, 500) }); }
+    finally { await saveGuide(guide); guideJobs.delete(guide.id); }
+  })();
+  res.json(await guideView(guide));
+}));
+app.delete('/api/admin/guides/:id', route(async (req, res) => {
+  requireAdmin(res); const guide = await loadGuide(routeParam(req.params.id));
+  if (guideJobs.has(guide.id)) return void res.status(409).json({ error: 'Stop it first.' });
+  // Only the draft is removed; a published page stays on the site.
+  await fs.rm(guideDir(guide.id), { recursive: true, force: true }); res.json({ ok: true });
+}));
+// The draft page as it will look, with FlossPost's styles loaded from the live site and the PDF from here.
+app.get('/api/admin/guides/:id/preview', route(async (req, res) => {
+  requireAdmin(res); const id = routeParam(req.params.id);
+  const html = await fs.readFile(pageFile(id), 'utf8').catch(() => null); if (!html) return void res.status(404).json({ error: 'Not ready.' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('html').send(html.replace(/(href|src)="\/(?!\/)(?!free\/[^"]*\.pdf)/g, `$1="${GUIDE_SITE_URL}/`).replace(/href="\/free\/[^"]*\.pdf"/g, `href="/api/admin/guides/${id}/pdf"`).replace(/<head>/, '<head><base target="_blank">'));
+}));
+app.get('/api/admin/guides/:id/pdf', route(async (req, res) => {
+  requireAdmin(res); const file = pdfFile(routeParam(req.params.id));
+  if (!(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'Not ready.' });
+  res.setHeader('Cache-Control', 'no-store'); res.type('application/pdf').sendFile(file);
+}));
 // ---- Brand setup (owner console → customer → Brand setup): onboarding a new clinic's look, see server/brand-setup.ts.
 
 const STICK_LOCAL_DIR = path.join(REPO_DIR, 'remotion', 'stick-reel', 'local');
@@ -1757,8 +1972,8 @@ app.post('/api/admin/brands/:id/run/:step', route(async (req, res) => {
     try { await work(); } finally { for (const file of files) { if (await fs.stat(file).catch(() => null)) await fs.rm(`${file}.old`, { force: true }); else await fs.rename(`${file}.old`, file).catch(() => undefined); } }
   };
   const pictures = async (requests: ChatGptImageRequest[], log: (line: string) => void) => {
-    const made = await generateChatGptImages({ engine, workDir: dir, requests, onLine: log });
-    if (!made.length) throw new Error(`ChatGPT made no pictures: ${made.lastMessage.slice(0, 300)}`);
+    const made = await generateImagesCodexFirst({ ...imageRoute(settings, 'brand-pictures'), workDir: dir, requests, onLine: log, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } });
+    if (!made.length) throw new Error(`Codex and ChatGPT made no pictures: ${made.lastMessage.slice(0, 300)}`);
     return `${made.length} of ${requests.length} pictures made${made.length < requests.length ? ` (${requests.filter((r) => !made.includes(r)).map((r) => r.id).join(', ')} missing: ${made.lastMessage.slice(0, 200)})` : ''}.`;
   };
   let job;
@@ -1792,7 +2007,7 @@ app.post('/api/admin/brands/:id/run/:step', route(async (req, res) => {
       await fs.mkdir(path.join(dir, 'mascots'), { recursive: true });
       let last = '';
       await keep(list.map((c) => c.output), async () => {
-        last = await runBrowserSession({ engine, workDir: dir, prompt: flowPrompt({ clips: list, account: clinic.flowAccount || await defaultFlowAccount(), downloads: path.join(os.homedir(), 'Downloads') }),
+        last = await runBrowserSession({ engine: flowStep(settings, 'brand-animate').engine, workDir: dir, prompt: flowPrompt({ clips: list, account: clinic.flowAccount || await defaultFlowAccount(), downloads: path.join(os.homedir(), 'Downloads'), model: flowStep(settings, 'brand-animate').model, resolution: flowStep(settings, 'brand-animate').resolution }),
           logPath: path.join(setupDir(id), `flow-${new Date().toISOString().replace(/[:.]/g, '-')}.log`), timeoutMs: 45 * 60_000, onLine: log, label: 'Google Flow' });
         for (const clip of list) {
           const stat = await fs.stat(clip.output).catch(() => null);
@@ -1835,10 +2050,10 @@ app.post('/api/admin/brands/:id/run/:step', route(async (req, res) => {
         const request = await coverRequest({ workDir: path.join(setupDir(id), 'samples-work', style), workspaceId: id, text: sampleCoverText(workspace.niche ?? 'dental'), clinic: clinic.clinicName ?? workspace.name, style, face: isFaceStyle(style) ? await randomPortrait(id) : undefined });
         if (request) requests.push({ ...request, id: style });
       }
-      const made = await generateChatGptImages({ engine, workDir: setupDir(id), requests, onLine: log });
+      const made = await generateImagesCodexFirst({ ...imageRoute(settings, 'brand-pictures'), workDir: setupDir(id), requests, onLine: log, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } });
       await fs.mkdir(path.join(setupDir(id), 'samples'), { recursive: true });
       for (const request of made) await fs.copyFile(request.outputPath, path.join(setupDir(id), 'samples', `${request.id}.png`));
-      if (!made.length) throw new Error(`ChatGPT made no covers: ${made.lastMessage.slice(0, 300)}`);
+      if (!made.length) throw new Error(`Codex and ChatGPT made no covers: ${made.lastMessage.slice(0, 300)}`);
       return `${made.length} sample cover${made.length === 1 ? '' : 's'} made.`;
     });
   } else if (step === 'outro') {
@@ -1932,7 +2147,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
   let plan: HybridPlan | null = null;
   await stage('hybrid-plan', async (note) => {
     note('The director is choosing face, pictures and stick scenes…');
-    plan = await planHybridReel({ textConfig: settings, choice: textEngines(settings).planning, workDir: dir, words, duration, switches, artDirection: pack.artDirection, field: pack.label, onLine: note,
+    plan = await planHybridReel({ textConfig: settings, choice: stepText(settings, 'hybrid-plan'), workDir: dir, words, duration, switches, artDirection: pack.artDirection, field: pack.label, onLine: note,
       notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined });
     if (switches.own?.some((m) => m.kind === 'video')) {
       // Gemini watches each own clip and picks the seconds that show what is said (owner, 2026-12-03).
@@ -1953,7 +2168,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
       .then((made) => { for (const clip of made) { const seg = p.segments.find((item) => item.id === clip.id); if (seg) seg.file = clip.file; } say(`${made.filter((clip) => clip.file).length}/${talking.length} face clips`); }) : Promise.resolve();
     // 2. B-roll pictures: Codex image gen first (full/split one by one in high resolution, card/blur 4 to a sheet), ChatGPT only as backup.
     const pictures = (async () => { if (p.segments.some((seg) => (seg.kind === 'broll' || seg.mode === 'split') && seg.prompt)) {
-      const made = await makeHybridPictures({ segments: p.segments, dir, workDir: project.workDir, browser: picturesEngine(settings) as BrowserEngine,
+      const made = await makeHybridPictures({ segments: p.segments, dir, workDir: project.workDir, browser: imageRoute(settings, 'hybrid-pictures').engine, order: imageRoute(settings, 'hybrid-pictures').order, codexModel: imageRoute(settings, 'hybrid-pictures').codexModel, codexEffort: imageRoute(settings, 'hybrid-pictures').codexEffort, step: 'hybrid-pictures',
         config: { codexBin: settings.codexBin, codexModel: settings.codexModel, claudeBin: settings.claudeBin, ffmpegBin: settings.ffmpegBin },
         ffmpeg: settings.ffmpegBin!, ffprobe: settings.ffprobeBin!, say, note: (line) => note(line.slice(0, 160)) })
         .catch((error) => { say(`pictures failed: ${error instanceof Error ? error.message.slice(0, 160) : error}`); return new Map<string, string>(); });
@@ -1971,7 +2186,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
           p.segments[0]?.kind === 'stick' ? `The first moment (0-${p.segments[0].end.toFixed(1)} s) is the reel's hook: make it the most eye-catching scene, big reaction and a punch word.` : ''].filter(Boolean).join(' ');
         // A redo keeps the stick scenes already planned for this narration (only the drawing is done again).
         let draft = existing?.scenes?.length && existing.style === 'cinematic' ? existing
-          : await planStickReelWithAi({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, words, duration, existing, brief, themeId: pack.id === 'business-ai' ? 'business-ai' : undefined, niche: studio.niche });
+          : await planStickReelWithAi({ textConfig: settings, choice: stepText(settings, 'stick-scenes'), workDir: project.workDir, words, duration, existing, brief, themeId: pack.id === 'business-ai' ? 'business-ai' : undefined, niche: studio.niche });
         if (draft === existing) say('Re-drawing the planned stick scenes…');
         draft = await saveStickDraft(project, { ...draft, ...(account ? { faces: accountFacePack(account.id) } : {}) });
         if ((draft.style ?? 'classic') === 'cinematic' && !draft.set) {
@@ -2015,12 +2230,17 @@ async function drawHybridStick(project: Project, draft: StickDraft, accent: stri
 // transcription). "Any free computer" and "This laptop" keep everything except the render steps on the hub, as before.
 /** A stick render's "Render on" while it runs, so its ChatGPT pictures follow it. */
 const stickRenderOn = new Map<string, string>();
+/** The account's render computer (owner console → customer → Render computer); 'hub' unless the owner picked another. */
+async function accountRenderOn(project: Project) {
+  const workspace = (await loadWorkspaces()).workspaces.find((w) => w.id === projectWorkspaceId(project));
+  return workspace?.renderOn || 'hub';
+}
 /** The render computer the owner picked for this reel, or undefined (any free computer / the hub / switched off). */
 async function chosenComputer(project: Project, needs?: { chatgpt: BrowserEngine['provider'] }) {
   if (IS_NODE) return undefined;
   const choices = await renderChoices();
-  let want = autoJobs.get(project.id)?.options.renderOn || stickRenderOn.get(project.id) || choices.defaultRenderOn;
-  if (want === 'default') want = choices.defaultRenderOn;
+  let want = autoJobs.get(project.id)?.options.renderOn || stickRenderOn.get(project.id) || await accountRenderOn(project);
+  if (want === 'default') want = await accountRenderOn(project);
   if (!want || want === 'auto' || want === 'hub') return undefined;
   if (!choices.options.some((option) => option.id === want)) return undefined; // removed or switched off
   if (needs) { // no Chrome, or not the CLI the hub drives ChatGPT with: make the pictures here
@@ -2067,6 +2287,208 @@ setChatGptRouter(async (options) => {
   return Object.assign(made, { lastMessage: back.lastMessage ?? '', logPath: back.logPath ? toReal(roots, back.logPath) : '' });
 });
 
+/** For the B-roll planner: the lines cartoon clips already cover (never a picture there) and how many pictures to plan for the rest. */
+/** Her own videos (added on the new-reel screen or for the director): Gemini picks the parts and their words (cached). */
+async function ownVideoParts(project: Project, words: Word[], keepRanges: KeepRange[] | undefined, note?: (line: string) => void) {
+  const director = await loadDirectorNotes(project.workDir); const videos = directorVideos(director);
+  if (!videos.length) return [];
+  const settings = await resolvedSettings(); const { list } = keptWords(words, keepRanges);
+  return planOwnVideos({ videos: videos.map((v) => ({ id: v.id, file: v.file, name: v.name, note: v.note, seconds: v.seconds ?? 0 })), words: list.map(({ id, text, start, end }) => ({ id, text, start, end })),
+    directions: director?.notes ?? '', ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', autoDir: path.join(project.workDir, 'auto'), onLine: note });
+}
+/** Lines no picture or cartoon may cover: her own video parts (camera reels), or the clip shots that show exactly what she says ("Narration + clips"). */
+async function guardedParts(project: Project, job: AutoJob, words: Word[], keepRanges: KeepRange[] | undefined, note?: (line: string) => void): Promise<OwnVideoPart[]> {
+  if (!job.options.montage) return ownVideoParts(project, words, keepRanges, note);
+  const montage = await fs.readFile(path.join(project.workDir, 'auto', 'montage.json'), 'utf8').then((t) => JSON.parse(t) as { shots: PlacedShot[] }).catch(() => null);
+  return (montage?.shots ?? []).filter((shot) => shot.strength === 'match').map((shot) => ({ videoId: shot.itemId, clipStart: shot.clipStart, clipEnd: shot.clipStart, startWordId: shot.startWordId, endWordId: shot.endWordId, shows: shot.shows }));
+}
+const partLines = (parts: OwnVideoPart[], words: Word[]) => { const index = new Map(words.map((w, i) => [w.id, i]));
+  return parts.map((p) => `- ${p.startWordId} to ${p.endWordId}: "${words.slice(index.get(p.startWordId) ?? 0, (index.get(p.endWordId) ?? 0) + 1).map((w) => w.text).join(' ').slice(0, 100)}" (her video ${p.videoId}: ${p.shows})`); };
+/** Source-time span of a part (the B-roll plan works on the recording's clock). */
+const partSpan = (p: { startWordId: string; endWordId: string }, words: Word[]) => { const index = new Map(words.map((w, i) => [w.id, i]));
+  return { start: words[index.get(p.startWordId) ?? 0]?.start ?? 0, end: words[index.get(p.endWordId) ?? 0]?.end ?? 0 }; };
+function cartoonBrollNotes(plan: CutawayPlan, words: Word[]) {
+  const index = new Map(words.map((w, i) => [w.id, i]));
+  const taken = plan.beats.map((beat) => {
+    const a = index.get(beat.startWordId) ?? 0; const b = index.get(beat.endWordId) ?? a;
+    const text = words.slice(a, b + 1).map((w) => w.text).join(' ');
+    return `- ${beat.startWordId} to ${beat.endWordId}: "${text.length > 90 ? `${text.slice(0, 90)}…` : text}"`;
+  });
+  const cartoonSeconds = plan.beats.reduce((n, beat) => n + beat.end - beat.start, 0);
+  const faceSeconds = Math.max(0, plan.keptSeconds - cartoonSeconds);
+  // Lines the creator kept clear of animation and wants a real picture on: each gets its own B-roll beat.
+  const asked = (plan.clear ?? []).filter((span) => span.picture).map((span) => {
+    const a = index.get(span.startWordId) ?? 0; const b = index.get(span.endWordId) ?? a;
+    return `- ${span.startWordId} to ${span.endWordId}: "${words.slice(a, b + 1).map((w) => w.text).join(' ')}"${span.why ? ` (${span.why})` : ''}`;
+  });
+  const count = Math.max(3, Math.min(12, Math.round((faceSeconds / 60) * 6))) + asked.length;
+  return { count, notes: [
+    ...(asked.length ? ['THE CREATOR ASKED FOR A REAL PICTURE (NOT ANIMATION) ON THESE LINES. Put one B-roll beat on each, on exactly these words, showing accurately what she says there (the exact condition, as it really looks):', ...asked, ''] : []),
+    'ANIMATED CARTOON CLIPS ALREADY COVER THESE LINES. Never put a B-roll beat on any of these words, not even partly; pick other moments, where the doctor is on camera (clinic, real-life and explanatory pictures that support those lines). Also leave the last 4 seconds (her closing ask) on her face:',
+    ...taken,
+  ].join('\n') };
+}
+
+/* ---------- Cartoon cut-aways in camera reels (owner, 2026-12-03; server/cutaways.ts) ---------- */
+const cutawayDir = (project: Project) => path.join(project.workDir, 'auto', 'cutaways');
+/** Pixar clips being made in the background for a reel (keyframes, then Google Flow), and the last thing they said. */
+const pixarJobs = new Map<string, { done: Promise<void>; status: string }>();
+let flowQueue: Promise<void> = Promise.resolve();
+function startPixarClips(project: Project, job: AutoJob) {
+  const running = pixarJobs.get(project.id); if (running) return running.done;
+  const entry = { status: 'Starting the Pixar clips…', done: Promise.resolve() };
+  entry.done = makePixarClips(project, job, (line) => { entry.status = line; })
+    .catch((error) => { entry.status = `Pixar clips failed: ${error instanceof Error ? error.message.slice(0, 200) : error}`; console.error(`[cutaways] ${project.id}:`, error); })
+    .finally(() => { setTimeout(() => { if (pixarJobs.get(project.id) === entry) pixarJobs.delete(project.id); }, 60_000); });
+  pixarJobs.set(project.id, entry);
+  return entry.done;
+}
+/** Keyframes (Codex image gen first, ChatGPT backup; the account's cast as references), then Google Flow animates them. Files already made are kept. */
+async function makePixarClips(project: Project, job: AutoJob, say: (line: string) => void) {
+  const settings = await resolvedSettings(); const autoDir = path.join(project.workDir, 'auto'); const dir = cutawayDir(project);
+  const plan = await loadCutawayPlan(autoDir); if (!plan) return;
+  const beats = plan.beats.filter((beat) => beat.kind === 'pixar' && !beat.removed); if (!beats.length) return;
+  const workspaceId = projectWorkspaceId(project); let cast = await loadCast(workspaceId);
+  const engine0 = picturesEngine(settings) as BrowserEngine;
+  // 0. Characters the story needed that the cast lacks: one reference picture each, kept in the account's cast for later reels.
+  const missing = (plan.newCast ?? []).filter((member) => !cast.some((c) => c.id === member.id));
+  if (missing.length) {
+    say(`New characters for the cast: ${missing.map((m) => m.name).join(', ')}…`);
+    const castFolder = castDir(workspaceId); await fs.mkdir(castFolder, { recursive: true });
+    const requests: ChatGptImageRequest[] = missing.map((member) => ({ id: member.id, aspect: '9:16', designed: true, outputPath: path.join(castFolder, `${member.id}.png`), prompt: castReferencePrompt(member) }));
+    const made = await generateImagesCodexFirst({ ...imageRoute(settings, 'cutaway-pictures'), workDir: dir, requests, onLine: say, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } }).catch(() => [] as ChatGptImageRequest[]);
+    await addToCast(workspaceId, missing.filter((m) => made.some((r) => r.id === m.id)).map((m) => ({ ...m, file: path.join(castFolder, `${m.id}.png`) })), `${new Date().toISOString().slice(0, 10)} · ${project.name}`);
+    cast = await loadCast(workspaceId);
+  }
+  await fs.mkdir(path.join(dir, 'keyframes'), { recursive: true }); await fs.mkdir(path.join(dir, 'flow'), { recursive: true }); await fs.mkdir(path.join(dir, 'flowup'), { recursive: true });
+  const has = async (file: string, min: number) => ((await fs.stat(file).catch(() => null))?.size ?? 0) > min;
+  const engine = picturesEngine(settings) as BrowserEngine;
+  // 1. Keyframes. Without a cast, the first picture is made alone and becomes the style reference for the others.
+  const keyframe = (beat: CutawayBeat) => path.join(dir, 'keyframes', `${beat.id}.png`);
+  const want = []; for (const beat of beats) if (!(await has(keyframe(beat), 20_000))) want.push(beat);
+  // "New picture" from Redo scenes: the beat's frame and motion are written again under the show's rules first.
+  const said = (beat: CutawayBeat) => (project.transcript?.words ?? []).slice((project.transcript?.words ?? []).findIndex((w) => w.id === beat.startWordId), (project.transcript?.words ?? []).findIndex((w) => w.id === beat.endWordId) + 1).map((w) => w.text).join(' ');
+  for (const beat of want) {
+    if (!beat.change) continue;
+    say(`Rewriting ${beat.id} for the new picture…`);
+    const raw = await generateStructuredText({ choice: stepText(settings, 'cutaway-plan'), config: settings, workDir: dir, prompt: rewriteBeatPrompt(beat, said(beat), cast), schema: REWRITE_SCHEMA, outputName: `rewrite-${beat.id}` })
+      .catch((error) => { console.error(`[cutaways] rewrite ${beat.id}:`, error); return null; }) as { frame?: string; motion?: string; cast?: string[] } | null;
+    if (raw?.frame && raw.motion) Object.assign(beat, { frame: raw.frame.trim(), motion: raw.motion.trim(), cast: (raw.cast ?? []).filter((id) => cast.some((c) => c.id === id)), change: undefined });
+  }
+  if (want.some((beat) => !beat.change)) await saveCutawayPlan(autoDir, plan);
+  const request = (beat: CutawayBeat, extra: string[] = []): ChatGptImageRequest => ({ id: beat.id, aspect: '9:16', designed: true, check: KEYFRAME_CHECK, outputPath: keyframe(beat), prompt: keyframePrompt(beat, cast),
+    references: [...cast.filter((c) => beat.cast?.includes(c.id)).map((c) => c.file), ...extra].slice(0, 4) });
+  if (want.length) {
+    say(`Pixar keyframes: ${want.length} (Codex image gen)…`);
+    const first = !cast.length ? want.shift() : undefined;
+    if (first) await generateImagesCodexFirst({ ...imageRoute(settings, 'cutaway-pictures'), workDir: dir, requests: [request(first)], onLine: say, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } });
+    const style = first && await has(keyframe(first), 20_000) ? [keyframe(first)] : [];
+    if (want.length) await generateImagesCodexFirst({ ...imageRoute(settings, 'cutaway-pictures'), workDir: dir, requests: want.map((beat) => request(beat, style)), onLine: say, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } });
+  }
+  for (const beat of beats) if (await has(keyframe(beat), 20_000)) beat.keyframe = keyframe(beat);
+  await saveCutawayPlan(autoDir, plan);
+  // 2. Google Flow, in the owner's Chrome (Claude in Chrome). A clip Flow could not make stays a still with a slow push-in.
+  const clip = (beat: CutawayBeat) => path.join(dir, 'flow', `${beat.id}.mp4`);
+  const toAnimate = []; for (const beat of beats) if (beat.keyframe && !beat.still && !(await has(clip(beat), 100_000))) toAnimate.push(beat);
+  if (toAnimate.length && !job.stopRequested) {
+    const clips = []; for (const beat of toAnimate) clips.push({ id: beat.id, motion: flowMotion(beat), seconds: flowSeconds(beat), output: clip(beat),
+      upload: await flowUpload(settings.ffmpegBin!, beat.keyframe!, path.join(dir, 'flowup', `flow_${beat.id}.jpg`)) });
+    const account = (await loadClinic(workspaceId)).flowAccount || await defaultFlowAccount();
+    say(`Google Flow: animating ${clips.length} clip${clips.length === 1 ? '' : 's'} (${clips.reduce((n, c) => n + c.seconds, 0)} s)…`);
+    const abort = new AbortController(); const watch = setInterval(() => { if (job.stopRequested) abort.abort(); }, 2000);
+    // One Flow session at a time across reels: downloads are matched by order, two sessions would mix them up.
+    const turn = flowQueue; let free = () => {}; flowQueue = new Promise<void>((resolve) => { free = resolve; });
+    if (await Promise.race([turn.then(() => false), new Promise((resolve) => setTimeout(() => resolve(true), 500))])) say('Waiting for another reel\'s Flow clips to finish…');
+    await turn;
+    try {
+      await runBrowserSession({ engine: flowStep(settings, 'cutaway-animate').engine, workDir: dir, prompt: cutawayFlowPrompt({ clips, account, downloads: path.join(os.homedir(), 'Downloads'), resolution: flowStep(settings, 'cutaway-animate').resolution, model: flowStep(settings, 'cutaway-animate').model, host: HOST_KIND }),
+        logPath: path.join(dir, `flow-${new Date().toISOString().replace(/[:.]/g, '-')}.log`), timeoutMs: 60 * 60_000, onLine: (line) => say(`Flow: ${line.slice(0, 140)}`), label: 'Google Flow', signal: abort.signal })
+        .catch((error) => say(`Flow stopped: ${error instanceof Error ? error.message.slice(0, 200) : error}`));
+    } finally { clearInterval(watch); free(); }
+    for (const item of clips) if ((await fs.stat(item.output).catch(() => null))?.size ?? 0) { if (!(await has(item.output, 100_000))) await fs.rm(item.output, { force: true }); }
+    { let ok = 0; for (const item of clips) if (await has(item.output, 100_000)) ok++;
+      await reportStep('cutaway-animate', ok ? { ok: true } : { ok: false, error: `Flow made 0 of ${clips.length} clips` }); }
+  }
+  for (const beat of beats) if (!beat.still && await has(clip(beat), 100_000)) beat.clip = clip(beat);
+  await saveCutawayPlan(autoDir, plan);
+  const moving = beats.filter((beat) => beat.clip).length; const stills = beats.filter((beat) => !beat.clip && beat.keyframe).length;
+  say(`${moving} Pixar clip${moving === 1 ? '' : 's'}${stills ? `, ${stills} as stills` : ''}${beats.length - moving - stills ? `, ${beats.length - moving - stills} left on her face` : ''}`);
+}
+
+/**
+ * After the cut: each cut-away's window on the edited timeline; stick scenes planned and drawn for exactly those
+ * seconds; Pixar clips (or their stills) fitted to their windows. Writes auto/cutaways-placed.json for compose.
+ */
+async function finishCutaways(project: Project, job: AutoJob, duration: number, W: number, H: number, note: (detail: string) => void) {
+  const settings = await resolvedSettings(); const autoDir = path.join(project.workDir, 'auto'); const dir = cutawayDir(project); await fs.mkdir(dir, { recursive: true });
+  const plan = await loadCutawayPlan(autoDir); if (!plan?.beats.length) { await fs.writeFile(path.join(autoDir, 'cutaways-placed.json'), JSON.stringify({ scenes: [] })); return 'No cut-aways planned'; }
+  const words = project.transcript!.words; const { ranges } = await editedRanges(project);
+  const placed = placeCutaways(plan, words, ranges, duration);
+  const scenes: Array<{ id: string; kind: 'pixar' | 'stick'; start: number; end: number; video?: string; image?: string; transition: string }> = [];
+  // Stick scenes (they need the edited timeline, so they are drawn now): planned on the edited words, set picture, drawn bare.
+  const sticks = placed.filter((item) => item.beat.kind === 'stick');
+  const sticksWork = (async () => { if (!sticks.length) return;
+    const account = await projectStudioAccount(project); const studio = await loadStudioSettings(account);
+    const faces = account ? accountFacePack(account.id) : studio.faces || 'stick-demo';
+    if (!(await listStickFacePacks()).includes(faces)) { note(`No stick-reel faces for this account yet (Brand setup → Stick-reel faces): ${sticks.length} stick scene${sticks.length === 1 ? '' : 's'} left on her face`); return; }
+    const output = path.join(dir, 'stick.mp4');
+    const segs = sticks.map((item) => ({ id: item.beat.id, kind: 'stick' as const, start: item.start, end: item.end }));
+    const stickRanges = stickRenderRanges(segs);
+    const rangesFile = path.join(dir, 'stick.json');
+    const same = await fs.readFile(rangesFile, 'utf8').then((text) => JSON.stringify(JSON.parse(text).ranges) === JSON.stringify(stickRanges), () => false);
+    if (!same || !(await fs.stat(output).then((stat) => stat.size > 50_000, () => false))) {
+      const edited = (JSON.parse(await fs.readFile(path.join(autoDir, 'edited-words.json'), 'utf8')).words as Array<{ text: string; start: number; end: number }>).map((w, i) => ({ id: `e${i}`, text: w.text, start: w.start, end: w.end }));
+      note('Planning the stick scenes…');
+      const brief = [plan.stickBrief, `Make the strongest stick scenes for exactly these moments: ${sticks.map((item) => `${item.start.toFixed(1)}-${item.end.toFixed(1)} s`).join(', ')}. Everything outside them is never shown.`].filter(Boolean).join(' ');
+      let draft = await planStickReelWithAi({ textConfig: settings, choice: stepText(settings, 'stick-scenes'), workDir: project.workDir, words: edited, duration, existing: makeStickDraft(edited), brief, niche: studio.niche });
+      draft = validateStickDraft({ ...draft, faces }, project.media.duration);
+      if ((draft.style ?? 'classic') === 'cinematic' && draft.setPrompt) {
+        note('Stick set picture…');
+        const apiAccount = effectiveProfile(await workspaceFor(projectWorkspaceId(project))) === 'api';
+        const made = await makeStickPictures({ engine: apiAccount ? 'gemini' : stickPicturesEngine(studio.picturesEngine === 'none' ? 'codex' : studio.picturesEngine), assetsDir: stickAssetsDir(project), workDir: project.workDir, setPrompt: draft.setPrompt, photoPrompts: [], photoKinds: [],
+          config: { claudeBin: settings.claudeBin, codexBin: settings.codexBin, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, picturesEngine: imageRoute(settings, 'stick-pictures').engine, codexImageModel: imageRoute(settings, 'stick-pictures').codexModel, codexImageEffort: imageRoute(settings, 'stick-pictures').codexEffort } as never,
+          browser: imageRoute(settings, 'stick-pictures').engine, ffmpeg: settings.ffmpegBin!, ffprobe: settings.ffprobeBin!, progress: (stage) => note(`Stick set · ${stage}`) }).catch(() => null);
+        if (made?.set) draft = { ...draft, set: made.set };
+      }
+      await fs.writeFile(path.join(dir, 'stick-draft.json'), JSON.stringify(draft, null, 2));
+      const accent = (await loadBrandTheme(projectWorkspaceId(project), await projectPack(project))).ribbon;
+      await renderStickRanges({ project, draft, ranges: stickRanges, output, chromeBin: await detectChromeBin(), assetBase: stickAssetBase(project.id), accent,
+        ffmpeg: (args) => run(settings.ffmpegBin!, args, undefined, 600_000), progress: (value, detail) => note(`Stick scenes ${Math.round(value * 100)}%${detail ? ` · ${detail}` : ''}`) });
+      await fs.writeFile(rangesFile, JSON.stringify({ ranges: stickRanges }));
+    }
+    for (const seg of segs) {
+      const fitted = path.join(dir, `${seg.id}-fit.mp4`); const len = seg.end - seg.start;
+      await run(settings.ffmpegBin!, ['-hide_banner', '-v', 'error', '-y', '-ss', stickOffset(stickRanges, seg as never).toFixed(3), '-i', output, '-vf', fitFilter(len, len, W, H), '-frames:v', String(Math.max(2, Math.round(len * 30))), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', fitted], undefined, 300_000);
+      scenes.push({ id: seg.id, kind: 'stick', start: seg.start, end: seg.end, video: fitted, transition: 'flash' });
+    }
+  })().catch((error) => { if (job.stopRequested) throw error; note(`Stick scenes failed (left on her face): ${error instanceof Error ? error.message.slice(0, 160) : error}`); console.error(`[cutaways] stick ${project.id}:`, error); });
+  // Pixar clips: wait for the background maker (started after the review), then fit each to its window.
+  const pixars = placed.filter((item) => item.beat.kind === 'pixar');
+  const pixarWork = (async () => { if (!pixars.length) return;
+    const waiting = startPixarClips(project, job); const tick = setInterval(() => { const status = pixarJobs.get(project.id)?.status; if (status) note(status); }, 3000);
+    try { await waiting; } finally { clearInterval(tick); }
+    const fresh = await loadCutawayPlan(autoDir); const byId = new Map((fresh?.beats ?? []).map((beat) => [beat.id, beat]));
+    for (const item of pixars) {
+      const beat = byId.get(item.beat.id); const len = item.end - item.start;
+      if (beat?.clip && !beat.still) {
+        const fitted = path.join(dir, `${beat.id}-fit.mp4`); const have = (await probe(beat.clip).catch(() => null))?.duration ?? len;
+        const ok = await fitClip({ ffmpegBin: settings.ffmpegBin!, input: beat.clip, have, seconds: len, output: fitted, w: W, h: H }).then(() => true, (error) => { console.error(`[cutaways] fit ${beat.id}:`, error); return false; });
+        if (ok) { scenes.push({ id: beat.id, kind: 'pixar', start: item.start, end: item.end, video: fitted, transition: item.start < 0.05 ? 'cut' : 'zoom' }); continue; }
+      }
+      if (beat?.keyframe) scenes.push({ id: beat.id, kind: 'pixar', start: item.start, end: item.end, image: beat.keyframe, transition: item.start < 0.05 ? 'cut' : 'zoom' });
+    }
+  })();
+  await Promise.all([sticksWork, pixarWork]);
+  scenes.sort((a, b) => a.start - b.start);
+  await fs.writeFile(path.join(autoDir, 'cutaways-placed.json'), JSON.stringify({ scenes }, null, 1));
+  const seconds = scenes.reduce((n, s) => n + s.end - s.start, 0);
+  const count = (kind: string, field: 'video' | 'image') => scenes.filter((s) => s.kind === kind && s[field]).length;
+  return `${count('pixar', 'video')} Pixar clips${count('pixar', 'image') ? ` + ${count('pixar', 'image')} stills` : ''} · ${count('stick', 'video')} stick · ${Math.round((seconds / Math.max(1, duration)) * 100)}% of the reel`;
+}
+async function loadPlacedCutaways(project: Project) {
+  return JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'cutaways-placed.json'), 'utf8').catch(() => '{"scenes":[]}')).scenes as Array<{ id: string; kind: 'pixar' | 'stick'; start: number; end: number; video?: string; image?: string; transition: string }>;
+}
+
 /** The hybrid reel's edit step: segments -> auto/video.mp4, the narration mastered once, and the files the finish reads. */
 async function buildHybridBase(project: Project, dir: string, python: string, ffmpegBin: string, W: number, H: number, note: (detail: string) => void) {
   const plan = await loadHybridPlan(dir); if (!plan) throw new Error('No director plan.');
@@ -2104,8 +2526,8 @@ async function soundInputsForReel(project: Project, duration: number, cues?: Ree
   return { autoDir: dir, phrases: buildCaptionPhrases(editedWords, Math.min(duration, saved.outro?.start ?? duration)), duration, cues, outro: ending, extraVoice };
 }
 const reelSize = (project: Project) => ((project.media.height || 1920) >= (project.media.width || 1080) ? [1080, 1920] : [1920, 1080]) as [number, number];
-type BrollSceneIn = { id: string; startWordId: string; sourceStart: number; sourceEnd: number; image?: string; title?: string };
-const brollScenesIn = (plan: BrollPlan | null | undefined): BrollSceneIn[] => (plan?.scenes ?? []).map((scene) => ({ id: scene.id, startWordId: scene.startWordId, sourceStart: scene.sourceStart, sourceEnd: scene.sourceEnd, image: scene.imageStatus === 'ready' ? scene.imageFile : undefined, title: scene.title }));
+type BrollSceneIn = { id: string; startWordId: string; endWordId?: string; sourceStart: number; sourceEnd: number; image?: string; title?: string; video?: string; seconds?: number };
+const brollScenesIn = (plan: BrollPlan | null | undefined): BrollSceneIn[] => (plan?.scenes ?? []).filter((scene) => scene.enabled !== false).map((scene) => ({ id: scene.id, startWordId: scene.startWordId, sourceStart: scene.sourceStart, sourceEnd: scene.sourceEnd, image: scene.imageStatus === 'ready' ? scene.imageFile : undefined, title: scene.title, endWordId: scene.endWordId, ...(scene.own ? { video: scene.own.video, seconds: scene.own.seconds } : {}) }));
 async function editedRanges(project: Project) { return JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'edit.json'), 'utf8')) as { ranges: EditRange[]; shots: Array<{ start: number; end: number; tail?: number }> }; }
 
 /** A hybrid reel's visual timeline (face / picture / stick beats) for the motion planner and its timing. */
@@ -2124,17 +2546,19 @@ async function planMotionForReel(project: Project, job: AutoJob, scenes: BrollSc
   const [freebies, mascots] = await Promise.all([loadFreebies(projectWorkspaceId(project)), loadMascots(projectWorkspaceId(project))]);
   const extras = { freebies: freebies.map(({ keyword, title, about }) => ({ keyword, title, about })), mascots: (mascots?.clips ?? []).map(({ id, useWhen }) => ({ id, useWhen })) };
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
-  return planReelMotion({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, words, ranges, broll, duration, field: pack.label, clinic, category: pack.id === 'business-ai' ? pack.category : undefined, extras, hybrid });
+  return planReelMotion({ textConfig: settings, choice: stepText(settings, 'reel-motion'), workDir: project.workDir, words, ranges, broll, duration, field: pack.label, clinic, category: pack.id === 'business-ai' ? pack.category : undefined, extras, hybrid,
+    notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined });
 }
 
 /** Claude writes the cover headline from the narration; the request ChatGPT draws the cover from (null: no brand references). */
 async function coverRequestForReel(project: Project, wantStyle?: CoverStyle, log: (line: string) => void = () => undefined) {
   const settings = await resolvedSettings(); const pack = await projectPack(project); const workspaceId = projectWorkspaceId(project);
-  const style = wantStyle ?? await clinicCoverStyle(workspaceId);
+  const style = await allowedCoverStyle(workspaceId, wantStyle);
+  if (wantStyle && style !== wantStyle) log(`this clinic does not use the ${wantStyle} cover; making the ${style} one`);
   const theme = await loadBrandTheme(workspaceId, pack);
   const clinic = theme.logo ? [theme.logo.above, theme.logo.name, theme.logo.below].filter(Boolean).join(' ') : undefined;
   const words = project.transcript?.words ?? [];
-  const text = await planCoverText({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, transcript: words.map((word) => word.text).join(' '), field: pack.label, category: pack.id === 'business-ai' ? pack.category : undefined });
+  const text = await planCoverText({ textConfig: settings, choice: stepText(settings, 'cover-text'), workDir: project.workDir, transcript: words.map((word) => word.text).join(' '), field: pack.label, category: pack.id === 'business-ai' ? pack.category : undefined });
   await fs.writeFile(path.join(project.workDir, 'auto', 'cover-text.json'), JSON.stringify(text, null, 2));
   // Face styles: the best photo of the doctor from her own video (closed-mouth smile at the camera).
   let face: string | undefined;
@@ -2142,18 +2566,43 @@ async function coverRequestForReel(project: Project, wantStyle?: CoverStyle, log
   if (isFaceStyle(style)) { face = await randomPortrait(workspaceId); if (face) log(`cover portrait: ${path.basename(face)}`); }
   if (isFaceStyle(style) && !face && settings.ffmpegBin) {
     const sources = project.clips?.length ? project.clips.map((clip) => ({ file: clip.sourcePath, offset: clip.timelineStart, until: clip.timelineEnd })) : [{ file: project.sourcePath, offset: 0, until: Infinity }];
-    face = await pickCoverFace({ ffmpegBin: settings.ffmpegBin, workDir: project.workDir, sources, words, duration: project.media.duration, textConfig: settings, choice: textEngines(settings).planning, log })
+    face = await pickCoverFace({ ffmpegBin: settings.ffmpegBin, workDir: project.workDir, sources, words, duration: project.media.duration, textConfig: settings, choice: stepText(settings, 'cover-face'), log })
       .catch((error) => { log(`cover face failed, using the clinic post look: ${error instanceof Error ? error.message : error}`); return undefined; });
     // Step 1 in ChatGPT: a professional portrait of the same face, smiling with the mouth closed; the cover uses it.
     if (face) {
       const portrait = portraitRequest(face, project.workDir);
-      const made = await generateChatGptImages({ engine: picturesEngine(settings) as BrowserEngine, workDir: project.workDir, requests: [portrait], onLine: log })
+      const made = await generateImagesCodexFirst({ ...imageRoute(settings, 'cover-picture'), workDir: project.workDir, requests: [portrait], onLine: log, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } })
         .catch((error) => { log(`portrait failed: ${error instanceof Error ? error.message : error}`); return []; });
       if (made.length) face = portrait.outputPath; else log('portrait not made; the cover uses the video frame');
     }
   }
   log(`cover style: ${face ? style : 'post'}`);
   return coverRequest({ workDir: project.workDir, workspaceId, text, clinic, style, face, category: pack.id === 'business-ai' ? pack.category : undefined });
+}
+
+/** Covers being made in the background, per reel (see the broll-images stage). */
+const reelCovers = new Map<string, Promise<void>>();
+function startReelCover(project: Project, job: AutoJob) {
+  if (job.options.thumbnail === false || job.options.imageProvider !== 'chatgpt' || job.options.hybrid || !job.options.broll) return;
+  if (reelCovers.has(project.id)) return;
+  const log = (line: string) => console.log(`[reel ${project.id}] ${line}`);
+  const work = (async () => {
+    if (await fs.stat(coverFile(project.workDir)).then((stat) => stat.size > 0, () => false)) return;
+    const settings = await resolvedSettings();
+    const request = await coverRequestForReel(project, undefined, log);
+    if (!request) return;
+    const made = await generateImagesCodexFirst({ ...imageRoute(settings, 'cover-picture'), workDir: project.workDir, requests: [request], onLine: log, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } });
+    if (!made.length) throw new Error(`no cover made: ${made.lastMessage.slice(0, 200)}`);
+    await normalizeImage(request.outputPath, coverFile(project.workDir), '9:16', settings.ffmpegBin, true);
+    log('cover ready');
+  })().catch((error) => console.error(`Cover for ${project.id} failed:`, error)).finally(() => reelCovers.delete(project.id));
+  reelCovers.set(project.id, work);
+}
+/** Waits for the background cover; after a restart (or if it never started) it is made now. */
+async function reelCoverReady(project: Project, job: AutoJob, note?: (line: string) => void) {
+  if (!reelCovers.has(project.id) && !job.finishedAt) startReelCover(project, job); // never a surprise cover on "redo the effects"
+  const pending = reelCovers.get(project.id);
+  if (pending) { note?.('Waiting for the cover…'); await pending; }
 }
 
 /**
@@ -2164,7 +2613,7 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
   const { python, ffmpegBin, duration, note } = options;
   const dir = path.join(project.workDir, 'auto'); const [W, H] = reelSize(project); const words = project.transcript!.words;
   const { ranges, shots } = await editedRanges(project);
-  let broll: Array<{ id: string; start: number; end: number; image?: string; video?: string }> = job.options.broll ? placeBroll(words, ranges, options.scenes, duration) : [];
+  let broll: Array<{ id: string; start: number; end: number; image?: string; video?: string; transition?: string }> = job.options.broll ? placeBroll(words, ranges, options.scenes, duration) : [];
   const motionPlan = await loadReelMotion(project.workDir);
   const workspaceId = projectWorkspaceId(project);
   const theme = await loadBrandTheme(workspaceId, await projectPack(project));
@@ -2183,6 +2632,19 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
       });
       broll = [...broll, { id: 'pdf', start: pdfAt.start, end: pdfAt.end, video }].sort((a, b) => a.start - b.start);
     }
+  }
+  // Cartoon cut-aways (Pixar clips / stills and stick scenes): they replace any B-roll picture in their window.
+  const cutaways = job.options.cutaways && !job.options.hybrid ? await loadPlacedCutaways(project) : [];
+  if (cutaways.length) {
+    // A picture that touches a cartoon clip moves to just after it (shortened to fit, at least 1.5 s) instead of being lost.
+    broll = broll.flatMap((scene) => {
+      const hit = cutaways.find((cut) => scene.start < cut.end + 0.3 && scene.end > cut.start - 0.3);
+      if (!hit) return [scene];
+      const start = hit.end + 0.3; const next = cutaways.find((cut) => cut.start > hit.end);
+      const end = Math.min(start + (scene.end - scene.start), (next?.start ?? Infinity) - 0.3, duration - 1.5);
+      return end - start >= 1.5 && !broll.some((other) => other !== scene && other.start < end && other.end > start) ? [{ ...scene, start, end }] : [];
+    });
+    broll = [...broll, ...cutaways.map(({ id, start, end, video, image, transition }) => ({ id, start, end, ...(video ? { video } : { image }), transition }))].sort((a, b) => a.start - b.start);
   }
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
   const timed = motionPlan ? timeTheMotion(motionPlan, words, ranges, broll, duration, { watermark: Boolean(theme.avatar || theme.logo), hybrid }) : undefined;
@@ -2208,12 +2670,14 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
   // Split screens need the motion layer (it draws the frame around the speaker); without it they stay plain cutaways.
   const splits = overlay ? (timed?.graphics ?? []).filter((g) => g.kind === 'split').map((g) => [g.start, g.end]) : [];
   if (!overlay) for (const scene of broll) if (timed?.transitions[scene.id] === 'split') timed.transitions[scene.id] = 'slide';
-  await fs.writeFile(path.join(dir, 'broll-placed.json'), JSON.stringify({ scenes: broll.map((scene) => ({ ...scene, transition: timed?.transitions[scene.id] ?? 'dissolve' })) }));
+  await fs.writeFile(path.join(dir, 'broll-placed.json'), JSON.stringify({ scenes: broll.map((scene) => ({ ...scene, transition: (scene as { transition?: string }).transition ?? timed?.transitions[scene.id] ?? 'dissolve' })) }));
   const outro = savedEnding ? { video: savedEnding.video, voice: savedEnding.voice, start: duration, seconds: savedEnding.seconds } : null;
-  await fs.writeFile(motionFile, JSON.stringify({ overlay, kicks: timed?.kicks ?? [], shots: shotTimes, splits, mascot, outro, noCaptions: overlay ? timed?.noCaptions ?? [] : (timed?.noCaptions ?? []).filter(([a, b]) => hybrid?.some((v) => v.kind === 'stick' && v.start === a && v.end === b)) }));
+  await fs.writeFile(motionFile, JSON.stringify({ overlay, kicks: timed?.kicks ?? [], shots: shotTimes, splits, mascot, outro, noCaptions: [...(overlay ? timed?.noCaptions ?? [] : (timed?.noCaptions ?? []).filter(([a, b]) => hybrid?.some((v) => v.kind === 'stick' && v.start === a && v.end === b))),
+    ...cutaways.filter((cut) => cut.kind === 'stick').map((cut) => [cut.start, cut.end])] })); // stick scenes keep their own words
   await fs.mkdir(exportsDir(project), { recursive: true });
   const output = path.join(exportsDir(project), `${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-auto-reel.mp4`);
-  // The cover (made by ChatGPT in the B-roll step) is the reel's last second, to pick as the cover frame when posting.
+  // The cover (made in the background since the B-roll step) is the reel's last second, to pick as the cover frame when posting.
+  await reelCoverReady(project, job, note);
   const cover = (job.options.thumbnail !== false && await fs.stat(coverFile(project.workDir)).then((stat) => stat.size > 0, () => false)) ? coverFile(project.workDir) : null;
   const total = duration + (outro?.seconds ?? 0) + (cover ? COVER_SECONDS : 0);
   note(`${broll.length} B-roll cutaways${pdfAt && broll.some((scene) => scene.video) ? ' (one is the PDF)' : ''}, camera moves${timed ? `, ${timed.kicks.length} punch-ins` : ''}${mascot ? ', caricature on the follow line' : ''}${outro ? ', the clinic ending' : ''}${cover ? ', cover at the end' : ''}…`);
@@ -2284,7 +2748,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     if (IS_NODE && job.only) { if (id !== job.only) return undefined; throw new StageHandoff(await runHere(() => undefined), item.detail); }
     if (!RENDER_STAGES.has(id)) return runHere(() => undefined);
     // Render steps: one at a time per computer, on this laptop or a render computer (owner console → Computers).
-    const want = job.options.renderOn || (await renderChoices()).defaultRenderOn;
+    const want = job.options.renderOn && job.options.renderOn !== 'default' ? job.options.renderOn : await accountRenderOn(project);
     const waitingFor = want === 'auto' || want === 'hub' ? '' : await nodeName(want);
     const lease = await renderPool.acquire(want, { prefer: job.renderNode, label: `${project.name} · ${item.label}`, stopped: () => Boolean(job.stopRequested), onPosition: (ahead) => {
       job.queuePosition = ahead || undefined;
@@ -2351,33 +2815,105 @@ async function runAutoReel(project: Project, job: AutoJob) {
       note(`Approved · ${Math.round(keptDuration(words, project.edl!.keepRanges))} s kept`); job.review = undefined; return;
     }
   });
+  // "Narration + clips": Gemini edits her clips over the kept voice-over; the result becomes the reel's base video (server/montage.ts).
+  if (job.options.montage) await stage('montage', async (note) => {
+    note('Gemini is watching your clips and editing them to your voice…');
+    const director = await loadDirectorNotes(project.workDir);
+    const items: MontageItem[] = (director?.pictures ?? []).filter((p) => p.kind === 'video' || p.fromStart).map((p) => ({ id: p.id, kind: p.kind === 'video' ? 'video' : 'image', file: p.file, name: p.name, note: p.note, seconds: p.seconds }));
+    if (!items.length) throw new Error('No clips or photos for this voice-over. Start it again and add some.');
+    const montageFile = path.join(dir, 'montage.json');
+    const before = await fs.readFile(montageFile, 'utf8').then((t) => JSON.parse(t) as { narration: string }).catch(() => null);
+    const narration = before?.narration ?? projectClips(project)[0].sourcePath; // the black narration video; kept for redos
+    const { list: kept } = keptWords(words, project.edl?.keepRanges);
+    const shots = await planMontage({ items, kept: kept.map(({ id, text, start, end }) => ({ id, text, start, end })), directions: director?.notes ?? '', ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', workDir: dir, onLine: note });
+    const narrationSeconds = (await probe(narration)).duration;
+    const placed = placeShots(shots, kept, words, narrationSeconds);
+    if (!placed.length) throw new Error('The clips could not be put on your voice-over.');
+    await fs.writeFile(montageFile, JSON.stringify({ narration, shots: placed }, null, 2));
+    const source = await renderMontage({ shots: placed, items, narration, ffmpegBin: settings.ffmpegBin!, outDir: path.join(project.workDir, 'montage'), onLine: note });
+    const media = await probe(source); const clip = projectClips(project)[0];
+    clip.sourcePath = source; clip.sourceName = 'your clips + voice-over'; clip.media = { ...clip.media, ...media };
+    project.clips = [clip]; project.sourcePath = source; syncProjectTimeline(project); await touchProject(project);
+    const matches = placed.filter((s) => s.strength === 'match').length;
+    note(`${placed.length} shots from ${new Set(placed.map((s) => s.itemId)).size} clips · ${matches} show exactly what you say`);
+  });
+  // Cartoon cut-aways (camera reels, accounts with the switch on): the director picks the moments on the kept talk,
+  // then the Pixar clips are made in the background while B-roll and the cut happen (server/cutaways.ts).
+  let cutPlan: CutawayPlan | null = null;
+  if (job.options.cutaways && !job.options.hybrid) {
+    await stage('cutaway-plan', async (note) => {
+      note('Choosing the Pixar and stick moments…');
+      await fs.rm(cutawayDir(project), { recursive: true, force: true }); // a new plan: never reuse an old plan's pictures (ids repeat)
+      const clinic = await loadClinic(projectWorkspaceId(project)).catch(() => null);
+      const own = await guardedParts(project, job, words, project.edl?.keepRanges, note);
+      const ownNote = own.length ? `HER OWN VIDEOS PLAY ON THESE LINES: put no cartoon there (these lines are clear, picture false):\n${partLines(own, words).join('\n')}` : '';
+      const directed = [directorNotesPrompt(await loadDirectorNotes(project.workDir)), ownNote].filter(Boolean).join('\n\n');
+      cutPlan = await planCutaways({ textConfig: settings, choice: stepText(settings, 'cutaway-plan'), workDir: dir, words, keepRanges: project.edl?.keepRanges, switches: job.options.cutaways!,
+        cast: await loadCast(projectWorkspaceId(project)), field: pack.label, doctor: clinic?.doctorName, onLine: note, notes: directed || undefined });
+      if (own.length) { // her videos win over cartoons, whatever the director wrote
+        const spans = own.map((p) => partSpan(p, words)); const sources = beatSourceSpans(cutPlan, words);
+        const before = cutPlan.beats.length; cutPlan.beats = cutPlan.beats.filter((_, i) => !spans.some((s) => sources[i].start < s.end - 0.05 && sources[i].end > s.start + 0.05));
+        if (cutPlan.beats.length !== before) await saveCutawayPlan(dir, cutPlan);
+      }
+      const pixar = cutPlan.beats.filter((b) => b.kind === 'pixar'); const seconds = pixar.reduce((n, b) => n + b.end - b.start, 0);
+      note(`${pixar.length} Pixar moments (${Math.round((seconds / Math.max(1, cutPlan.keptSeconds)) * 100)}%) · ${cutPlan.beats.length - pixar.length} stick`);
+    }, async () => { cutPlan = await loadCutawayPlan(dir); });
+    if (cutPlan) void startPixarClips(project, job); // runs alongside the next steps; the "cutaways" step waits for it
+  }
   let plan: BrollPlan | undefined;
   await stage('broll-plan', async (note) => {
     const director = await loadDirectorNotes(project.workDir);
-    const creatorNotes = directorNotesPrompt(director, 'The creator\'s OWN pictures: make one story beat for EACH of them, placed on the words its WHERE names, and start that beat\'s title with the picture id and a colon (e.g. "P1: …"). The picture itself is used as is; still write the beat fields.');
+    const pictureNotes = director && job.options.montage ? { ...director, pictures: director.pictures.filter((p) => !p.fromStart) } : director; // a voice-over reel's photos are in its base video
+    const creatorNotes = directorNotesPrompt(pictureNotes, 'The creator\'s OWN pictures: make one story beat for EACH of them, placed on the words its WHERE names, and start that beat\'s title with the picture id and a colon (e.g. "P1: …"). The picture itself is used as is; still write the beat fields.');
     if (director) note('Following your notes for the director…');
-    plan = await createBrollPlan({ creatorNotes, textConfig: settings, workDir: project.workDir, words, keepRanges: project.edl?.keepRanges, orientation: portrait ? 'portrait' : 'landscape',
-      settings: { workflowMode: 'cleaned-video', provider: job.options.imageProvider === 'chatgpt' ? 'chatgpt-browser' : 'gemini', planningProvider: textEngines(settings).planning.provider, planningModel: textEngines(settings).planning.model, planningEffort: textEngines(settings).planning.effort,
-        artDirection: pack.artDirection, nicheCategory: pack.category, countMode: 'per-minute', imagesPerMinute: 6, minSceneDuration: 2, maxSceneDuration: 4, aspectRatio: portrait ? '9:16' : '16:9' } });
-    if (director?.pictures.length) await useDirectorPictures(project, plan, director, settings.ffmpegBin);
+    // Cartoon clips already cover some lines: plan the clinic pictures only where she is on camera, at the usual rate
+    // over that time, at least 3 (owner, 2026-12-04: a reel with Pixar clips lost all its B-roll to the overlap).
+    const cartoon = cutPlan ? cartoonBrollNotes(cutPlan, words) : null;
+    const own = await guardedParts(project, job, words, project.edl?.keepRanges, note);
+    const ownNotes = own.length ? ['HER OWN VIDEOS ALREADY COVER THESE LINES. Never put a B-roll beat on any of these words; plan pictures for the other lines:', ...partLines(own, words)].join('\n') : '';
+    const brollNotes = [creatorNotes, cartoon?.notes, ownNotes].filter(Boolean).join('\n\n') || undefined;
+    plan = await createBrollPlan({ creatorNotes: brollNotes, textConfig: settings, workDir: project.workDir, words, keepRanges: project.edl?.keepRanges, orientation: portrait ? 'portrait' : 'landscape',
+      settings: { workflowMode: 'cleaned-video', provider: job.options.imageProvider === 'chatgpt' ? 'chatgpt-browser' : 'gemini', planningProvider: stepText(settings, 'broll-plan').provider, planningModel: stepText(settings, 'broll-plan').model, planningEffort: stepText(settings, 'broll-plan').effort,
+        artDirection: pack.artDirection, nicheCategory: pack.category, minSceneDuration: 2, maxSceneDuration: 4, aspectRatio: portrait ? '9:16' : '16:9',
+        ...(cartoon ? { countMode: 'exact' as const, targetCount: cartoon.count } : { countMode: 'per-minute' as const, imagesPerMinute: 6 }) } });
+    if (directorImages(pictureNotes).length) await useDirectorPictures(project, plan, pictureNotes!, settings.ffmpegBin);
+    if (cutPlan) { // no pictures that would land under a Pixar or stick cut-away
+      const spans = beatSourceSpans(cutPlan, words); const before = plan.scenes.length;
+      plan.scenes = plan.scenes.filter((scene) => /^P\d+:/.test(scene.title ?? '') || !spans.some((span) => scene.sourceStart < span.end && scene.sourceEnd > span.start));
+      if (plan.scenes.length !== before) await saveBrollPlan(project.workDir, plan);
+    }
+    if (own.length) { // her video parts: cut to 1080x1920 and put on their words; AI pictures there make way
+      const spans = own.map((p) => partSpan(p, words));
+      plan.scenes = plan.scenes.filter((scene) => !spans.some((span) => scene.sourceStart < span.end - 0.05 && scene.sourceEnd > span.start + 0.05));
+      const videos = new Map(job.options.montage ? [] : directorVideos(await loadDirectorNotes(project.workDir)).map((v) => [v.id, v])); // a voice-over reel's clips are already the base video
+      for (const [i, part] of own.entries()) {
+        const video = videos.get(part.videoId); if (!video) continue;
+        try {
+          const cut = await cutOwnVideoPart(settings.ffmpegBin!, { id: video.id, file: video.file, name: video.name, note: video.note, seconds: video.seconds ?? 0 }, part, path.join(dir, 'own-videos'));
+          plan.scenes.push({ id: `own-${part.videoId.toLowerCase()}-${i + 1}`, title: `${part.videoId}: ${part.shows || video.name}`, startWordId: part.startWordId, endWordId: part.endWordId,
+            sourceStart: spans[i].start, sourceEnd: spans[i].end, narration: '', visualIntent: part.shows, shotType: 'own video', imagePrompt: '', enabled: true,
+            imageFile: cut.still, imageStatus: 'ready', provider: 'manual', own: { video: cut.clip, seconds: cut.seconds, from: part.videoId } });
+        } catch (error) { note(`${part.videoId}: could not cut that part (${error instanceof Error ? error.message.slice(0, 100) : error})`); }
+      }
+      plan.scenes.sort((a, b) => a.sourceStart - b.sourceStart); await saveBrollPlan(project.workDir, plan);
+      if (!job.options.montage) note(`${own.length} part${own.length === 1 ? '' : 's'} of your videos placed`);
+    }
     brollPlans.set(project.id, plan); note(`${plan.scenes.length} moments`);
   }, async () => { plan = await loadBrollPlan(project.workDir) ?? undefined; if (plan) brollPlans.set(project.id, plan); });
   await stage('broll-images', async (note) => {
     if (!plan) return;
-    let coverMade: Promise<unknown> = Promise.resolve();
-    const config = { openAiApiKey: settings.openAiApiKey, openAiModel: settings.openAiImageModel, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, grokBin: settings.grokBin, grokModel: settings.grokModel, grokVideoModel: settings.grokVideoModel, codexBin: settings.codexBin, codexModel: settings.codexModel, claudeBin: settings.claudeBin, ffmpegBin: settings.ffmpegBin, picturesEngine: picturesEngine(settings) };
+    if (!plan.scenes.length) return void note('No pictures needed');
+    const config = { openAiApiKey: settings.openAiApiKey, openAiModel: settings.openAiImageModel, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, grokBin: settings.grokBin, grokModel: settings.grokModel, grokVideoModel: settings.grokVideoModel, codexBin: settings.codexBin, codexModel: settings.codexModel, claudeBin: settings.claudeBin, ffmpegBin: settings.ffmpegBin, picturesEngine: imageRoute(settings, 'broll-pictures').engine, pictureRoute: imageRoute(settings, 'broll-pictures') };
     if (job.options.imageProvider === 'chatgpt') {
-      // The reel cover is designed in the same ChatGPT chat, from the clinic's example posts and logo (reel-cover.ts).
-      const cover = job.options.thumbnail === false || await fs.stat(coverFile(project.workDir)).then(() => true, () => false) ? null
-        : await coverRequestForReel(project, undefined, (line) => console.log(`[reel ${project.id}] ${line}`)).catch((error) => { console.error(`Cover headline for ${project.id} failed:`, error); return null; });
-      note(`ChatGPT in Chrome · ${plan.scenes.length} pictures${cover ? ' and the cover' : ''} in one chat…`);
+      // The cover is made on its own, in the background (owner, 2026-12-03): the reel goes on as soon as the scene
+      // pictures are ready, and the cover only has to be there when the final video is put together.
+      startReelCover(project, job);
+      note(`Codex image gen · ${plan.scenes.length} pictures (cover in the background)…`);
       // A failed picture step should not throw away the whole reel: keep going without B-roll and say why.
-      const made = await generateBrollImagesWithChatGpt({ config, workDir: project.workDir, plan, sceneIds: plan.scenes.filter((scene) => scene.imageStatus !== 'ready').map((scene) => scene.id), onLine: (text) => note(text),
-        extra: cover ? [cover] : [], onExtra: (done) => { if (done.length) coverMade = normalizeImage(done[0].outputPath, coverFile(project.workDir), '9:16', settings.ffmpegBin, true).catch((error) => console.error('Cover image failed:', error)); } })
-        .catch((error) => { note(`ChatGPT pictures failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 400)); return null; });
-      await coverMade;
+      const made = await generateBrollImagesWithChatGpt({ config, workDir: project.workDir, plan, sceneIds: plan.scenes.filter((scene) => scene.imageStatus !== 'ready').map((scene) => scene.id), onLine: (text) => note(text) })
+        .catch((error) => { note(`Pictures failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 400)); return null; });
       if (!made) { brollPlans.set(project.id, plan); return; }
-      brollPlans.set(project.id, plan); note(`${made.length} / ${plan.scenes.length} from ChatGPT`); return;
+      brollPlans.set(project.id, plan); note(`${made.length} / ${plan.scenes.length} pictures`); return;
     }
     // After a restart, pictures that were already made are kept.
     let done = plan.scenes.filter((scene) => scene.imageStatus === 'ready').length; let failed = 0; const queue = plan.scenes.filter((scene) => scene.imageStatus !== 'ready');
@@ -2394,7 +2930,9 @@ async function runAutoReel(project: Project, job: AutoJob) {
   });
   const edited = await stage('edit', async (note) => {
     if (job.options.hybrid) { const result = await buildHybridBase(project, dir, python, settings.ffmpegBin!, W, H, note); job.finalSeconds = result.duration; return result; }
-    await fs.writeFile(path.join(dir, 'words.json'), JSON.stringify({ words }));
+    // ElevenLabs-timed words are exact: the cutter cuts on them instead of hunting for quiet (see server/stt.ts).
+    const aligned = await fs.readFile(path.join(project.workDir, 'transcript.json'), 'utf8').then((text) => JSON.parse(text).aligned === 'elevenlabs', () => false);
+    await fs.writeFile(path.join(dir, 'words.json'), JSON.stringify({ words, aligned }));
     // Kept passages in play order: her follow/subscribe line goes last when she recorded it before the closing ask, or is
     // left out when the clinic has a saved ending (brand-outro.ts: the caricature + her follow line, after every reel).
     const savedEnding = await loadBrandOutro(projectWorkspaceId(project));
@@ -2414,6 +2952,10 @@ async function runAutoReel(project: Project, job: AutoJob) {
       .catch((error) => console.error(`Voice isolation for ${project.id} failed (reel keeps the plain voice):`, error));
   }
   await muxBase(settings.ffmpegBin, dir); // made in the edit step; again only for reels cut before that (and after voice isolation)
+  if (job.options.cutaways && !job.options.hybrid) {
+    await stage('cutaways', async (note) => { note(await finishCutaways(project, job, duration, W, H, note)); })
+      .catch((error) => { if (job.stopRequested) throw error; console.error(`Cut-aways for ${project.id} failed (reel made without them):`, error); });
+  }
   await stage('motion', async (note) => {
     note('Planning titles, punch boxes, camera moves and sounds…');
     const motion = await planMotionForReel(project, job, brollScenesIn(plan), duration);
@@ -2433,8 +2975,8 @@ async function runAutoReel(project: Project, job: AutoJob) {
   await stage('package', async (note) => {
     note('Picking a cover frame and writing the caption…');
     // The owner's own AI reels also get a pose thumbnail with a Manglish headline (like Jithu's), made in the background.
-    if (job.options.thumbnail !== false && OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] && !(await loadStickThumb(project))?.url) await writeStickThumb(project).catch((error) => console.error(`[thumb] ${project.id}:`, error));
-    await makeReelPackage(project, job);
+    if (job.options.thumbnail !== false && await ownThumbReel(project) && !(await loadStickThumb(project))?.url) await writeStickThumb(project).catch((error) => console.error(`[thumb] ${project.id}:`, error));
+    await makeReelPackage(project, job, job.feedback ? `The creator's comment on the reel (follow it for the cover and caption): ${job.feedback}` : undefined);
     note(job.options.thumbnail === false ? 'Post caption ready' : 'Thumbnail and post caption ready');
   }).catch((error) => { if (job.stopRequested) throw error; });
   await applyDefaultSpeed(project, job); // the account's speed (owner console; Ananthu 1.15x, others 1x)
@@ -2452,10 +2994,10 @@ async function makeReelPackage(project: Project, job: AutoJob, notes?: string) {
   void persistAutoJob(project, job);
   try {
     const smalls = await extractCandidateFrames(settings.ffmpegBin, path.join(dir, 'video.mp4'), edited.duration, thumbDir(project));
-    const choice = textEngines(settings).planning;
+    const choice = stepText(settings, 'package');
     const raw = await generateStructuredText({ choice, config: settings, workDir: project.workDir, prompt: buildPackagePrompt(edited.words.map((word) => word.text).join(' '), smalls, notes, packWriterNotes(await projectPack(project))), schema: PACKAGE_SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-package', images: smalls });
     Object.assign(job.package, cleanPackage(raw), { frames: smalls.map((_, n) => frameUrl(project, n)) });
-    if (job.options.thumbnail !== false) await renderPackageThumbnail(project, job.package, { preferCover: true });
+    if (job.options.thumbnail !== false) { await reelCoverReady(project, job); await renderPackageThumbnail(project, job.package, { preferCover: true }); }
     job.package.state = 'ready';
   } catch (error) {
     job.package.state = 'failed'; job.package.error = error instanceof Error ? error.message : String(error);
@@ -2489,7 +3031,8 @@ async function studioContext(res: express.Response, req?: express.Request): Prom
   const user = userOf(res);
   if (user.role === 'admin') {
     // The owner can work in another account's studio ("My face + my voice" uses the account that has the cloned voice).
-    const asId = String(req?.get('x-studio-account') || (typeof req?.query.as === 'string' ? req.query.as : '')).replace(/[^a-zA-Z0-9_-]/g, '');
+    // An admin login tied to an account (e.g. "ananthu") opens that account's studio unless it asks for another (owner, 2026-12-04).
+    const asId = String(req?.get('x-studio-account') || (typeof req?.query.as === 'string' ? req.query.as : '') || user.workspaceId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const as = asId && asId !== PERSONAL_WORKSPACE.id ? (await loadWorkspaces()).workspaces.find((w) => w.id === asId) : undefined;
     if (as) return { workspace: as, account: { id: as.id, niche: as.niche }, dir: path.join(studioDir(), 'accounts', as.id) };
     return { workspace: await workspaceFor(PERSONAL_WORKSPACE.id), dir: studioDir() };
@@ -2541,7 +3084,7 @@ app.delete('/api/stick/ready-scripts/:id', studioRoute(async (req, res) => {
   await fs.rm(path.join(readyScriptsDir(), `${id}.json`), { force: true }); res.json({ removed: true });
 }));
 app.get('/api/stick/studio', studioRoute(async (_req, res, ctx) => {
-  const settings = await resolvedSettings(); const script = textEngines(settings).script;
+  const settings = await resolvedSettings(); const script = stepText(settings, 'script');
   res.json({
     settings: await loadStudioSettings(ctx.account), niches: NICHES, businessStyle: BUSINESS_AI_STYLE, voices: MALE_VOICES, themes: STICK_THEMES, facePacks: (await listStickFacePacks()).filter((pack) => !ctx.account || pack === accountFacePack(ctx.account.id)), account: ctx.account ? { id: ctx.workspace.id, name: ctx.workspace.name, niche: ctx.workspace.niche } : undefined,
     scriptEngine: { provider: script.provider, model: script.model || 'default', effort: script.effort || 'default' }, geminiReady: Boolean(settings.geminiApiKey),
@@ -2554,11 +3097,15 @@ app.get('/api/stick/studio', studioRoute(async (_req, res, ctx) => {
  */
 async function faceVoiceAccounts(res: express.Response) {
   const user = userOf(res);
-  const rows = await Promise.all((await loadWorkspaces()).workspaces.filter((w) => w.id !== PERSONAL_WORKSPACE.id && (isAdmin(res) || w.id === user.workspaceId)).map(async (w) => {
+  const rows = await Promise.all((await loadWorkspaces()).workspaces.filter((w) => w.id !== PERSONAL_WORKSPACE.id && ((isAdmin(res) && !user.workspaceId) || w.id === user.workspaceId)).map(async (w) => {
     const studio = await loadStudioSettings({ id: w.id, niche: w.niche });
-    return studio.cloneVoiceId && studio.faceLook ? { id: w.id, name: w.name } : null;
+    return studio.faceLook ? { id: w.id, name: w.name, clonedVoice: Boolean(studio.cloneVoiceId) } : null;
   }));
-  return rows.filter((row): row is { id: string; name: string } => Boolean(row));
+  // Jithu (the owner's own studio): AI avatar with his usual Gemini voice, no clone (owner, 2026-12-04).
+  // Logins tied to an account ("ananthu", "jithu" = personal) see only their own card; the owner sees all.
+  const own = isAdmin(res) && (!user.workspaceId || user.workspaceId === PERSONAL_WORKSPACE.id) ? await loadStudioSettings(undefined) : undefined;
+  const jithu = own?.faceLook ? [{ id: PERSONAL_WORKSPACE.id, name: 'Jithu', clonedVoice: Boolean(own.cloneVoiceId) }] : [];
+  return [...rows.filter((row): row is { id: string; name: string; clonedVoice: boolean } => Boolean(row)), ...jithu];
 }
 app.put('/api/stick/studio', studioRoute(async (req, res, ctx) => { res.json({ settings: await saveStudioSettings(req.body ?? {}, ctx.account) }); }));
 
@@ -2651,13 +3198,13 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
   const script = req.body?.duo === true
     ? writeDuoScript({ concept, seconds: Math.max(20, Math.min(90, Number(req.body?.seconds) || studio.scriptSeconds)), settings: studio, sourceText,
       previous: previous?.duo ? { title: previous.title, duo: previous.duo as never } : undefined, feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
-      textConfig: settings, choice: textEngines(settings).script, workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal })
+      textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal })
     : writeStickScript({
     concept, seconds: Number(req.body?.seconds) || undefined,
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
     previous: scriptFromBody(req.body?.previous),
     sourceText: (() => { const source = sourceFromBody(req.body?.source); return source ? sourceBrief(source) : undefined; })(),
-    jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: textEngines(settings).script, workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal,
+    jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal,
   });
   res.status(202).json({ job: { ...job, abort: undefined } });
   void script.then((value) => { if (job.state === 'running') Object.assign(job, { state: 'ready', script: value }); }, (error) => { if (job.state === 'running') Object.assign(job, { state: 'failed', error: job.abort?.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : String(error) }); });
@@ -2679,8 +3226,10 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
   const ffmpegBin = settings.ffmpegBin;
   const myVoice = req.body?.myVoice === true && !script.duo?.length;
-  if (myVoice && !studio.cloneVoiceId) throw new Error('This account has no cloned voice set.');
-  if (myVoice && !settings.elevenLabsApiKey) throw new Error('No ElevenLabs API key is set, so your own voice cannot be made.');
+  if (myVoice && !studio.faceLook) throw new Error('This account has no talking-head face set.');
+  // No cloned voice (Jithu): the avatar speaks with the studio's Gemini voice, no Voice Changer, no firm filter.
+  const cloned = myVoice && Boolean(studio.cloneVoiceId);
+  if (cloned && !settings.elevenLabsApiKey) throw new Error('No ElevenLabs API key is set, so your own voice cannot be made.');
   const job = newNarrationJob();
   res.status(202).json({ job: { ...job, abort: undefined } });
   void (async () => {
@@ -2696,7 +3245,7 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
         await fs.writeFile(path.join(work, 'duo.json'), JSON.stringify({ scenes: dialogue.scenes, words: dialogue.words, seconds: dialogue.seconds }));
       } else await narrateScript({ lines: script.lines, settings: studio, apiKey: settings.geminiApiKey, outWav: wav, signal: job.abort!.signal, progress: (done, total) => { job.progress = Math.max(0.1, done / total * (myVoice ? 0.6 : 0.9)); job.stage = done < total ? (total > 1 ? `Recording part ${done + 1} of ${total}…` : 'Recording the voice…') : 'Finishing the voice…'; } });
       let voiced = wav;
-      if (myVoice) {
+      if (cloned) {
         // Gemini's take -> the account's own cloned voice (ElevenLabs Voice Changer).
         job.stage = 'Turning it into your voice…'; job.progress = 0.7;
         voiced = path.join(work, 'my-voice.mp3');
@@ -2708,7 +3257,7 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
       // Own voice: sped to the reel speed now (owner, 2026-12-03), so talking head, effects and timing are all built at it.
       const reelSpeed = myVoice ? await defaultReelSpeed(ctx.workspace.id) : 1;
       const tempoValue = (!script.duo?.length ? studio.speed : 1) * reelSpeed;
-      const filters = [...(myVoice ? [FIRM_VOICE_FILTER] : []), ...(Math.abs(tempoValue - 1) > 0.005 ? [`atempo=${tempoValue.toFixed(3)}`] : [])];
+      const filters = [...(cloned ? [FIRM_VOICE_FILTER] : []), ...(Math.abs(tempoValue - 1) > 0.005 ? [`atempo=${tempoValue.toFixed(3)}`] : [])];
       const tempo = filters.length ? ['-af', filters.join(',')] : [];
       await run(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', voiced, ...tempo, '-ar', '48000', '-c:a', 'aac', '-b:a', '160k', m4a], undefined, 120_000);
       await fs.writeFile(path.join(work, 'script.json'), JSON.stringify(myVoice ? { ...script, myVoice: true } : script, null, 2));
@@ -2780,10 +3329,10 @@ app.post('/api/stick/:kind/:jobId/cancel', studioRoute(async (req, res, ctx) => 
   if (job?.state === 'running') { job.abort?.abort(); Object.assign(job, { state: 'failed', error: 'Stopped.', stage: 'Stopped' }); }
   res.json({ stopped: Boolean(job) });
 }));
-/** Every stick reel on this computer, newest first, for the "My stick reels" list. */
+/** This studio's stick and hybrid reels, newest first, for the "My stick reels" list (each studio only its own: owner, 2026-12-04). */
 app.get('/api/stick/reels', studioRoute(async (_req, res, ctx) => {
   await hydrateProjects();
-  const rows = await Promise.all([...projects.values()].filter((project) => projectWorkspaceId(project) === ctx.workspace.id || (!ctx.account && userOf(res).role === 'admin')).map(async (project) => {
+  const rows = await Promise.all([...projects.values()].filter((project) => projectWorkspaceId(project) === ctx.workspace.id).map(async (project) => {
     // A "My face + my voice" (hybrid) reel is a normal Auto Reel with a stick draft inside it for its stick scenes: report the
     // reel's own state, not that inner draft (owner, 2026-12-03: finished reels showed as "Draft" here).
     const job = autoJobs.get(project.id) ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
@@ -2857,7 +3406,7 @@ async function makeStickCaption(project: Project, notes?: string) {
       const duo = draft.style === 'vackachan-jithu';
       const script = stickScriptText(draft);
       const settings = await resolvedSettings();
-      const raw = await generateStructuredText({ choice: textEngines(settings).planning, config: settings, workDir: project.workDir, outputName: 'stick-caption',
+      const raw = await generateStructuredText({ choice: stepText(settings, 'stick-caption'), config: settings, workDir: project.workDir, outputName: 'stick-caption',
         prompt: buildStickCaptionPrompt(script, duo, notes, packWriterNotes(await projectPack(project))), schema: STICK_CAPTION_SCHEMA as unknown as Record<string, unknown> });
       Object.assign(job, cleanStickCaption(raw), { credits: await stickRenderCredits(project) || undefined, state: 'ready', error: undefined });
     } catch (error) {
@@ -2897,7 +3446,18 @@ async function isJithuReel(project: Project, draft?: StickDraft) {
  * "My face + my voice" reels) -> Ananthu (owner, 2026-12-03). Other reels keep the normal cover.
  */
 const OWN_THUMB_WORKSPACES: Record<string, ThumbPersona> = { ananthu: ANANTHU };
+/** A "face + voice" (hybrid) reel: an Auto Reel with the hybrid switch. */
+async function isHybridReel(project: Project) {
+  const job = autoJobs.get(project.id) ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
+  return Boolean(job?.options?.hybrid);
+}
+/** Auto/hybrid reels that get a pose thumbnail: the owner's own account, and Jithu's AI-avatar reels (owner's studio). */
+async function ownThumbReel(project: Project) {
+  const id = projectWorkspaceId(project);
+  return Boolean(OWN_THUMB_WORKSPACES[id]) || (id === PERSONAL_WORKSPACE.id && await isHybridReel(project));
+}
 async function thumbPersonaFor(project: Project): Promise<ThumbPersona | null> {
+  if (projectWorkspaceId(project) === PERSONAL_WORKSPACE.id && await isHybridReel(project)) return JITHU;
   if (await isJithuReel(project)) return JITHU;
   return OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] ?? null;
 }
@@ -2922,12 +3482,12 @@ async function writeStickThumb(project: Project, notes?: string) {
   stickThumbs.set(project.id, job);
   const done = (async () => {
     try {
-      const settings = await resolvedSettings(); const engines = textEngines(settings);
+      const settings = await resolvedSettings();
       const persona = (await thumbPersonaFor(project)) ?? JITHU;
       const draft = await loadStickDraft(project);
       // Hybrid / camera reels: the spoken words; stick reels: the stick script (speaker rows for the duo).
-      const script = persona === JITHU || !project.transcript?.words?.length ? stickScriptText(draft) : project.transcript.words.map((word) => word.text).join(' ');
-      const plan = await planStickThumbnail({ script, duo: draft.style === 'vackachan-jithu', notes, persona, writer: engines.script, reviewer: engines.planning, config: settings,
+      const script = (persona === JITHU && !await isHybridReel(project)) || !project.transcript?.words?.length ? stickScriptText(draft) : project.transcript.words.map((word) => word.text).join(' ');
+      const plan = await planStickThumbnail({ script, duo: draft.style === 'vackachan-jithu', notes, persona, writer: localSettings.steps?.['stick-thumb']?.main?.provider ? stepText(settings, 'stick-thumb') : { ...stepText(settings, 'script'), step: 'stick-thumb' }, reviewer: stepText(settings, 'stick-thumb'), config: settings,
         workDir: project.workDir, log: (line) => console.warn(`[stick-thumb] ${project.id}: ${line}`) });
       job.plan = plan;
       await setStickThumb(project, job, { pose: plan.pose, lines: plan.options[0].lines, highlight: plan.options[0].highlight });
@@ -3030,7 +3590,10 @@ app.post('/api/projects/:id/stick/transcribe', stickRoute(async (_req, res, proj
   next.useOpenverse = existing.useOpenverse;
   res.json({ draft: await saveStickDraft(project, next) });
 }));
-app.get('/api/projects/:id/stick/asset/:file', stickRoute(async (req, res, project) => {
+// Only serves a picture, so no one-recording rule here: camera reels made of several clips draw stick scenes too (2026-12-03).
+app.get('/api/projects/:id/stick/asset/:file', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!isAdmin(res) && !(await workspaceFor(projectWorkspaceId(project))).stickReels) return void res.status(403).json({ error: 'Stick-figure reels are not switched on for this account.' });
   const name = routeParam(req.params.file); if (!/^[\w.-]{1,80}$/.test(name)) return void res.status(404).end();
   res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(path.join(stickAssetsDir(project), name));
 }));
@@ -3046,24 +3609,24 @@ async function startStickPictures(project: Project, options: { setOnly?: boolean
   if (!settings.ffmpegBin || !settings.ffprobeBin) throw new Error('FFmpeg was not found.');
   // API accounts never use the owner's ChatGPT/Codex subscriptions: their pictures come from the Gemini API.
   const apiAccount = effectiveProfile(await workspaceFor(projectWorkspaceId(project))) === 'api';
-  const engine = apiAccount ? 'gemini' : studio.picturesEngine === 'none' ? 'chatgpt' : studio.picturesEngine;
+  const engine = apiAccount ? 'gemini' : stickPicturesEngine(studio.picturesEngine === 'none' ? 'chatgpt' : studio.picturesEngine);
   const job: StickPictureJob = { state: 'running', stage: 'Starting the pictures…', abort: new AbortController() };
   stickPictureJobs.set(project.id, job);
   job.done = (async () => {
     const draft = await loadStickDraft(project);
     const result = await makeStickPictures({
       engine, assetsDir: stickAssetsDir(project), workDir: project.workDir, setPrompt: draft.setPrompt ?? '', photoPrompts: options.setOnly ? [] : draft.photoPrompts ?? [], photoKinds: options.setOnly ? [] : draft.photoKinds ?? [],
-      config: { claudeBin: settings.claudeBin, codexBin: settings.codexBin, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, picturesEngine: picturesEngine(settings) } as never,
-      browser: picturesEngine(settings), ffmpeg: settings.ffmpegBin!, ffprobe: settings.ffprobeBin!, signal: job.abort.signal, progress: (stage) => { job.stage = stage; },
+      config: { claudeBin: settings.claudeBin, codexBin: settings.codexBin, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiImageModel, picturesEngine: imageRoute(settings, 'stick-pictures').engine, codexImageModel: imageRoute(settings, 'stick-pictures').codexModel, codexImageEffort: imageRoute(settings, 'stick-pictures').codexEffort } as never,
+      browser: imageRoute(settings, 'stick-pictures').engine, ffmpeg: settings.ffmpegBin!, ffprobe: settings.ffprobeBin!, signal: job.abort.signal, progress: (stage) => { job.stage = stage; },
     });
     if (job.abort.signal.aborted) return;
     const latest = await loadStickDraft(project);
     let photos = result.photos.length ? result.photos : latest.photos;
     // The creator's own pictures ("Tell the director") take photo slots 0, 1… (the planner placed them on their lines).
     const director = await loadDirectorNotes(project.workDir);
-    if (director?.pictures.length && photos?.length) {
+    if (directorImages(director).length && photos?.length) {
       photos = [...photos];
-      for (const [i, picture] of director.pictures.slice(0, photos.length).entries()) {
+      for (const [i, picture] of directorImages(director).slice(0, photos.length).entries()) {
         const name = `creator-${picture.id}.jpg`;
         await fs.copyFile(picture.file, path.join(stickAssetsDir(project), name)).then(() => { photos![i] = name; }, (error) => console.error(`[director] ${project.id}: ${picture.id}:`, error));
       }
@@ -3139,7 +3702,7 @@ async function planStickInBackground(req: express.Request, project: Project, sig
   if (existing.style === 'vackachan-jithu' && existing.scenes.some((scene) => scene.speaker)) {
     // Duo: the dialogue is fixed; the director adds the set, chapters and B-roll pictures around it.
     const duoBrief = await stickBrief(project, req.body?.brief);
-    const planned = await runWithUsage(context, () => planDuoReelWithAi({ textConfig: settings, choice: textEngines(settings).planning, workDir: project.workDir, existing,
+    const planned = await runWithUsage(context, () => planDuoReelWithAi({ textConfig: settings, choice: stepText(settings, 'stick-plan'), workDir: project.workDir, existing,
       duration: project.media.duration, brief: duoBrief, niche: studio.niche, signal }));
     if (!signal.aborted) await saveStickDraft(project, planned);
     return;
@@ -3153,7 +3716,7 @@ async function planStickInBackground(req: express.Request, project: Project, sig
   const themeId = typeof req.body?.themeId === 'string' ? req.body.themeId.trim() : undefined;
   const planned = await runWithUsage(context, () => planStickReelWithAi({
     textConfig: settings,
-    choice: textEngines(settings).planning,
+    choice: stepText(settings, 'stick-plan'),
     workDir: project.workDir,
     words,
     duration: project.media.duration,
@@ -3202,7 +3765,7 @@ async function startStickRender(project: Project, input?: unknown, options: { he
       try {
         // One render per computer: this laptop or a render computer (owner console → Computers).
         if (!IS_NODE && !options.here) {
-          const want = options.renderOn || (await renderChoices()).defaultRenderOn;
+          const want = options.renderOn && options.renderOn !== 'default' ? options.renderOn : await accountRenderOn(project);
           if (options.renderOn) stickRenderOn.set(project.id, options.renderOn);
           const lease = await renderPool.acquire(want, { label: `${project.name} · stick reel`, stopped: () => abort.signal.aborted, onPosition: (ahead) => { if (ahead) job.stage = `Waiting for a free computer (${ahead} in line)…`; } });
           release = lease.release;
@@ -3274,7 +3837,7 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
   }
   const options: AutoOptions = {
     // API accounts make pictures with the Gemini API; ChatGPT in Chrome runs on this computer's subscription.
-    targetDurationSec: targetDurationValue(req.body?.targetDurationSec), imageProvider: req.body?.imageProvider === 'chatgpt' && context.profile === 'in-house' ? 'chatgpt' : 'gemini',
+    targetDurationSec: targetDurationValue(req.body?.targetDurationSec), imageProvider: context.profile === 'in-house' ? 'chatgpt' : 'gemini', // in-house: Codex image gen first, ChatGPT in Chrome if it fails
     broll: req.body?.broll !== false, captions: req.body?.captions !== false, review: req.body?.review !== false,
     thumbnail: req.body?.thumbnail !== false, postCaption: req.body?.postCaption !== false,
     // Owner only: which computer renders it (owner console → Computers); customers' reels use the owner's default.
@@ -3283,6 +3846,30 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
   // Hybrid AI reel (owner only for now): a narration, no camera. Modal and the director run on the hub; ChatGPT, the stick
   // drawing and the render steps run on the computer the owner picked (else the hub).
   if (req.body?.hybrid && isAdmin(res)) Object.assign(options, { hybrid: hybridSwitchesFrom(req.body.hybrid), broll: false, review: false, imageProvider: 'chatgpt', renderOn: options.renderOn ?? 'hub' });
+  // Cartoon cut-aways: the account must allow them (owner console → Reel types) and the doctor turns them on for this
+  // reel, with her own Pixar share (owner, 2026-12-03: optional, off by default). Pixar clips need Codex/ChatGPT and
+  // Google Flow in the owner's Chrome, so in-house accounts only.
+  else if (workspace.cutaways && context.profile === 'in-house' && req.body?.cutaways && typeof req.body.cutaways === 'object') {
+    const asked = cutawaySwitchesFrom(req.body.cutaways); const allow = workspace.cutaways;
+    if (asked) options.cutaways = cutawaySwitchesFrom({ pixar: { on: asked.pixar.on && allow.pixar.on, share: asked.pixar.share }, stick: { on: asked.stick.on && allow.stick.on, maxScenes: Math.min(asked.stick.maxScenes, allow.stick.maxScenes) } });
+  }
+  // Camera reels: her own clips and photos from the new-reel screen (owner, 2026-12-04). Videos: Gemini watches them and puts
+  // the right parts on the right words (server/own-videos.ts); photos go where the note says, else where they fit best.
+  if (req.body?.narrated === true && !options.hybrid) {
+    if (!Array.isArray(req.body?.media) || !req.body.media.length) return void res.status(400).json({ error: 'Add at least one clip or photo for your voice-over.' });
+    options.montage = true;
+  }
+  if (!options.hybrid && Array.isArray(req.body?.media) && req.body.media.length) {
+    const dir = await uploadsDir(); const settings = await resolvedSettings();
+    const sources = await Promise.all((req.body.media as Array<Record<string, unknown>>).slice(0, 12).map(async (entry) => {
+      const meta = await readUpload(dir, String(entry?.uploadId ?? ''));
+      if (meta.kind !== 'image' && meta.kind !== 'video') throw new Error(`${meta.name} is not a video or a photo.`);
+      return { source: await completedUploadPath(dir, meta.id, meta.kind), name: meta.name, note: String(entry?.note ?? ''), kind: meta.kind as 'image' | 'video' };
+    }));
+    const pictures = await storeDirectorPictures({ workDir: project.workDir, ffmpegBin: settings.ffmpegBin!, pictures: sources, max: 12, fromStart: true });
+    await saveDirectorNotes(project.workDir, { notes: '', pictures });
+    options.broll = true; // they are shown as B-roll
+  }
   const job = newAutoJob(options); job.profile = context.profile;
   startAutoRun(project, job, context);
   res.status(202).json(jobView(res, job));
@@ -3302,10 +3889,13 @@ async function saveDirectorFromBody(project: Project, input: unknown): Promise<D
   const settings = await resolvedSettings(); const dir = await uploadsDir();
   const sources = await Promise.all(list.map(async (entry) => {
     const meta = await readUpload(dir, String(entry?.uploadId ?? ''));
-    if (meta.kind !== 'image') throw new Error(`${meta.name} is not a picture.`);
-    return { source: await completedUploadPath(dir, meta.id, meta.kind), name: meta.name, note: String(entry?.note ?? '') };
+    if (meta.kind !== 'image' && meta.kind !== 'video') throw new Error(`${meta.name} is not a picture or a video.`);
+    return { source: await completedUploadPath(dir, meta.id, meta.kind), name: meta.name, note: String(entry?.note ?? ''), kind: meta.kind as 'image' | 'video' };
   }));
-  const notes: DirectorNotes = { notes: cleanDirectorText(body.notes), pictures: sources.length ? await storeDirectorPictures({ workDir: project.workDir, ffmpegBin: settings.ffmpegBin!, pictures: sources }) : [] };
+  // Clips and photos added on the new-reel screen stay; the ones added here come after them (P4, P5…).
+  const kept = ((await loadDirectorNotes(project.workDir))?.pictures ?? []).filter((p) => p.fromStart);
+  const startAt = kept.reduce((n, p) => Math.max(n, Number(p.id.slice(1)) || 0), 0);
+  const notes: DirectorNotes = { notes: cleanDirectorText(body.notes), pictures: [...kept, ...(sources.length ? await storeDirectorPictures({ workDir: project.workDir, ffmpegBin: settings.ffmpegBin!, pictures: sources, startAt }) : [])] };
   await saveDirectorNotes(project.workDir, notes);
   return hasDirectorNotes(notes) ? notes : null;
 }
@@ -3322,8 +3912,8 @@ app.post('/api/director/voice-note', route(async (req, res) => {
 /** The creator's own pictures go on the beats the planner made for them ("P1: …"); any it missed take a free beat. */
 async function useDirectorPictures(project: Project, plan: BrollPlan, director: DirectorNotes, ffmpegBin?: string) {
   const taken = new Set<string>();
-  const byId = new Map(director.pictures.map((p) => [p.id, plan.scenes.find((scene) => new RegExp(`^\\s*${p.id}\\b`, 'i').test(scene.title ?? ''))]));
-  for (const picture of director.pictures) {
+  const byId = new Map(directorImages(director).map((p) => [p.id, plan.scenes.find((scene) => new RegExp(`^\\s*${p.id}\\b`, 'i').test(scene.title ?? ''))]));
+  for (const picture of directorImages(director)) {
     let scene = byId.get(picture.id);
     if (!scene || taken.has(scene.id)) scene = plan.scenes.find((candidate) => !taken.has(candidate.id) && ![...byId.values()].includes(candidate));
     if (!scene) break;
@@ -3356,8 +3946,7 @@ async function ownMediaFor(project: Project, input: unknown): Promise<OwnMedia[]
  * (stick hook, short talking-head moments, pictures, stick scenes) in the account that owns the voice.
  */
 app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
-  if (!ctx.account) throw new Error('Pick the account with your face and voice first.');
-  const studio = await loadStudioSettings(ctx.account);
+  const studio = await loadStudioSettings(ctx.account); // no account = the owner's studio (Jithu)
   if (!studio.faceLook) throw new Error('This account has no talking-head face set.');
   const narrationId = String(req.body?.narrationId ?? '');
   const voice = /^[0-9a-f-]{36}$/.test(narrationId) ? narrationJobs.get(narrationId) ?? await voiceFromDisk(narrationId, ctx.dir) : undefined;
@@ -3396,6 +3985,198 @@ app.get('/api/projects/:id/auto', route(async (req, res) => {
   if (saved.state === 'running' || saved.state === 'review') { saved.state = 'failed'; saved.error = 'Interrupted by a restart of the app. Start the reel again.'; }
   if (isAdmin(res)) saved.cost = await reelCost(project);
   res.json({ ...jobView(res, saved), look });
+}));
+// "Redo from a step" (owner, 2026-12-03): a finished, failed or stopped reel goes back to one step; earlier steps are kept,
+// that step and every later one run again. Owner always; customers only when their account has it switched on.
+/* ---------- "Redo scenes" (owner, 2026-12-04): remake single cartoon clips, stick scenes or pictures of a finished reel ---------- */
+type SceneKind = 'cartoon' | 'stick' | 'picture';
+type SceneAction = 'animate' | 'picture' | 'still' | 'remove' | 'restore';
+/** Every made scene of a reel in play order (cartoon clips, stick scenes, B-roll pictures), plus the ones taken out. */
+async function reelScenes(project: Project) {
+  const autoDir = path.join(project.workDir, 'auto');
+  const placed = JSON.parse(await fs.readFile(path.join(autoDir, 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')).scenes as Array<{ id: string; start: number; end: number; video?: string; image?: string }>;
+  const cut = await loadCutawayPlan(autoDir); const beats = new Map((cut?.beats ?? []).map((beat) => [beat.id, beat]));
+  const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir); const pics = new Map((plan?.scenes ?? []).map((scene) => [scene.id, scene]));
+  const words = JSON.parse(await fs.readFile(path.join(autoDir, 'edited-words.json'), 'utf8').catch(() => '{"words":[]}')).words as Array<{ text: string; start: number; end: number }>;
+  const said = (a: number, b: number) => words.filter((w) => w.end > a + 0.05 && w.start < b - 0.05).map((w) => w.text).join(' ');
+  const out: Array<{ id: string; kind: SceneKind; start?: number; end?: number; line: string; state: 'clip' | 'still' | 'picture' | 'removed'; actions: SceneAction[] }> = [];
+  for (const item of placed) {
+    const beat = beats.get(item.id); const pic = pics.get(item.id);
+    if (beat?.kind === 'pixar') out.push({ id: item.id, kind: 'cartoon', start: item.start, end: item.end, line: said(item.start, item.end), state: item.video ? 'clip' : 'still', actions: ['animate', 'picture', 'still', 'remove'] });
+    else if (beat?.kind === 'stick') out.push({ id: item.id, kind: 'stick', start: item.start, end: item.end, line: said(item.start, item.end), state: 'clip', actions: ['animate', 'remove'] });
+    else if (pic) out.push({ id: item.id, kind: 'picture', start: item.start, end: item.end, line: said(item.start, item.end), state: 'picture', actions: pic.own ? ['remove'] : ['picture', 'remove'] });
+  }
+  for (const beat of cut?.beats ?? []) if (beat.removed) out.push({ id: beat.id, kind: beat.kind === 'stick' ? 'stick' : 'cartoon', line: beat.why ?? '', state: 'removed', actions: ['restore'] });
+  for (const scene of plan?.scenes ?? []) if (scene.enabled === false && scene.imageFile) out.push({ id: scene.id, kind: 'picture', line: scene.narration ?? scene.title ?? '', state: 'removed', actions: ['restore'] });
+  return out;
+}
+const canRedoScenes = async (res: express.Response, project: Project) => isAdmin(res) || Boolean((await workspaceFor(projectWorkspaceId(project))).redoSteps);
+app.get('/api/projects/:id/auto/scenes', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canRedoScenes(res, project))) return void res.status(403).json({ error: 'Redoing scenes is not switched on for this account.' });
+  res.json({ scenes: await reelScenes(project) });
+}));
+/** A small picture of a scene: a frame of the finished reel in the middle of it (what the viewer sees), or its picture when it was taken out. */
+app.get('/api/projects/:id/auto/scenes/:sceneId/thumb', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const id = routeParam(req.params.sceneId);
+  if (!/^[a-z0-9-]+$/i.test(id)) return void res.status(400).json({ error: 'Bad scene' });
+  const settings = await resolvedSettings(); const autoDir = path.join(project.workDir, 'auto');
+  const scene = (await reelScenes(project)).find((item) => item.id === id); if (!scene || !settings.ffmpegBin) return void res.status(404).json({ error: 'No such scene' });
+  const job = await loadAutoJob(project); const dir = path.join(autoDir, 'scene-thumbs'); await fs.mkdir(dir, { recursive: true });
+  let input: string | undefined; let at: number | undefined;
+  if (scene.state !== 'removed' && job?.outputPath && scene.start !== undefined) { input = job.outputPath; at = (scene.start + (scene.end ?? scene.start)) / 2; }
+  else if (scene.kind === 'cartoon') input = path.join(cutawayDir(project), 'keyframes', `${id}.png`);
+  else if (scene.kind === 'picture') input = (await loadBrollPlan(project.workDir))?.scenes.find((s) => s.id === id)?.imageFile;
+  const stat = input ? await fs.stat(input).catch(() => null) : null; if (!input || !stat) return void res.status(404).json({ error: 'No picture' });
+  const file = path.join(dir, `${id}-${Math.round(stat.mtimeMs)}-${at?.toFixed(2) ?? 'p'}.jpg`);
+  if (!(await fs.stat(file).catch(() => null))) await run(settings.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', ...(at !== undefined ? ['-ss', at.toFixed(2)] : []), '-i', input, '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '4', file], undefined, 60_000);
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
+}));
+/** Apply single-scene changes of a finished reel (Redo scenes, or a feedback plan) to the cartoon and picture plans; returns the steps to run again. */
+async function applySceneChanges(project: Project, changes: Array<{ id: string; action: SceneAction | 'photo'; note: string }>, scenes: Map<string, Awaited<ReturnType<typeof reelScenes>>[number]>) {
+  const autoDir = path.join(project.workDir, 'auto'); const dir = cutawayDir(project);
+  const cut = await loadCutawayPlan(autoDir); const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir);
+  const stages = new Set<AutoStageId>(['compose']);
+  const words = project.transcript?.words ?? [];
+  for (const change of changes) {
+    if (change.action === 'photo') { // feedback: the cartoon becomes a real B-roll picture on the same words
+      const beat = cut?.beats.find((b) => b.id === change.id); if (!beat || !plan || !words.length) continue;
+      const at = new Map(words.map((w, i) => [w.id, i])); const a = at.get(beat.startWordId); const b = at.get(beat.endWordId); if (a === undefined || b === undefined) continue;
+      beat.removed = true; stages.add('cutaways'); stages.add('broll-images');
+      const said = words.slice(a, b + 1).map((w) => w.text).join(' '); const id = `scene-fb-${beat.id}`;
+      plan.scenes = plan.scenes.filter((s) => s.id !== id);
+      plan.scenes.push({ id, title: `Real picture: ${said.slice(0, 60)}`, startWordId: beat.startWordId, endWordId: beat.endWordId, sourceStart: words[a].start, sourceEnd: words[b].end,
+        narration: said, visualIntent: change.note || said, shotType: 'close-up', enabled: true, imageStatus: 'none',
+        imagePrompt: `A real, accurate photograph (not a cartoon, not 3D animation) for the line "${said}". ${change.note}`.trim() });
+      plan.scenes.sort((x, y) => x.sourceStart - y.sourceStart);
+      continue;
+    }
+    const scene = scenes.get(change.id)!;
+    if (scene.kind === 'picture') {
+      const pic = plan?.scenes.find((s) => s.id === change.id); if (!pic) continue;
+      if (change.action === 'remove') pic.enabled = false;
+      if (change.action === 'restore') pic.enabled = true;
+      if (change.action === 'picture') {
+        if (pic.imageFile) await fs.rm(pic.imageFile, { force: true });
+        pic.imageFile = undefined; pic.imageStatus = 'none';
+        pic.imagePrompt = `${pic.imagePrompt.replace(/\n\nCHANGE FROM THE LAST PICTURE:[\s\S]*$/, '')}${change.note ? `\n\nCHANGE FROM THE LAST PICTURE: ${change.note}` : ''}`;
+        stages.add('broll-images');
+      }
+      continue;
+    }
+    const beat = cut?.beats.find((b) => b.id === change.id); if (!beat) continue;
+    stages.add('cutaways');
+    if (change.action === 'remove') beat.removed = true;
+    if (change.action === 'restore') beat.removed = undefined;
+    if (beat.kind === 'stick') { if (change.action === 'animate') await fs.rm(path.join(dir, 'stick.json'), { force: true }); continue; } // the stick scenes are planned and drawn again
+    const clip = path.join(dir, 'flow', `${beat.id}.mp4`); const fitted = path.join(dir, `${beat.id}-fit.mp4`);
+    if (change.action === 'still') { beat.still = true; beat.clip = undefined; }
+    if (change.action === 'animate' && beat.kind === 'pixar' && BREAKS_WORLD(beat.frame)) Object.assign(change, { action: 'picture', note: change.note || 'Take out every person, hand, inset and real mouth: tell it only with the cast characters in their own cartoon world.' }); // re-animating a picture with a person or a hand in it gives the same bad clip
+    if (change.action === 'animate') { beat.still = undefined; beat.retake = (beat.retake ?? 0) + 1; beat.clip = undefined; await fs.rm(clip, { force: true }); await fs.rm(fitted, { force: true }); }
+    if (change.action === 'picture') {
+      beat.still = undefined; beat.change = change.note || 'Make it simpler and clearer, following every rule.'; beat.clip = undefined; beat.keyframe = undefined;
+      await Promise.all([clip, fitted, path.join(dir, 'keyframes', `${beat.id}.png`), path.join(dir, 'flowup', `flow_${beat.id}.jpg`)].map((file) => fs.rm(file, { force: true })));
+    }
+  }
+  if (cut) await saveCutawayPlan(autoDir, cut);
+  if (plan) { await saveBrollPlan(project.workDir, plan); brollPlans.set(project.id, plan); }
+  return stages;
+}
+/** Apply the owner's choices, then run only the steps they need again (cartoon clips / pictures, then the final put-together). */
+app.post('/api/projects/:id/auto/scenes/redo', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canRedoScenes(res, project))) return void res.status(403).json({ error: 'Redoing scenes is not switched on for this account.' });
+  const live = autoJobs.get(project.id);
+  if (live && ['running', 'review'].includes(live.state)) return void res.status(409).json({ error: 'This reel is still being made. Wait for it to finish first.' });
+  const job = live ?? await loadAutoJob(project);
+  if (!job || job.state !== 'completed') return void res.status(409).json({ error: 'Scenes can be redone once the reel is finished.' });
+  const asked = (Array.isArray(req.body?.changes) ? req.body.changes : []) as Array<{ id?: unknown; action?: unknown; note?: unknown }>;
+  const scenes = new Map((await reelScenes(project)).map((scene) => [scene.id, scene]));
+  const changes = asked.map((c) => ({ id: String(c.id ?? ''), action: String(c.action ?? '') as SceneAction, note: String(c.note ?? '').trim().slice(0, 400) }))
+    .filter((c) => scenes.get(c.id)?.actions.includes(c.action));
+  if (!changes.length) return void res.status(400).json({ error: 'Pick at least one scene and what to do with it.' });
+  const stages = await applySceneChanges(project, changes, scenes);
+  if (!resetStages(job, [...stages])) return void res.status(400).json({ error: 'This reel has nothing to remake.' });
+  await persistAutoJob(project, job);
+  startAutoRun(project, job, await projectUsageContext(project));
+  console.log(`[reel ${project.id}] redo scenes: ${changes.map((c) => `${c.id}=${c.action}`).join(', ')} (steps ${[...stages].join(', ')})`);
+  res.json(job);
+}));
+
+app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!isAdmin(res) && !(await workspaceFor(projectWorkspaceId(project))).redoSteps) return void res.status(403).json({ error: 'Redoing steps is not switched on for this account.' });
+  const from = String(req.body?.from ?? '') as AutoStageId;
+  if (!REDO_FROM.includes(from)) return void res.status(400).json({ error: 'Pick a step to redo.' });
+  const live = autoJobs.get(project.id);
+  if (live && ['running', 'review'].includes(live.state)) return void res.status(409).json({ error: live.state === 'review' ? 'This reel is waiting for your check. Stop it first, then redo a step.' : 'This reel is still being made. Wait for it or stop it first.' });
+  const job = live ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
+  if (!job) return void res.status(404).json({ error: 'This reel has no steps to redo.' });
+  const order = AUTO_STAGES.map(([id]) => id);
+  if (!resetStagesFrom(job, from)) return void res.status(400).json({ error: 'This reel does not have that step.' });
+  if (from === 'transcribe') { // a fresh transcript (Gemini words, ElevenLabs timing); the old one is kept next to it
+    await fs.rename(path.join(project.workDir, 'transcript.json'), path.join(project.workDir, `transcript.before-redo-${Date.now()}.json`)).catch(() => undefined);
+    project.transcript = undefined; project.edl = undefined; await touchProject(project);
+  }
+  if (order.indexOf(from) <= order.indexOf('broll-plan')) brollPlans.delete(project.id);
+  await persistAutoJob(project, job);
+  startAutoRun(project, job, await projectUsageContext(project));
+  console.log(`[reel ${project.id}] redo from ${from}`);
+  res.json(job);
+}));
+/* ---------- "Tell us what to change" (owner, 2026-12-04): a comment on a finished reel → the smallest remake (server/reel-feedback.ts) ---------- */
+async function finishedReelFor(res: express.Response, project: Project) {
+  if (!(await canRedoScenes(res, project))) { res.status(403).json({ error: 'Changing a finished reel is not switched on for this account.' }); return null; }
+  const live = autoJobs.get(project.id);
+  if (live && ['running', 'review'].includes(live.state)) { res.status(409).json({ error: 'This reel is still being made. Wait for it to finish first.' }); return null; }
+  const job = live ?? await loadAutoJob(project);
+  if (!job || job.state !== 'completed') { res.status(409).json({ error: 'You can ask for changes once the reel is finished.' }); return null; }
+  return job;
+}
+const feedbackSteps = (job: AutoJob) => FEEDBACK_STEPS.map(([id]) => id).filter((id) => job.stages.some((s) => s.id === id && s.state !== 'skipped'));
+app.post('/api/projects/:id/auto/feedback', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const job = await finishedReelFor(res, project); if (!job) return;
+  const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 2000) : '';
+  if (!comment) return void res.status(400).json({ error: 'Write what you would like to change.' });
+  const settings = await resolvedSettings(); const autoDir = path.join(project.workDir, 'auto');
+  const list = await reelScenes(project);
+  const cut = await loadCutawayPlan(autoDir); const pics = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir);
+  const scenes = list.map((scene) => {
+    const beat = cut?.beats.find((b) => b.id === scene.id); const pic = pics?.scenes.find((p) => p.id === scene.id);
+    return { ...scene, shows: beat ? (beat.kind === 'pixar' ? beat.frame : `stick scene: ${beat.why ?? ''}`) : pic ? `${pic.title}. ${pic.visualIntent}` : undefined };
+  });
+  const words = JSON.parse(await fs.readFile(path.join(autoDir, 'edited-words.json'), 'utf8').catch(() => '{"words":[]}')).words as Array<{ text: string; start: number; end: number }>;
+  const motion = await loadReelMotion(project.workDir).catch(() => null) as { hook?: { line?: string; ribbon?: string }; graphics?: Array<{ title?: string }> } | null;
+  const directorNotes = (await loadDirectorNotes(project.workDir))?.notes || undefined; const usage = await projectUsageContext(project);
+  const plan = await runWithUsage({ ...usage, task: 'feedback' }, () => planFeedback({ textConfig: settings, choice: stepText(settings, 'reel-feedback'), workDir: project.workDir, comment, scenes, words, steps: feedbackSteps(job),
+    hook: [motion?.hook?.line, motion?.hook?.ribbon].filter(Boolean).join(' / ') || undefined, titles: (motion?.graphics ?? []).map((g) => g.title ?? '').filter(Boolean),
+    directorNotes }));
+  console.log(`[reel ${project.id}] feedback plan: ${plan.scenes.map((c) => `${c.sceneId}=${c.action}`).join(', ') || 'no scenes'}${plan.from ? `; from ${plan.from}` : ''}`);
+  res.json(plan);
+}));
+app.post('/api/projects/:id/auto/feedback/apply', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const job = await finishedReelFor(res, project); if (!job) return;
+  const plan = await loadFeedbackPlan(project.workDir);
+  if (!plan || Date.now() - plan.createdAt > 6 * 3600_000) return void res.status(409).json({ error: 'Write your comment again: that plan is old.' });
+  if (!plan.scenes.length && !plan.from) return void res.status(400).json({ error: 'There is nothing to remake for that comment.' });
+  // The comment joins the director notes, so every planner that runs again follows it.
+  const director = await loadDirectorNotes(project.workDir) ?? { notes: '', pictures: [] };
+  await saveDirectorNotes(project.workDir, { ...director, notes: withFeedbackNote(director.notes, plan) });
+  job.feedback = [plan.comment, plan.fromNote].filter(Boolean).join('\n').slice(0, 1500);
+  const known = new Map((await reelScenes(project)).map((scene) => [scene.id, scene]));
+  const changes = plan.scenes.filter((c) => known.has(c.sceneId)).map((c) => ({ id: c.sceneId, action: c.action, note: c.note }));
+  const stages = changes.length ? await applySceneChanges(project, changes, known) : new Set<AutoStageId>();
+  const order = AUTO_STAGES.map(([id]) => id);
+  if (plan.from) { // that step and every later one; the scene changes above are kept (they run inside those steps)
+    if (!resetStagesFrom(job, plan.from)) return void res.status(400).json({ error: 'This reel does not have that step.' });
+    for (const id of stages) if (order.indexOf(id) < order.indexOf(plan.from)) resetStages(job, [id]);
+    if (order.indexOf(plan.from) <= order.indexOf('broll-plan')) brollPlans.delete(project.id);
+  } else if (!resetStages(job, [...stages])) return void res.status(400).json({ error: 'This reel has nothing to remake.' });
+  await persistAutoJob(project, job);
+  await fs.rename(feedbackFile(project.workDir), path.join(project.workDir, 'auto', `feedback-applied-${Date.now()}.json`)).catch(() => undefined);
+  startAutoRun(project, job, await projectUsageContext(project));
+  console.log(`[reel ${project.id}] feedback applied: ${changes.map((c) => `${c.id}=${c.action}`).join(', ')}${plan.from ? `; from ${plan.from}` : ''}`);
+  res.json(job);
 }));
 app.post('/api/projects/:id/auto/review', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const job = autoJobs.get(project.id); const resolve = reviewWaiters.get(project.id);
@@ -3440,8 +4221,8 @@ app.post('/api/projects/:id/auto/effects', route(async (req, res) => {
         const request = await coverRequestForReel(project, coverStyle, log);
         if (!request) throw new Error('This clinic has no cover references yet (brands/<account>/cover-refs).');
         log(`cover headline: ${request.prompt.split('\n').filter((line) => line.startsWith('  Line')).join(' / ')}`);
-        const made = await generateChatGptImages({ engine: picturesEngine(settings) as BrowserEngine, workDir: project.workDir, requests: [request], onLine: log });
-        if (!made.length) throw new Error(`ChatGPT made no cover: ${made.lastMessage.slice(0, 300)} (log: ${made.logPath})`);
+        const made = await generateImagesCodexFirst({ ...imageRoute(settings, 'cover-picture'), workDir: project.workDir, requests: [request], onLine: log, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } });
+        if (!made.length) throw new Error(`Codex and ChatGPT made no cover: ${made.lastMessage.slice(0, 300)} (log: ${made.logPath})`);
         await normalizeImage(request.outputPath, coverFile(project.workDir), '9:16', settings.ffmpegBin, true);
         job.options.thumbnail = true;
       }
@@ -3696,8 +4477,8 @@ async function addCoverToReel(project: Project, job: AutoJob, log: (line: string
     const request = await coverRequestForReel(project, style, log);
     if (!request) throw new Error('This clinic has no cover references yet (brands/<account>/cover-refs).');
     log(`cover headline: ${request.prompt.split('\n').filter((line) => /^\s+Line/.test(line)).join(' / ')}`);
-    const made = await generateChatGptImages({ engine: picturesEngine(settings) as BrowserEngine, workDir: project.workDir, requests: [request], onLine: log });
-    if (!made.length) throw new Error(`ChatGPT made no cover: ${made.lastMessage.slice(0, 300)} (log: ${made.logPath})`);
+    const made = await generateImagesCodexFirst({ ...imageRoute(settings, 'cover-picture'), workDir: project.workDir, requests: [request], onLine: log, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } });
+    if (!made.length) throw new Error(`Codex and ChatGPT made no cover: ${made.lastMessage.slice(0, 300)} (log: ${made.logPath})`);
     await normalizeImage(request.outputPath, cover, '9:16', settings.ffmpegBin, true);
     if (!job.package) throw new Error('This reel has no cover/caption package yet.');
     await renderPackageThumbnail(project, job.package, { preferCover: true });
@@ -3710,8 +4491,8 @@ async function addCoverToReel(project: Project, job: AutoJob, log: (line: string
     const request = await coverRequestForReel(project, style, log);
     if (!request) throw new Error('This clinic has no cover references yet (brands/<account>/cover-refs).');
     log(`cover headline: ${request.prompt.split('\n').filter((line) => line.startsWith('  Line')).join(' / ')}`);
-    const made = await generateChatGptImages({ engine: picturesEngine(settings) as BrowserEngine, workDir: project.workDir, requests: [request], onLine: log });
-    if (!made.length) throw new Error(`ChatGPT made no cover: ${made.lastMessage.slice(0, 300)} (log: ${made.logPath})`);
+    const made = await generateImagesCodexFirst({ ...imageRoute(settings, 'cover-picture'), workDir: project.workDir, requests: [request], onLine: log, codex: { codexBin: settings.codexBin, codexModel: settings.codexModel } });
+    if (!made.length) throw new Error(`Codex and ChatGPT made no cover: ${made.lastMessage.slice(0, 300)} (log: ${made.logPath})`);
     await normalizeImage(request.outputPath, cover, '9:16', settings.ffmpegBin, true);
   }
   const [W, H] = reelSize(project); const dir = path.join(project.workDir, 'auto'); const words = project.transcript!.words;

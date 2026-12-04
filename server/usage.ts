@@ -42,6 +42,8 @@ export const TTS_USD_PER_SECOND = 25 * 10 / 1_000_000;
 /** Cloud rendering (Cloudflare Containers): 4 vCPU at $0.00002 per vCPU-second plus 4 GiB at $0.0000025 per GiB-second. */
 /** ElevenLabs Voice Isolator: about USD 0.12 per minute of audio. */
 export const VOICE_ISOLATION_USD_PER_SECOND = 0.12 / 60;
+/** Estimated: ElevenLabs speech-to-text / forced alignment, about $0.40 per audio hour on the API. */
+export const ELEVENLABS_STT_USD_PER_SECOND = 0.4 / 3600;
 export const RENDER_USD_PER_SECOND = 4 * 0.00002 + 4 * 0.0000025;
 export const DEFAULT_API_TEXT_MODEL = 'claude-opus-5-5';
 
@@ -93,6 +95,7 @@ export function priceUsage(input: UsageInput, apiTextModel = DEFAULT_API_TEXT_MO
   }
   if (input.kind === 'voice') { const cost = (input.audioSeconds ?? 0) * VOICE_ISOLATION_USD_PER_SECOND; return { costUsd: cost, apiUsd: cost }; }
   if (input.kind === 'tts') { const cost = (input.audioSeconds ?? 0) * TTS_USD_PER_SECOND; return { costUsd: cost, apiUsd: cost }; }
+  if (input.kind === 'stt' && input.provider === 'elevenlabs') { const cost = (input.audioSeconds ?? 0) * ELEVENLABS_STT_USD_PER_SECOND; return { costUsd: cost, apiUsd: cost }; }
   if (input.kind === 'stt') {
     const audio = (input.audioSeconds ?? 0) * AUDIO_TOKENS_PER_SECOND * AUDIO_INPUT_PRICE / 1_000_000;
     const cost = input.inputTokens || input.outputTokens ? tokenCost(textPrice(input.model, input.provider), input) : audio;

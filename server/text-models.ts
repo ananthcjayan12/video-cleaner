@@ -3,16 +3,17 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
+import { isLimitError, reportStep } from './pipelines.js';
 import { assertTextEngineAllowed, estimateTokens, recordUsage } from './usage.js';
 
 export type TextProvider = 'codex-cli' | 'claude-cli' | 'agy-cli' | 'gemini' | 'openai' | 'anthropic';
 export const TEXT_PROVIDERS: TextProvider[] = ['codex-cli', 'claude-cli', 'agy-cli', 'gemini', 'openai', 'anthropic'];
 /** effort: reasoning effort passed to the Claude CLI (--effort) or Codex (model_reasoning_effort), like story-reels. */
-export type TextModelChoice = { provider: TextProvider; model: string; effort?: string };
+export type TextModelChoice = { provider: TextProvider; model: string; effort?: string; /** Orchestration step id, for the console's health dots. */ step?: string; /** Runs once if the main engine hits a limit. */ backup?: TextModelChoice };
 export type TextModelConfig = {
   codexBin?: string; claudeBin?: string; agyBin?: string; openAiApiKey?: string; geminiApiKey?: string; anthropicApiKey?: string;
 };
-export type ModelOption = { id: string; label: string };
+export type ModelOption = { id: string; label: string; /** The provider's own one-line description, when it gives one. */ about?: string; /** Context window in tokens, when known. */ context?: number };
 
 class CommandExecutionError extends Error {
   constructor(message: string, readonly stdout: string, readonly stderr: string, readonly exitCode?: number) {
@@ -73,12 +74,13 @@ export async function availableAgyModels(bin?: string): Promise<ModelOption[]> {
 }
 
 export function parseCodexModels(output: string): ModelOption[] {
-  const catalog = JSON.parse(output) as { models?: Array<{ slug?: unknown; display_name?: unknown; visibility?: unknown; priority?: unknown }> };
+  const catalog = JSON.parse(output) as { models?: Array<{ slug?: unknown; display_name?: unknown; visibility?: unknown; priority?: unknown; description?: unknown; context_window?: unknown }> };
   if (!Array.isArray(catalog.models)) throw new Error('Codex CLI returned an invalid model catalog.');
   return catalog.models
     .filter(model => model.visibility === 'list' && typeof model.slug === 'string' && model.slug.length > 0)
     .sort((left, right) => Number(left.priority ?? 999) - Number(right.priority ?? 999))
-    .map(model => ({ id: model.slug as string, label: typeof model.display_name === 'string' ? model.display_name : model.slug as string }));
+    .map(model => ({ id: model.slug as string, label: typeof model.display_name === 'string' ? model.display_name : model.slug as string,
+      ...(typeof model.description === 'string' && model.description ? { about: model.description } : {}), ...(typeof model.context_window === 'number' ? { context: model.context_window } : {}) }));
 }
 
 export async function availableCodexModels(bin?: string): Promise<ModelOption[]> {
@@ -135,12 +137,12 @@ async function saveModelCache() {
 }
 
 /** Top 5 models a provider offers for one kind of job, from the day-old cache when there is one. */
-export async function listProviderModels(provider: string, kind: ModelKind, config: TextModelConfig & { agyBin?: string }, options: { force?: boolean } = {}): Promise<ModelList> {
+export async function listProviderModels(provider: string, kind: ModelKind, config: TextModelConfig & { agyBin?: string }, options: { force?: boolean; all?: boolean } = {}): Promise<ModelList> {
   const cache = await loadModelCache();
-  const key = `${provider}:${kind}:${config.anthropicApiKey ? 'a' : ''}${config.openAiApiKey ? 'o' : ''}${config.geminiApiKey ? 'g' : ''}`;
+  const key = `${options.all ? 'all2:' : ''}${provider}:${kind}:${config.anthropicApiKey ? 'a' : ''}${config.openAiApiKey ? 'o' : ''}${config.geminiApiKey ? 'g' : ''}`;
   const cached = cache.get(key);
   const refresh = async () => {
-    const list = await fetchProviderModels(provider, kind, config).catch((error): ModelList => ({ models: cached?.list.models ?? [], source: 'live', note: error instanceof Error ? error.message : String(error) }));
+    const list = await fetchProviderModels(provider, kind, config, options.all ? 60 : 5).catch((error): ModelList => ({ models: cached?.list.models ?? [], source: 'live', note: error instanceof Error ? error.message : String(error) }));
     cache.set(key, { at: Date.now(), list }); await saveModelCache();
     return list;
   };
@@ -153,7 +155,7 @@ export async function listProviderModels(provider: string, kind: ModelKind, conf
   return refresh();
 }
 
-async function fetchProviderModels(provider: string, kind: ModelKind, config: TextModelConfig & { agyBin?: string }): Promise<ModelList> {
+async function fetchProviderModels(provider: string, kind: ModelKind, config: TextModelConfig & { agyBin?: string }, count = 5): Promise<ModelList> {
   const all = await (async (): Promise<ModelList> => {
     if (provider === 'codex-cli' || provider === 'codex') return { models: await availableCodexModels(config.codexBin), source: 'live' };
     if (provider === 'agy-cli') { const models = await availableAgyModels(config.agyBin); return { models, source: 'live', ...(models.length ? {} : { note: 'Antigravity reported no models.' }) }; }
@@ -180,10 +182,10 @@ async function fetchProviderModels(provider: string, kind: ModelKind, config: Te
     if (provider === 'gemini') {
       if (!config.geminiApiKey) return { models: [], source: 'live', note: 'Add a Gemini API key to list its models.' };
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': config.geminiApiKey }, signal: AbortSignal.timeout(15000) });
-      const body = await response.json() as { models?: Array<{ name: string; displayName?: string; supportedGenerationMethods?: string[] }>; error?: { message?: string } };
+      const body = await response.json() as { models?: Array<{ name: string; displayName?: string; description?: string; inputTokenLimit?: number; supportedGenerationMethods?: string[] }>; error?: { message?: string } };
       if (!response.ok) throw new Error('Gemini: ' + (body.error?.message || response.status));
       const models = (body.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
-        .map((m) => ({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name }))
+        .map((m) => ({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name, ...(m.description ? { about: m.description.slice(0, 200) } : {}), ...(m.inputTokenLimit ? { context: m.inputTokenLimit } : {}) }))
         .filter((m) => { const k = geminiKindOf(m.id); return k === kind || (kind === 'stt' && k === 'text'); });
       return { models: models.reverse(), source: 'live' };
     }
@@ -194,9 +196,9 @@ async function fetchProviderModels(provider: string, kind: ModelKind, config: Te
   if (provider === 'gemini' && kind === 'stt') {
     // Dedicated transcription models first, then the newest general models.
     const dedicated = topModels(all.models.filter((m) => geminiKindOf(m.id) === 'stt'), 2);
-    return { ...all, models: [...dedicated, ...topModels(all.models.filter((m) => geminiKindOf(m.id) !== 'stt'), 5 - dedicated.length)] };
+    return { ...all, models: [...dedicated, ...topModels(all.models.filter((m) => geminiKindOf(m.id) !== 'stt'), count - dedicated.length)] };
   }
-  return { ...all, models: topModels(all.models, 5, keepOrder) };
+  return { ...all, models: topModels(all.models, count, keepOrder) };
 }
 
 export function parseModelJson(text: string): unknown {
@@ -259,13 +261,29 @@ async function writeGenerationLog(workDir: string, outputName: string, details: 
 export const openAiEffort = (effort: string) => (effort === 'low' || effort === 'medium' ? effort : 'high');
 export const geminiThinkingLevel = (effort: string) => (effort === 'low' || effort === 'medium' ? effort : 'high');
 
-export async function generateStructuredText(options: {
+type StructuredOptions = {
   choice: TextModelChoice; config: TextModelConfig; workDir: string;
   prompt: string; schema: Record<string, unknown>; outputName: string;
   /** Reference images. Files must sit inside workDir so tool-restricted CLIs may read them. */
   images?: string[];
   signal?: AbortSignal;
-}): Promise<unknown> {
+};
+/** Runs the step's engine; when it fails on a limit/sign-in/refusal and the step has a backup, the backup runs once. */
+export async function generateStructuredText(options: StructuredOptions): Promise<unknown> {
+  const { choice } = options;
+  try {
+    const out = await generateStructuredOnce(options);
+    await reportStep(choice.step, { ok: true });
+    return out;
+  } catch (error) {
+    await reportStep(choice.step, { ok: false, error });
+    if (!choice.backup || options.signal?.aborted || !isLimitError(error)) throw error;
+    const out = await generateStructuredOnce({ ...options, choice: choice.backup });
+    await reportStep(choice.step, { ok: true, backup: `${choice.backup.provider}${choice.backup.model ? ` · ${choice.backup.model}` : ''}` });
+    return out;
+  }
+}
+async function generateStructuredOnce(options: StructuredOptions): Promise<unknown> {
   const { choice, config, workDir, schema, prompt } = options;
   assertTextEngineAllowed(choice.provider);
   const model = choice.model.trim();

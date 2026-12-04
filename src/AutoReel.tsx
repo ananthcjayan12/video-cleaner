@@ -11,7 +11,7 @@ const STORE = 'video-cleaner:autoProjectId';
 /** The simple path: pick a video, everything else runs on its own until the preview. */
 export function AutoReelLauncher({ me, busy, onStarted, onError }: { me?: Me | null; busy: boolean; onStarted: (projectId: string) => void; onError: (message: string) => void }) {
   const [target, setTarget] = useState<number | undefined>(undefined);
-  const [images, setImages] = useState<AutoOptions['imageProvider']>('gemini');
+  const images: AutoOptions['imageProvider'] = 'chatgpt';
   // The owner can make a reel for any account (to test a customer's API setup); a customer always uses their own.
   const [workspaceId, setWorkspaceId] = useState('personal');
   const account = me?.role === 'member' ? me.workspace : me?.workspaces?.find((w) => w.id === workspaceId);
@@ -45,10 +45,7 @@ export function AutoReelLauncher({ me, busy, onStarted, onError }: { me?: Me | n
       ))}</div></div>}
       {left !== undefined && <p className="autoCredits">{left} of {accountLimit} reels left this month</p>}
       <div className="autoChoice"><span>Length</span><div>{LENGTHS.map((option) => <button key={option.label} type="button" className={target === option.value ? 'on' : ''} onClick={() => setTarget(option.value)}>{option.label}</button>)}</div></div>
-      {!apiOnly && <div className="autoChoice"><span>B-roll images</span><div>
-        <button type="button" className={images === 'gemini' ? 'on' : ''} onClick={() => setImages('gemini')}>Gemini</button>
-        <button type="button" className={images === 'chatgpt' ? 'on' : ''} onClick={() => setImages('chatgpt')}>ChatGPT</button>
-      </div></div>}
+      {!apiOnly && <div className="autoChoice"><span>B-roll images</span><div><small>Codex image gen (ChatGPT in Chrome if it fails)</small></div></div>}
       <div className="autoChoice"><span>Check the transcript before the reel is made</span><div>
         <button type="button" className={review ? 'on' : ''} onClick={() => setReview(true)}>Yes, let me check</button>
         <button type="button" className={!review ? 'on' : ''} onClick={() => setReview(false)}>No, fully automatic</button>

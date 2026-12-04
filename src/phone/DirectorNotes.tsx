@@ -16,7 +16,7 @@ export const directorBody = (draft?: DirectorDraft) => (draft && (draft.notes.tr
 const AUDIO_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-export function DirectorNotes({ value, onChange, pictures = true, disabled }: { value: DirectorDraft; onChange: (next: DirectorDraft) => void; pictures?: boolean; disabled?: boolean }) {
+export function DirectorNotes({ value, onChange, pictures = true, videos = false, disabled }: { value: DirectorDraft; onChange: (next: DirectorDraft) => void; pictures?: boolean; videos?: boolean; disabled?: boolean }) {
   const [open, setOpen] = useState(Boolean(value.notes || value.pictures.length));
   const [status, setStatus] = useState<'' | 'recording' | 'writing' | 'uploading'>('');
   const [seconds, setSeconds] = useState(0);
@@ -53,7 +53,7 @@ export function DirectorNotes({ value, onChange, pictures = true, disabled }: { 
   const stopRecording = () => { recorder.current?.stop(); recorder.current = null; };
 
   async function addPictures() {
-    const files = await chooseFiles('image/*,.jpg,.jpeg,.png,.webp', true); // opens inside the click
+    const files = await chooseFiles(videos ? 'image/*,video/*,.jpg,.jpeg,.png,.webp,.mov,.mp4,.m4v' : 'image/*,.jpg,.jpeg,.png,.webp', true); // opens inside the click
     const room = 6 - value.pictures.length; if (!files.length || room <= 0) return;
     setError(''); setStatus('uploading');
     try {
@@ -83,16 +83,54 @@ export function DirectorNotes({ value, onChange, pictures = true, disabled }: { 
         {status === 'recording'
           ? <button type="button" className="pr-btn small danger" onClick={stopRecording}>■ Stop · {clock(seconds)}</button>
           : <button type="button" className="pr-btn small" disabled={busy} onClick={() => void startRecording()}>{status === 'writing' ? 'Writing it down…' : '🎤 Say it instead'}</button>}
-        {pictures && <button type="button" className="pr-btn small" disabled={busy || value.pictures.length >= 6} onClick={() => void addPictures()}>{status === 'uploading' ? 'Uploading…' : '🖼️ Add screenshots'}</button>}
+        {pictures && <button type="button" className="pr-btn small" disabled={busy || value.pictures.length >= 6} onClick={() => void addPictures()}>{status === 'uploading' ? 'Uploading…' : videos ? '🖼️ Add screenshots or videos' : '🖼️ Add screenshots'}</button>}
       </div>
       {status === 'recording' && <small className="muted">Talk like you'd tell an editor: what to show, and where. Tap Stop when done.</small>}
       {value.pictures.map((p, i) => (
         <div key={p.uploadId} className="dn-own">
-          <div className="dn-own-head"><span>🖼️ {i + 1}. {p.name}</span><button type="button" className="pr-btn small text" onClick={() => removePicture(p.uploadId)} aria-label={`Remove ${p.name}`}>Remove</button></div>
+          <div className="dn-own-head"><span>{/\.(mov|mp4|m4v|webm|mkv)$/i.test(p.name) ? '🎬' : '🖼️'} {i + 1}. {p.name}</span><button type="button" className="pr-btn small text" onClick={() => removePicture(p.uploadId)} aria-label={`Remove ${p.name}`}>Remove</button></div>
           <input type="text" value={p.note} maxLength={300} disabled={busy} placeholder="Where to show it, e.g. when I say ‘Google reviews’ (optional)" onChange={(e) => setPicture(p.uploadId, e.target.value)} />
         </div>
       ))}
       {error && <p className="pr-error">{error}</p>}
     </section>
+  );
+}
+
+/** "🎤 Say it instead" on its own (used by "Tell us what to change"): record, Gemini writes it down, the text is handed back. */
+export function VoiceNoteButton({ onText, disabled, hint }: { onText: (text: string) => void; disabled?: boolean; hint?: string }) {
+  const [status, setStatus] = useState<'' | 'recording' | 'writing'>(''); const [seconds, setSeconds] = useState(0); const [error, setError] = useState('');
+  const recorder = useRef<MediaRecorder | null>(null);
+  useEffect(() => () => { recorder.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
+  useEffect(() => { if (status !== 'recording') return; const t = window.setInterval(() => setSeconds((s) => s + 1), 1000); return () => window.clearInterval(t); }, [status]);
+  async function start() {
+    setError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const type = typeof MediaRecorder === 'undefined' ? '' : AUDIO_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? '';
+      const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined); const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const mime = rec.mimeType || type || 'audio/webm';
+        const file = new File(chunks, `voice-note.${mime.includes('mp4') || mime.includes('aac') ? 'm4a' : 'webm'}`, { type: mime });
+        void (async () => {
+          try { setStatus('writing'); onText((await api.directorVoiceNote(await uploadFile(file))).text); }
+          catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+          finally { setStatus(''); }
+        })();
+      };
+      recorder.current = rec; rec.start(); setSeconds(0); setStatus('recording');
+    } catch { setError('The microphone could not be opened. Allow it in the browser, or type it.'); }
+  }
+  const stop = () => { recorder.current?.stop(); recorder.current = null; };
+  return (
+    <>
+      {status === 'recording'
+        ? <button type="button" className="pr-btn small danger" onClick={stop}>■ Stop · {clock(seconds)}</button>
+        : <button type="button" className="pr-btn small" disabled={disabled || status === 'writing'} onClick={() => void start()}>{status === 'writing' ? 'Writing it down…' : '🎤 Say it instead'}</button>}
+      {status === 'recording' && hint && <small className="muted">{hint}</small>}
+      {error && <p className="pr-error">{error}</p>}
+    </>
   );
 }

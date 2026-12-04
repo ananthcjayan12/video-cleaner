@@ -32,9 +32,30 @@ test('B-roll stays out of the hook and the ending, is short, and leaves the spea
   for (let i = 1; i < placed.length; i += 1) assert.ok(placed[i].start - placed[i - 1].end >= 1.49);
 });
 
+test('her own video part plays on its words for as long as they last (up to the clip), and may open the reel', () => {
+  const ranges = [{ words: [0, 39] as [number, number], start: 0, end: 39.8 }];
+  const placed = placeBroll(words, ranges, [
+    { id: 'own-p1-1', startWordId: 'w0', endWordId: 'w5', sourceStart: 0, sourceEnd: 5.8, image: 'p1.jpg', video: 'p1.mp4', seconds: 8 },
+    { id: 'pic', startWordId: 'w7', sourceStart: 7, sourceEnd: 9, image: 'x.jpg' },
+    { id: 'own-p2-1', startWordId: 'w12', endWordId: 'w30', sourceStart: 12, sourceEnd: 30.8, image: 'p2.jpg', video: 'p2.mp4', seconds: 4 },
+  ], 39.8);
+  assert.deepEqual(placed.map((p) => [p.id, p.start, p.end, p.video]), [['own-p1-1', 0, 5.8, 'p1.mp4'], ['pic', 7.3, 9.3, undefined], ['own-p2-1', 11.9, 15.9, 'p2.mp4']]);
+});
+
 test('a new job skips B-roll and caption stages when they are switched off', () => {
   const job = newAutoJob({ imageProvider: 'gemini', broll: false, captions: false, review: false });
-  assert.deepEqual(job.stages.filter((s) => s.state === 'skipped').map((s) => s.id), ['review', 'hybrid-plan', 'hybrid-make', 'broll-plan', 'broll-images', 'captions']);
+  assert.deepEqual(job.stages.filter((s) => s.state === 'skipped').map((s) => s.id), ['review', 'montage', 'hybrid-plan', 'hybrid-make', 'cutaway-plan', 'broll-plan', 'broll-images', 'cutaways', 'captions']);
+});
+
+test('a camera job with cartoon cut-aways runs their two steps; a hybrid job never does', () => {
+  const cut = { pixar: { on: true, share: 0.4 }, stick: { on: true, maxScenes: 2 } };
+  const job = newAutoJob({ imageProvider: 'chatgpt', broll: true, captions: true, review: true, cutaways: cut });
+  const order = job.stages.map((s) => s.id);
+  assert.ok(order.indexOf('review') < order.indexOf('cutaway-plan') && order.indexOf('cutaway-plan') < order.indexOf('broll-plan'));
+  assert.ok(order.indexOf('edit') < order.indexOf('cutaways') && order.indexOf('cutaways') < order.indexOf('compose'));
+  for (const id of ['cutaway-plan', 'cutaways']) assert.equal(job.stages.find((s) => s.id === id)?.state, 'pending');
+  const hybrid = newAutoJob({ imageProvider: 'chatgpt', broll: false, captions: true, review: false, hybrid: hybridSwitchesFrom({}), cutaways: cut });
+  for (const id of ['cutaway-plan', 'cutaways']) assert.equal(hybrid.stages.find((s) => s.id === id)?.state, 'skipped');
 });
 
 test('a hybrid job runs the director steps and skips cleaning, review and the camera B-roll steps', () => {
@@ -115,4 +136,12 @@ test('hybrid stick: only the stick seconds are drawn, back to back, and each bea
   assert.equal(stickOffset(ranges, segs[0]), 0);
   assert.equal(stickOffset(ranges, segs[3]), (102 + (417 - 279)) / 30);
   assert.equal(stickOffset(ranges, segs[4]), (102 + 171) / 30);
+});
+
+test('a voice-over + clips job runs "Editing your clips" after the review; other reels skip it', () => {
+  const job = newAutoJob({ imageProvider: 'gemini', broll: true, captions: true, review: true, montage: true });
+  const ids = job.stages.map((s) => s.id);
+  assert.equal(job.stages.find((s) => s.id === 'montage')!.state, 'pending');
+  assert.ok(ids.indexOf('montage') === ids.indexOf('review') + 1);
+  assert.equal(newAutoJob({ imageProvider: 'gemini', broll: true, captions: true, review: true }).stages.find((s) => s.id === 'montage')!.state, 'skipped');
 });

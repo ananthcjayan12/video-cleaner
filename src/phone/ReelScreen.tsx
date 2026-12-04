@@ -1,16 +1,16 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type AutoJob, type AutoReview, type Me, type Project, type ReelLook, type StickThumb } from '../api';
+import { api, type AutoJob, type AutoReview, type FeedbackPlan, type Me, type Project, type ReelLook, type ReelScene, type SceneAction, type StickThumb } from '../api';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
 import { ClipOrder, clipStarts } from '../ClipOrder';
 import { CostLine } from '../Accounts';
 import { go } from './PhoneApp';
 import { ThumbCard } from '../stick/ThumbCard';
-import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from './DirectorNotes';
+import { DirectorNotes, VoiceNoteButton, directorBody, emptyDirector, type DirectorDraft } from './DirectorNotes';
 
 /** One reel from start to finish: progress you can leave, the review of the cut and the claims, then save and post. */
 const STEP_LABEL: Record<string, string> = {
   audio: 'Preparing the audio', transcribe: 'Writing down what you said', clean: 'Cleaning the talk', review: 'Your check',
-  'broll-plan': 'Planning the pictures', 'broll-images': 'Making the pictures', edit: 'Cutting and zooming', motion: 'Planning effects and sounds', captions: 'Adding captions',
+  'cutaway-plan': 'Choosing cartoon moments', 'broll-plan': 'Planning the pictures', 'broll-images': 'Making the pictures', edit: 'Cutting and zooming', cutaways: 'Pixar clips and stick scenes', motion: 'Planning effects and sounds', captions: 'Adding captions',
   compose: 'Putting it together', package: 'Cover and post caption',
 };
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -67,8 +67,142 @@ export function ReelScreen({ id, me, onToast, onChanged }: { id: string; me: Me 
       {running && <p className="pr-info">{job.queuePosition ? `Another reel is being finished first (${job.queuePosition} ahead). ` : ''}This usually takes 8–12 minutes. You can close the app; turn on notifications in Profile and we'll tell you when it's ready.</p>}
       {job.state === 'failed' && <div className="pr-error"><strong>The reel stopped.</strong> No reel was counted. {friendlyError(job.error)}</div>}
       {running ? <StopButton id={id} onToast={onToast} /> : <RetryButtons id={id} job={job} onToast={onToast} onChanged={onChanged} />}
+      {!running && canRedo(me) && <RedoCard id={id} job={job} onToast={onToast} />}
       {me?.role === 'admin' && <CostLine cost={job.cost} />}
     </main>
+  );
+}
+
+/** "Redo a step" (owner, 2026-12-03): go back to one step of a finished, failed or stopped reel. Owner always; a customer when
+ * their account has it switched on (owner console → customer). */
+const canRedo = (me: Me | null) => me?.role === 'admin' || Boolean(me?.workspace?.redoSteps);
+const REDO_STEPS: Array<[string, string, string]> = [
+  ['transcribe', 'Listen again', 'Writes down what you said again, with exact word timing. Then the talk is cleaned and you check it.'],
+  ['clean', 'Clean the talk again', 'The AI picks again what stays. You check it before the reel is made.'],
+  ['review', 'Change what stays', 'Opens your check with the current cut. Change it, then the reel is made again.'],
+  ['montage', 'Edit my clips again', 'Gemini cuts your clips onto your voice again; pictures and effects are made again after it.'],
+  ['hybrid-plan', 'Direct the reel again', 'A new plan for the face, pictures and stick scenes.'],
+  ['hybrid-make', 'Remake face, pictures and stick scenes', 'Same plan; the parts are made again.'],
+  ['cutaway-plan', 'New cartoon moments', 'Picks new Pixar and stick moments and makes them again (uses Flow credits).'],
+  ['broll-plan', 'New pictures', 'Plans and makes new pictures. Same cut of your talk.'],
+  ['edit', 'Re-cut the video', 'Same talk and pictures; the cuts, zoom and voice are made again.'],
+  ['cutaways', 'Retry cartoon clips', 'Makes any Pixar clip still missing (Flow), then fits every clip again.'],
+  ['motion', 'Effects and captions', 'New titles, punch boxes, sounds and captions on the same cut.'],
+  ['package', 'Cover and post caption', 'Only a new cover and post caption.'],
+];
+function RedoCard({ id, job, onToast }: { id: string; job: AutoJob; onToast: (text: string) => void }) {
+  const [open, setOpen] = useState(false); const [from, setFrom] = useState(''); const [busy, setBusy] = useState(false);
+  const steps = REDO_STEPS.filter(([step]) => (job.stages ?? []).some((s) => s.id === step && (s.state !== 'skipped' || step === 'review')));
+  if (!steps.length) return null;
+  if (!open) return <button type="button" className="pr-btn block" onClick={() => setOpen(true)}>↺ Redo a step</button>;
+  async function redo() {
+    setBusy(true);
+    try { await api.redoAuto(id, from); onToast('Redoing from that step'); window.location.reload(); }
+    catch (err) { onToast(err instanceof Error ? err.message : String(err)); setBusy(false); }
+  }
+  return (
+    <div className="pr-card">
+      <strong>Redo from which step?</strong>
+      <small>The steps before it are kept. That step and everything after it is made again.</small>
+      <div role="radiogroup" aria-label="Step to redo">{steps.map(([step, title, help]) => (
+        <label key={step} className="pr-redo-step"><input type="radio" name="redo-step" value={step} checked={from === step} onChange={() => setFrom(step)} />
+          <span><b>{title}</b><small>{help}</small></span></label>
+      ))}</div>
+      <div className="pr-grid2"><button type="button" className="pr-btn primary" disabled={!from || busy} onClick={() => void redo()}>{busy ? 'Starting…' : 'Redo from here'}</button>
+        <button type="button" className="pr-btn" onClick={() => { setOpen(false); setFrom(''); }}>Cancel</button></div>
+    </div>
+  );
+}
+
+/** "Tell us what to change" (owner, 2026-12-04): write what you think of the reel; the AI picks the smallest remake, you see it, then Apply. */
+const FEEDBACK_STEP: Record<string, string> = { montage: 'your clips edited onto your voice again', package: 'a new cover and post caption', motion: 'new on-screen text, sounds and captions', cutaways: 'the cartoon clips fitted again', edit: 'a new cut of the talk',
+  'broll-plan': 'all pictures planned and made again', 'hybrid-make': 'the face, pictures and stick parts made again', 'hybrid-plan': 'the reel directed again', 'cutaway-plan': 'new cartoon moments (Flow credits)' };
+const FEEDBACK_ACTION: Record<string, string> = { animate: 'new animation', picture: 'new picture', still: 'picture only, no animation', remove: 'removed', restore: 'put back', photo: 'real picture instead of the cartoon' };
+function FeedbackCard({ id, onToast }: { id: string; onToast: (text: string) => void }) {
+  const [open, setOpen] = useState(false); const [comment, setComment] = useState(''); const [plan, setPlan] = useState<FeedbackPlan | null>(null);
+  const [busy, setBusy] = useState<'' | 'plan' | 'apply'>(''); const [error, setError] = useState('');
+  if (!open) return <button type="button" className="pr-btn block" onClick={() => setOpen(true)}>💬 Tell us what to change</button>;
+  async function check() {
+    setBusy('plan'); setError(''); setPlan(null);
+    try { setPlan(await api.reelFeedback(id, comment)); } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    setBusy('');
+  }
+  async function apply() {
+    setBusy('apply');
+    try { await api.applyFeedback(id); onToast('Making your changes'); window.location.reload(); }
+    catch (err) { setError(err instanceof Error ? err.message : String(err)); setBusy(''); }
+  }
+  const nothing = plan && !plan.scenes.length && !plan.from;
+  return (
+    <div className="pr-card">
+      <strong>Tell us what to change</strong>
+      <small>Say what you think of the reel or what should be different. Only the parts that need it are made again; the rest stays as it is.</small>
+      <textarea className="pr-caption" rows={4} value={comment} disabled={busy !== ''} placeholder="e.g. Don't use animation for the hook, show a real picture of the white patches instead" aria-label="What to change" onChange={(e) => { setComment(e.target.value); setPlan(null); }} />
+      <div className="pr-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <VoiceNoteButton disabled={busy !== ''} hint="Say what to change, in any language, like you'd tell an editor. Tap Stop when done." onText={(text) => { setComment((now) => [now.trim(), text].filter(Boolean).join('\n')); setPlan(null); }} />
+      </div>
+      {error && <p className="pr-error">{error}</p>}
+      {plan && (
+        <div className="pr-feedback-plan">
+          <b>What will change</b>
+          <small>{plan.summary}</small>
+          {plan.scenes.length > 0 && <ul>{plan.scenes.map((c) => <li key={c.sceneId}><small>{c.sceneId}: {FEEDBACK_ACTION[c.action] ?? c.action}{c.note ? ` · ${c.note.slice(0, 140)}` : ''}</small></li>)}</ul>}
+          {plan.from && <small>Then: {FEEDBACK_STEP[plan.from] ?? plan.from}{plan.fromNote ? ` · ${plan.fromNote.slice(0, 160)}` : ''}</small>}
+          {plan.cannot && <p className="pr-info">Can't do: {plan.cannot}</p>}
+        </div>
+      )}
+      <div className="pr-grid2">
+        {plan && !nothing
+          ? <button type="button" className="pr-btn primary" disabled={busy !== ''} onClick={() => void apply()}>{busy === 'apply' ? 'Starting…' : 'Make these changes'}</button>
+          : <button type="button" className="pr-btn primary" disabled={!comment.trim() || busy !== ''} onClick={() => void check()}>{busy === 'plan' ? 'Reading your comment…' : 'Check what to change'}</button>}
+        <button type="button" className="pr-btn" disabled={busy === 'apply'} onClick={() => { setOpen(false); setPlan(null); setError(''); }}>Close</button>
+      </div>
+      {plan && !nothing && <small>Changed your mind? Edit the text and check again.</small>}
+    </div>
+  );
+}
+
+/** "Redo scenes" (owner, 2026-12-04): pick single scenes of the finished reel to make again; only they are remade, then the reel is put back together. */
+const SCENE_KIND: Record<ReelScene['kind'], string> = { cartoon: 'Cartoon clip', stick: 'Stick scene', picture: 'Picture' };
+const actionLabel = (scene: ReelScene, action: SceneAction) => ({ animate: scene.kind === 'stick' ? 'New stick scenes' : 'New animation', picture: 'New picture', still: 'Picture only', remove: 'Remove', restore: 'Put back' })[action];
+const sceneClock = (t?: number) => t === undefined ? '' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function ScenesCard({ id, onToast }: { id: string; onToast: (text: string) => void }) {
+  const [open, setOpen] = useState(false); const [scenes, setScenes] = useState<ReelScene[] | null>(null); const [error, setError] = useState('');
+  const [pick, setPick] = useState<Record<string, { action: SceneAction; note: string }>>({}); const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open && !scenes) api.reelScenes(id).then((r) => setScenes(r.scenes), (err) => setError(err instanceof Error ? err.message : String(err))); }, [open, scenes, id]);
+  if (!open) return <button type="button" className="pr-btn block" onClick={() => setOpen(true)}>🎬 Redo scenes</button>;
+  const chosen = Object.entries(pick);
+  const choose = (scene: ReelScene, action: SceneAction | null) => setPick((now) => { const next = { ...now }; if (action) next[scene.id] = { action, note: now[scene.id]?.note ?? '' }; else delete next[scene.id]; return next; });
+  async function remake() {
+    setBusy(true);
+    try { await api.redoScenes(id, chosen.map(([sceneId, c]) => ({ id: sceneId, action: c.action, note: c.note || undefined }))); onToast('Remaking those scenes'); window.location.reload(); }
+    catch (err) { onToast(err instanceof Error ? err.message : String(err)); setBusy(false); }
+  }
+  return (
+    <div className="pr-card">
+      <strong>Redo scenes</strong>
+      <small>Pick what to change. Only those scenes are made again, then the reel is put back together (a few minutes).</small>
+      {error && <p className="pr-error">{error}</p>}
+      {!scenes && !error && <small>Loading scenes…</small>}
+      {scenes?.length === 0 && <small>This reel has no cartoon clips or pictures.</small>}
+      {scenes?.map((scene) => { const c = pick[scene.id]; return (
+        <div key={scene.id} className={`pr-scene${scene.state === 'removed' ? ' removed' : ''}`}>
+          <img src={`/api/projects/${id}/auto/scenes/${scene.id}/thumb`} alt="" loading="lazy" />
+          <div className="pr-scene-body">
+            <b>{scene.state === 'removed' ? 'Removed' : sceneClock(scene.start)} · {SCENE_KIND[scene.kind]}{scene.state === 'still' ? ' (picture only)' : ''}</b>
+            {scene.line && <small>“{scene.line.slice(0, 120)}”</small>}
+            <div className="pr-scene-acts" role="radiogroup" aria-label={`What to do with ${scene.id}`}>
+              <button type="button" className={`pr-chip${!c ? ' on' : ''}`} aria-pressed={!c} onClick={() => choose(scene, null)}>Keep</button>
+              {scene.actions.map((action) => <button key={action} type="button" className={`pr-chip${c?.action === action ? ' on' : ''}`} aria-pressed={c?.action === action} onClick={() => choose(scene, action)}>{actionLabel(scene, action)}</button>)}
+            </div>
+            {c?.action === 'picture' && <label className="pr-field"><input value={c.note} placeholder="What should change? (optional)" aria-label="What should change" onChange={(e) => setPick((now) => ({ ...now, [scene.id]: { ...c, note: e.target.value } }))} /></label>}
+          </div>
+        </div>
+      ); })}
+      <div className="pr-grid2"><button type="button" className="pr-btn primary" disabled={!chosen.length || busy} onClick={() => void remake()}>{busy ? 'Starting…' : chosen.length ? `Remake ${chosen.length} scene${chosen.length === 1 ? '' : 's'}` : 'Remake'}</button>
+        <button type="button" className="pr-btn" onClick={() => { setOpen(false); setPick({}); }}>Close</button></div>
+      {chosen.some(([, c]) => c.action === 'animate' || c.action === 'picture') && <small>New animations use Google Flow credits.</small>}
+    </div>
   );
 }
 
@@ -89,18 +223,28 @@ function StopButton({ id, onToast }: { id: string; onToast: (text: string) => vo
 
 function RetryButtons({ id, job, onToast, onChanged }: { id: string; job: AutoJob; onToast: (text: string) => void; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [sure, setSure] = useState(false);
   async function retry() {
     setBusy(true);
     try { await api.startAuto(id, { ...(job.options ?? { imageProvider: 'gemini' }), review: true }); onToast('Started again'); window.location.reload(); }
     catch (err) { onToast(err instanceof Error ? err.message : String(err)); setBusy(false); }
   }
-  async function remove() { await api.deleteProject(id); onChanged(); onToast('Reel deleted'); go('reels'); }
   return <>
     <button type="button" className="pr-btn primary block" disabled={busy} onClick={() => void retry()}>{busy ? 'Starting…' : 'Start again'}</button>
-    {!sure ? <button type="button" className="pr-btn text" onClick={() => setSure(true)}>Delete this reel</button>
-      : <div className="pr-grid2"><button type="button" className="pr-btn danger" onClick={() => void remove()}>Delete for good</button><button type="button" className="pr-btn" onClick={() => setSure(false)}>Keep it</button></div>}
+    <DeleteReel id={id} onChanged={onChanged} onToast={onToast} />
   </>;
+}
+
+/** Delete a reel and everything made for it (asks first). */
+function DeleteReel({ id, onChanged, onToast }: { id: string; onChanged: () => void; onToast: (text: string) => void }) {
+  const [sure, setSure] = useState(false); const [busy, setBusy] = useState(false);
+  async function remove() {
+    setBusy(true);
+    try { await api.deleteProject(id); onChanged(); onToast('Reel deleted'); go('reels'); }
+    catch (err) { onToast(err instanceof Error ? err.message : String(err)); setBusy(false); setSure(false); }
+  }
+  if (!sure) return <button type="button" className="pr-btn text" onClick={() => setSure(true)}>🗑 Delete this reel</button>;
+  return <div className="pr-card"><strong>Delete this reel?</strong><small>The video, cover, pictures and everything made for it are removed for good. A reel you already saved to your phone stays there.</small>
+    <div className="pr-grid2"><button type="button" className="pr-btn danger" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Delete for good'}</button><button type="button" className="pr-btn" disabled={busy} onClick={() => setSure(false)}>Keep it</button></div></div>;
 }
 
 /** The cut, sentence by sentence, with risky health claims flagged. The words are what was said, so a flag is fixed by removing the sentence. */
@@ -184,7 +328,7 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
         <textarea className="pr-caption" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Keep the part about kids. Remove the hello at the start." disabled={!!sending} />
         <button type="button" className="pr-btn block" disabled={!!sending || !notes.trim()} onClick={() => void send('redo')}>{sending === 'redo' ? 'Sending…' : 'Redo the cut with my notes'}</button>
       </details>
-      <DirectorNotes value={director} onChange={setDirector} disabled={!!sending} />
+      <DirectorNotes value={director} onChange={setDirector} videos disabled={!!sending} />
       {error && <p className="pr-error">{error}</p>}
       <button type="button" className="pr-btn primary block" disabled={!!sending} onClick={() => void send('continue')}>{sending === 'continue' ? 'Starting…' : 'Make my reel'}</button>
     </>
@@ -233,7 +377,11 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
       )}
       {project?.postedAt ? <button type="button" className="pr-btn text" onClick={() => void posted(false)}>Not posted yet? Undo</button>
         : <button type="button" className="pr-btn block" onClick={() => void posted(true)}>I've posted it</button>}
+      {canRedo(me) && <FeedbackCard id={id} onToast={onToast} />}
+      {canRedo(me) && <ScenesCard id={id} onToast={onToast} />}
+      {canRedo(me) && <RedoCard id={id} job={job} onToast={onToast} />}
       {me?.role === 'admin' && <CostLine cost={job.cost} />}
+      <DeleteReel id={id} onChanged={onChanged} onToast={onToast} />
     </>
   );
 }

@@ -212,7 +212,7 @@ def encode(dev):
     """One pass: the full-quality reel, plus the phone preview when asked. dev = VAAPI node or None (x264)."""
     graph = list(filters)
     vt = dev == 'videotoolbox'; va = bool(dev) and not vt
-    up = ',format=nv12,hwupload' if va else ''
+    up = ',scale=out_range=tv,format=nv12,hwupload' if va else ''
     pv_scale = 'scale=1280:-2' if W > H else 'scale=720:-2'
     if preview:
         graph.append(f'[vend]split[vf0][vp0]'); graph.append(f'[vf0]null{up}[vfull]'); graph.append(f'[vp0]{pv_scale}:flags=bicubic,format=yuv420p{up}[vprev]')

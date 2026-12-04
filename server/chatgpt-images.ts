@@ -14,6 +14,8 @@ export type ChatGptImageRequest = {
   references?: string[];
   /** A designed picture (a thumbnail) whose prompt asks for exact text and a logo, not a plain photo. */
   designed?: boolean;
+  /** Codex looks at its own picture against this checklist and makes it again when it fails (cartoon cut-aways, like FlossTales' check). */
+  check?: string;
 };
 
 /** What to call this computer in browser prompts ("Mac", "Linux computer"), so the session picks the right Chrome. */
@@ -75,6 +77,7 @@ export function chatGptImagePrompt(requests: ChatGptImageRequest[]) {
     `   Aspect ${r.aspect === '9:16' ? 'vertical 9:16 (portrait)' : 'horizontal 16:9'}. ${r.designed ? 'DESIGNED picture: send the prompt exactly as written (it asks for exact text and a logo).' : 'Photorealistic, no text, logos or watermarks.'}`,
     ...(r.references?.length ? [`   Attach these reference images to the same message: ${r.references.join(', ')}`] : []),
     `   Prompt: ${r.prompt}`,
+    ...(r.check ? [`   Check the saved picture (downscaled): ${r.check} If it fails, ask ChatGPT in the same chat to redo it with the problem named (at most twice).`] : []),
   ].join('\n')).join('\n');
   return [
     'Make pictures in ChatGPT (chatgpt.com) in Chrome and save each one to its exact path.',

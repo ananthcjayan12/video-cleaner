@@ -1,0 +1,72 @@
+/* Orchestration console (Pipelines tab): phone-first map + bottom sheet. Uses console.css variables. */
+.pl-sub { margin: 4px 0 0; font-size: 14px; }
+.pl-alert { text-align: left; border: 1.5px solid var(--amber) !important; background: var(--amber-soft) !important; color: var(--amber) !important; border-radius: 12px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
+.pl-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.pl-tabs button { flex: none; border: 1.5px solid var(--line) !important; background: var(--card) !important; color: var(--ink) !important; border-radius: 999px; padding: 8px 14px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.pl-tabs button.on { background: var(--teal) !important; border-color: var(--teal) !important; color: #fff !important; }
+.pl-about { margin: 0; font-size: 14px; }
+
+.pl-map { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; position: relative; max-width: 760px; }
+.pl-node { position: relative; padding-bottom: 14px; }
+.pl-node:not(:last-child)::after { content: ''; position: absolute; left: 25px; top: 52px; bottom: -2px; width: 2px; background: var(--line); }
+.pl-node:not(:last-child)::before { content: '▾'; position: absolute; left: 20px; bottom: -4px; color: var(--faint); font-size: 12px; z-index: 1; }
+.pl-node > button { width: 100%; display: flex; align-items: flex-start; gap: 12px; text-align: left; background: var(--card) !important; border: 1.5px solid var(--line) !important; border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 12px 12px 10px; color: var(--ink) !important; cursor: pointer; }
+.pl-node > button:hover { border-color: var(--teal) !important; }
+.pl-node.warn > button { border-color: var(--amber) !important; }
+.pl-node.bad > button { border-color: var(--red) !important; }
+.pl-num { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; background: var(--sunk); font-size: 17px; }
+.pl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.pl-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pl-title b { font-size: 15.5px; }
+.pl-chip { align-self: flex-start; max-width: 100%; background: var(--teal-soft); color: var(--teal-dark); border-radius: 8px; padding: 3px 9px; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.pl-chip.fixed { background: var(--sunk); color: var(--muted); font-weight: 600; }
+.pl-backup, .pl-also { font-size: 12.5px; color: var(--muted); }
+.pl-warn { font-size: 12.5px; color: var(--amber); font-weight: 600; overflow-wrap: anywhere; }
+.pl-go { flex: none; align-self: center; color: var(--faint); font-size: 22px; }
+.pl-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.pl-dot.good { background: #22A35A; } .pl-dot.warn { background: #F08C1A; } .pl-dot.bad { background: var(--red); } .pl-dot.idle { background: #C5D0CE; }
+
+/* bottom sheet */
+.pl-sheet-wrap { position: fixed; inset: 0; z-index: 20; background: rgba(15, 42, 46, .38); display: flex; align-items: flex-end; justify-content: center; }
+.pl-sheet { width: min(640px, 100%); max-height: 92vh; overflow-y: auto; background: var(--card); border-radius: 20px 20px 0 0; padding: 10px 18px calc(env(safe-area-inset-bottom, 0px) + 18px); display: flex; flex-direction: column; gap: 14px; box-shadow: 0 -10px 40px rgba(0,0,0,.18); }
+@media (min-width: 761px) { .pl-sheet-wrap { align-items: center; } .pl-sheet { border-radius: 20px; max-height: 86vh; } }
+.pl-sheet header { display: flex; align-items: flex-start; gap: 10px; position: relative; padding-top: 12px; }
+.pl-sheet header h2 { margin: 0; font-size: 19px; }
+.pl-sheet header p { margin: 4px 0 0; font-size: 14px; }
+.pl-grab { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 40px; height: 4px; border-radius: 4px; background: var(--line); }
+.pl-sheet header > div { flex: 1; }
+.pl-x { flex: none; border: 0 !important; background: var(--sunk) !important; color: var(--ink) !important; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; }
+.pl-health { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.pl-health .oc-status { align-self: flex-start; }
+.pl-idle { color: var(--muted); }
+.pl-err { color: var(--amber); overflow-wrap: anywhere; }
+.pl-fixed { background: var(--sunk); border-radius: 12px; padding: 12px; margin: 0; }
+.pl-seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--sunk); border-radius: 12px; padding: 4px; gap: 4px; }
+.pl-seg button { border: 0 !important; background: transparent !important; color: var(--muted) !important; padding: 9px; border-radius: 9px; font-weight: 700; cursor: pointer; }
+.pl-seg button.on { background: var(--card) !important; color: var(--ink) !important; box-shadow: var(--shadow); }
+.pl-picker { display: flex; flex-direction: column; gap: 10px; }
+.pl-picker h3 { margin: 6px 0 0; font-size: 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pl-link { border: 0 !important; background: none !important; color: var(--teal) !important; font-weight: 600; font-size: 13px; cursor: pointer; padding: 0; }
+.pl-providers, .pl-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.pl-providers button, .pl-models button { text-align: left; display: flex; flex-direction: column; gap: 4px; border: 1.5px solid var(--line) !important; background: var(--card) !important; color: var(--ink) !important; border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.pl-providers button.on, .pl-models button.on { border-color: var(--teal) !important; background: var(--teal-soft) !important; box-shadow: 0 0 0 2px rgba(14,138,125,.18); }
+.pl-providers small, .pl-models small { color: var(--muted); font-size: 12.5px; }
+.pl-providers span { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.pl-how { font-style: normal; font-weight: 700; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--sunk); color: var(--ink); }
+.pl-how.api { background: #E6ECFD; color: #2747A8; } .pl-how.browser { background: var(--amber-soft); color: var(--amber); } .pl-how.cli { background: var(--teal-soft); color: var(--teal-dark); }
+.pl-id { font-weight: 500; color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+.pl-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.pl-tags em { font-style: normal; font-size: 11.5px; font-weight: 600; background: var(--sunk); border-radius: 6px; padding: 1px 6px; }
+.pl-bars { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; letter-spacing: 1px; color: var(--teal-dark); }
+.pl-custom { display: flex; gap: 8px; } .pl-custom input { flex: 1; min-width: 0; }
+.pl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-chips button { border: 1.5px solid var(--line) !important; background: var(--card) !important; color: var(--ink) !important; border-radius: 999px; padding: 6px 12px; font-weight: 600; cursor: pointer; }
+.pl-chips button.on { background: var(--teal) !important; border-color: var(--teal) !important; color: #fff !important; }
+.pl-none { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.pl-actions { display: flex; gap: 8px; position: sticky; bottom: -18px; background: var(--card); padding: 10px 0 4px; }
+.pl-actions .oc-btn { flex: 1; }
+@media (max-width: 760px) {
+  .pl-providers, .pl-models { grid-template-columns: 1fr; }
+  .oc-side nav { overflow-x: auto; scrollbar-width: none; }
+  .oc-side nav a { flex: 0 0 auto; min-width: 62px; }
+}

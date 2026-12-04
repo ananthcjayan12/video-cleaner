@@ -22,9 +22,9 @@ function parseRoute(hash: string): Route {
 }
 export const go = (hash: string) => { window.location.hash = hash; };
 
-export type PendingReel = { files: File[]; idea?: Idea; source: 'camera' | 'upload' };
-const PICTURES_KEY = 'practireel:pictures';
-export const picturesPreference = (): 'gemini' | 'chatgpt' => { try { return window.localStorage.getItem(PICTURES_KEY) === 'chatgpt' ? 'chatgpt' : 'gemini'; } catch { return 'gemini'; } };
+export type PendingReel = { files: File[]; idea?: Idea; source: 'camera' | 'upload'; /** came from "Talk + your own clips": open the clip picker section first */ withClips?: boolean; /** "Voice-over + clips": files[0] is her voice-over (no face); the clips are the picture */ narrated?: boolean };
+/** In-house reels: Codex image gen first, ChatGPT in Chrome if it fails (the server decides by account; API accounts use Gemini). */
+export const picturesPreference = (): 'gemini' | 'chatgpt' => 'chatgpt';
 
 export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }) {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
@@ -46,9 +46,13 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3200); return () => window.clearTimeout(timer); }, [toast]);
 
   const workspace = me?.role === 'member' ? me.workspace : me?.workspaces?.find((w) => w.id === 'personal');
-  const startUpload = () => {
+  const startUpload = (withClips = false) => {
     const chosen = chooseFiles(VIDEO_ACCEPT, true); // must open inside the tap
-    void chosen.then((files) => { if (files.length) { setPending({ files, source: 'upload' }); go('new'); } });
+    void chosen.then((files) => { if (files.length) { setPending({ files, source: 'upload', ...(withClips ? { withClips } : {}) }); go('new'); } });
+  };
+  const startNarration = () => {
+    const chosen = chooseFiles('audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.mov,.mp4,.m4v,.webm', false); // must open inside the tap
+    void chosen.then((files) => { if (files.length) { setPending({ files: files.slice(0, 1), source: 'upload', narrated: true }); go('new'); } });
   };
   const idea = route.name === 'record' ? ideas?.all.find((item) => item.id === route.ideaId) : undefined;
 
@@ -59,10 +63,10 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   else if (route.name === 'reel') page = <ReelScreen id={route.id} me={me} onToast={setToast} onChanged={refresh} />;
   else if (route.name === 'cover') page = <CoverEditor id={route.id} onToast={setToast} owner={me?.role === 'admin'} />;
   else if (route.name === 'ideas') page = <IdeasPage ideas={ideas} />;
-  else if (route.name === 'reels') page = <ReelsPage projects={projects} />;
+  else if (route.name === 'reels') page = <ReelsPage projects={projects} onChanged={() => void refresh()} onToast={setToast} />;
   else if (route.name === 'profile') page = <ProfilePage me={me} onToast={setToast} />;
   else if (route.name === 'accounts' && me?.role === 'admin') page = <div className="pr-page"><button className="pr-back" type="button" onClick={() => go('profile')}>‹ Profile</button><AccountsPanel onClose={() => { void api.me().then(onMe); go('profile'); }} /></div>;
-  else page = <HomePage me={me} workspaceName={workspace?.name} credits={workspace} ideas={ideas} projects={projects} onUpload={startUpload} />;
+  else page = <HomePage me={me} workspaceName={workspace?.name} credits={workspace} ideas={ideas} projects={projects} onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} />;
 
   const tab = route.name === 'reel' || route.name === 'cover' ? 'reels' : route.name === 'accounts' || route.name === 'new' ? (route.name === 'new' ? 'home' : 'profile') : route.name;
   return (
@@ -89,7 +93,7 @@ export function Brand() { return <div className="pr-brand"><img src="/icons/icon
 
 function greeting() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
 
-function HomePage({ me, workspaceName, credits, ideas, projects, onUpload }: { me: Me | null; workspaceName?: string; credits?: { reelsPerMonth?: number; limitThisMonth?: number; reelsThisMonth: number }; ideas: { week: Idea[] } | null; projects: Project[] | null; onUpload: () => void }) {
+function HomePage({ me, workspaceName, credits, ideas, projects, onUpload, onUploadWithClips, onNarration }: { onUploadWithClips: () => void; onNarration: () => void; me: Me | null; workspaceName?: string; credits?: { reelsPerMonth?: number; limitThisMonth?: number; reelsThisMonth: number }; ideas: { week: Idea[] } | null; projects: Project[] | null; onUpload: () => void }) {
   const limit = credits?.limitThisMonth ?? credits?.reelsPerMonth; const used = credits?.reelsThisMonth ?? 0; const left = limit ? Math.max(0, limit - used) : undefined;
   const nextMonth = new Date(); nextMonth.setMonth(nextMonth.getMonth() + 1, 1);
   const working = (projects ?? []).filter((p) => p.reel?.state === 'running' || p.reel?.state === 'review');
@@ -138,6 +142,14 @@ function HomePage({ me, workspaceName, credits, ideas, projects, onUpload }: { m
         <button type="button" className="pr-make" disabled={left === 0} onClick={onUpload}>
           <span className="icon" aria-hidden="true">⬆️</span>
           <span><strong>Upload a video</strong><small>A video you already shot.</small></span>
+        </button>
+        <button type="button" className="pr-make" disabled={left === 0} onClick={onUploadWithClips}>
+          <span className="icon" aria-hidden="true">🎬</span>
+          <span><strong>Talk + your own clips</strong><small>Your talking video plus treatment clips, clinic events, screen recordings or photos. We show each one when you talk about it.</small></span>
+        </button>
+        <button type="button" className="pr-make" disabled={left === 0} onClick={onNarration}>
+          <span className="icon" aria-hidden="true">🎙️</span>
+          <span><strong>Voice-over + clips</strong><small>Your voice (no face) plus procedure clips or any clips. Gemini edits them to your voice like a pro, with effects, captions and optional cartoons.</small></span>
         </button>
         {stick && (
           <a className="pr-make" href="/?mode=stick-reel&start=ai">
@@ -191,7 +203,14 @@ export function reelBadge(project: Project): { cls: string; text: string } {
   if (reel.state === 'stopped') return { cls: 'posted', text: 'Stopped' };
   return { cls: 'failed', text: 'Stopped with an error' };
 }
-function ReelsPage({ projects }: { projects: Project[] | null }) {
+function ReelsPage({ projects, onChanged, onToast }: { projects: Project[] | null; onChanged: () => void; onToast: (text: string) => void }) {
+  const [asking, setAsking] = useState(''); const [deleting, setDeleting] = useState('');
+  async function remove(id: string) {
+    setDeleting(id);
+    try { await api.deleteProject(id); onToast('Reel deleted'); onChanged(); }
+    catch (err) { onToast(err instanceof Error ? err.message : String(err)); }
+    finally { setDeleting(''); setAsking(''); }
+  }
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all');
   const list = (projects ?? []).filter((p) => {
     if (filter === 'all') return true;
@@ -208,13 +227,20 @@ function ReelsPage({ projects }: { projects: Project[] | null }) {
         <div className="pr-empty"><strong>{filter === 'all' ? 'No reels yet' : 'Nothing here'}</strong><span>{filter === 'all' ? 'Pick an idea on Home and record your first reel. It takes about 15 minutes in all.' : 'Reels show up here as they move along.'}</span>
           {filter === 'all' && <button type="button" className="pr-btn primary" onClick={() => go('home')}>See this week's ideas</button>}</div>
       )}
-      {list.map((project) => { const badge = reelBadge(project); return (
-        <button key={project.id} type="button" className="pr-reel" onClick={() => { if (project.reel?.kind === 'stick') window.location.href = `/?mode=stick-reel&project=${encodeURIComponent(project.id)}`; else go(`reel-${project.id}`); }}>
+      {list.map((project) => { const badge = reelBadge(project); return asking === project.id ? (
+        <div key={project.id} className="pr-card pr-reel-ask"><strong>Delete “{project.name}”?</strong><small>The video, cover and everything made for it are removed for good. A copy saved on your phone stays.</small>
+          <div className="pr-grid2"><button type="button" className="pr-btn danger" disabled={deleting === project.id} onClick={() => void remove(project.id)}>{deleting === project.id ? 'Deleting…' : 'Delete for good'}</button>
+            <button type="button" className="pr-btn" disabled={deleting === project.id} onClick={() => setAsking('')}>Keep it</button></div></div>
+      ) : (
+        <div key={project.id} className="pr-reel-row">
+        <button type="button" className="pr-reel" onClick={() => { if (project.reel?.kind === 'stick') window.location.href = `/?mode=stick-reel&project=${encodeURIComponent(project.id)}`; else go(`reel-${project.id}`); }}>
           <span className="pr-thumb" style={project.reel?.coverUrl ? { backgroundImage: `url("${project.reel.coverUrl}")` } : undefined}>{project.reel?.coverUrl ? '' : '▶'}</span>
           <span className="meta"><strong>{project.name}</strong><small>{new Date(project.updatedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}{project.reel?.state === 'running' && project.reel.step ? ` · ${project.reel.step}` : ''}</small>
             <span><span className={`pr-pill ${badge.cls}`}>{badge.text}</span></span></span>
           <span aria-hidden="true">›</span>
         </button>
+        <button type="button" className="pr-reel-del" aria-label={`Delete ${project.name}`} onClick={() => setAsking(project.id)}>🗑</button>
+        </div>
       ); })}
     </main>
   );
@@ -222,14 +248,12 @@ function ReelsPage({ projects }: { projects: Project[] | null }) {
 
 function ProfilePage({ me, onToast }: { me: Me | null; onToast: (text: string) => void }) {
   const [push, setPush] = useState<PushState | null>(null);
-  const [pictures, setPictures] = useState(picturesPreference());
   useEffect(() => { void pushState().then(setPush).catch(() => setPush('unsupported')); }, []);
   const workspace = me?.role === 'member' ? me.workspace : me?.workspaces?.find((w) => w.id === 'personal');
   async function togglePush() {
     try { const next = push === 'on' ? await turnOffPush() : await turnOnPush(); setPush(next); onToast(next === 'on' ? 'Notifications on' : next === 'blocked' ? 'Notifications are blocked in your phone settings' : 'Notifications off'); }
     catch (error) { onToast(error instanceof Error ? error.message : String(error)); }
   }
-  function choosePictures(value: 'gemini' | 'chatgpt') { setPictures(value); try { window.localStorage.setItem(PICTURES_KEY, value); } catch { /* private mode */ } }
   const limit = workspace?.limitThisMonth ?? workspace?.reelsPerMonth;
   return (
     <main className="pr-page">
@@ -257,10 +281,7 @@ function ProfilePage({ me, onToast }: { me: Me | null; onToast: (text: string) =
       {me?.role === 'admin' && (
         <div className="pr-owner">
           <span className="pr-label">Owner</span>
-          <div className="pr-field">Pictures for my reels<div className="pr-chips">
-            <button type="button" className={`pr-chip${pictures === 'chatgpt' ? ' on' : ''}`} onClick={() => choosePictures('chatgpt')}>ChatGPT in Chrome</button>
-            <button type="button" className={`pr-chip${pictures === 'gemini' ? ' on' : ''}`} onClick={() => choosePictures('gemini')}>Gemini</button>
-          </div><small>Customer accounts on API keys always use Gemini.</small></div>
+          <div className="pr-field">Pictures for my reels<small>Codex image gen on your ChatGPT plan; ChatGPT in Chrome makes only the ones Codex can't. Customer accounts on API keys use Gemini. Model and effort: Engine settings below.</small></div>
           <a className="pr-btn primary block" href="/?view=console#overview">Open owner console</a>
           <button type="button" className="pr-btn block" onClick={() => go('accounts')}>Customer accounts</button>
           <a className="pr-btn block" href="/?advanced=1">Engine settings and full editor</a>

@@ -163,12 +163,22 @@ export async function findModalBin() {
  * renders, 2026-12-01). Each slice is cut from the narration so the lips match the final reel. Failed clips are left
  * out (the caller shows something else there).
  */
+/**
+ * The motion prompt for a portrait: <look>.prompt.txt next to it (e.g. Jithu's, owner 2026-12-04), else the owner's own
+ * creator prompt.
+ */
+export async function lookPrompt(lookPath: string) {
+  const text = await fs.readFile(lookPath.replace(/\.(png|jpe?g|webp)$/i, '.prompt.txt'), 'utf8').catch(() => '');
+  return text.trim() || DEFAULT_TALKING_HEAD_PROMPT;
+}
+
 export async function renderTalkingSlices(options: {
   ffmpegBin: string; lookPath: string; narration: string; outDir: string;
   slices: Array<{ id: string; start: number; end: number }>;
   prompt?: string; audioScale?: number; signal?: AbortSignal; onLine?: (line: string) => void;
 }) {
   await fs.mkdir(options.outDir, { recursive: true });
+  const prompt = options.prompt ?? await lookPrompt(options.lookPath);
   const results = await Promise.all(options.slices.map(async (slice) => {
     const outPath = path.join(options.outDir, `${slice.id}.mp4`);
     if (await fs.stat(outPath).then((stat) => stat.size > 20_000, () => false)) return { ...slice, file: outPath }; // made before a restart
@@ -178,7 +188,7 @@ export async function renderTalkingSlices(options: {
       child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg could not cut ${slice.id}`))));
     });
     try {
-      await generateTalkingHead({ lookPath: options.lookPath, audioPath: audio, outPath, prompt: options.prompt ?? DEFAULT_TALKING_HEAD_PROMPT, audioScale: options.audioScale ?? 0.8, natural: true, signal: options.signal,
+      await generateTalkingHead({ lookPath: options.lookPath, audioPath: audio, outPath, prompt, audioScale: options.audioScale ?? 0.8, natural: true, signal: options.signal,
         onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } });
       return { ...slice, file: outPath };
     } catch (error) {

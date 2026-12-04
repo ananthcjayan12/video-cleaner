@@ -15,7 +15,7 @@ import type { KeepRange, Word } from './project-store.js';
  * to quiet points, alternating zoom, mastered voice) -> Glass Card captions -> composite with B-roll and whooshes.
  * This module holds the pieces that do not need the web server; server/index.ts runs the job.
  */
-export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'hybrid-plan' | 'hybrid-make' | 'broll-plan' | 'broll-images' | 'edit' | 'motion' | 'captions' | 'compose' | 'package';
+export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'montage' | 'hybrid-plan' | 'hybrid-make' | 'cutaway-plan' | 'broll-plan' | 'broll-images' | 'edit' | 'cutaways' | 'motion' | 'captions' | 'compose' | 'package';
 export type AutoStage = { id: AutoStageId; label: string; state: 'pending' | 'running' | 'done' | 'skipped' | 'failed'; detail?: string; seconds?: number };
 export type AutoJob = {
   state: 'running' | 'review' | 'completed' | 'failed' | 'stopped'; stages: AutoStage[]; startedAt: number; finishedAt?: number;
@@ -29,6 +29,8 @@ export type AutoJob = {
     clips?: Array<{ id: string; name: string; seconds: number; firstWordId: string; lastWordId: string }>; orderNotes?: string[] };
   /** Set while waiting for another reel to finish rendering (this machine renders one at a time). */
   queuePosition?: number; resumed?: boolean;
+  /** The creator's last "Tell us what to change" comment (server/reel-feedback.ts), for the cover/caption writer. */
+  feedback?: string;
   error?: string; outputPath?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number;
   /** Playback speed of the finished reel (owner, 2026-12-03: "make it a little faster"); 1 or absent = as made. speedBase = the 1x files, every speed is made from them. speeding = being made now. */
   speed?: number; speedBase?: { output: string; seconds: number }; speeding?: number;
@@ -48,7 +50,11 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   /** Where the render steps run: 'auto' (any free computer), 'hub' or a render computer's id; unset = the owner's default. */
   renderOn?: string;
   /** Hybrid AI reel (2026-12-02): a narration without camera footage; the director mixes AI face, B-roll and stick scenes. */
-  hybrid?: import('./hybrid-reel.js').HybridSwitches };
+  hybrid?: import('./hybrid-reel.js').HybridSwitches;
+  /** Camera reels (owner, 2026-12-03): Pixar clips (~40%) and stick scenes cut in over the doctor's talk (server/cutaways.ts). */
+  cutaways?: import('./cutaway-switches.js').CutawaySwitches;
+  /** "Narration + clips" (2026-12-04): a voice-over plus her clips; Gemini edits the clips into the base video (server/montage.ts). */
+  montage?: boolean };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = {
   state: 'running' | 'ready' | 'failed'; error?: string;
@@ -59,14 +65,41 @@ export type ReelPackage = {
 };
 
 export const AUTO_STAGES: Array<[AutoStageId, string]> = [
-  ['audio', 'Preparing audio'], ['transcribe', 'Transcribing'], ['clean', 'Cleaning the talk'], ['review', 'Your review'], ['hybrid-plan', 'Directing the reel'],
-  ['hybrid-make', 'Making face, pictures and stick scenes'], ['broll-plan', 'Planning B-roll'],
-  ['broll-images', 'Making B-roll images'], ['edit', 'Cutting, zoom and voice'], ['motion', 'Planning motion & sound'], ['captions', 'Rendering captions'], ['compose', 'Putting it together'], ['package', 'Thumbnail & post caption'],
+  ['audio', 'Preparing audio'], ['transcribe', 'Transcribing'], ['clean', 'Cleaning the talk'], ['review', 'Your review'], ['montage', 'Editing your clips'], ['hybrid-plan', 'Directing the reel'],
+  ['hybrid-make', 'Making face, pictures and stick scenes'], ['cutaway-plan', 'Choosing cartoon moments'], ['broll-plan', 'Planning B-roll'],
+  ['broll-images', 'Making B-roll images'], ['edit', 'Cutting, zoom and voice'], ['cutaways', 'Pixar clips and stick scenes'], ['motion', 'Planning motion & sound'], ['captions', 'Rendering captions'], ['compose', 'Putting it together'], ['package', 'Thumbnail & post caption'],
 ];
 export const newAutoJob = (options: AutoOptions): AutoJob => ({
   state: 'running', startedAt: Date.now(), options,
-  stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (options.hybrid ? ['clean', 'review', 'broll-plan', 'broll-images'].includes(id) : id.startsWith('hybrid')) || (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
+  stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (id === 'montage' && !options.montage) || (options.hybrid ? ['clean', 'review', 'broll-plan', 'broll-images'].includes(id) : id.startsWith('hybrid')) || (id.startsWith('cutaway') && (options.hybrid || !options.cutaways)) || (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
 });
+
+/** Steps a finished, failed or stopped reel can go back to ("Redo a step"). */
+export const REDO_FROM: AutoStageId[] = ['transcribe', 'clean', 'review', 'montage', 'hybrid-plan', 'hybrid-make', 'cutaway-plan', 'broll-plan', 'edit', 'cutaways', 'motion', 'package'];
+/** Marks `from` and every later step to run again; earlier steps stay done. Returns false when the reel has no such step. */
+export function resetStagesFrom(job: AutoJob, from: AutoStageId) {
+  if (!REDO_FROM.includes(from)) return false;
+  const order = AUTO_STAGES.map(([id]) => id);
+  const target = job.stages.find((s) => s.id === from);
+  if (!target || (target.state === 'skipped' && from !== 'review')) return false;
+  for (const item of job.stages) {
+    if (order.indexOf(item.id) < order.indexOf(from)) continue;
+    if (item.state === 'skipped' && !(item.id === 'review' && from === 'review')) continue;
+    Object.assign(item, { state: 'pending', detail: undefined, seconds: undefined });
+  }
+  if (from === 'review') job.options.review = true;
+  Object.assign(job, { state: 'running', error: undefined, finishedAt: undefined, stopRequested: undefined, review: undefined, queuePosition: undefined, resumed: false, startedAt: Date.now() });
+  return true;
+}
+
+/** "Redo scenes" (owner, 2026-12-04): run only these steps again (e.g. the cartoon clips and the final put-together); every other step stays done. */
+export function resetStages(job: AutoJob, ids: AutoStageId[]) {
+  const targets = job.stages.filter((s) => ids.includes(s.id) && s.state !== 'skipped');
+  if (!targets.length) return false;
+  for (const item of targets) Object.assign(item, { state: 'pending', detail: undefined, seconds: undefined });
+  Object.assign(job, { state: 'running', error: undefined, finishedAt: undefined, stopRequested: undefined, review: undefined, queuePosition: undefined, resumed: false, startedAt: Date.now() });
+  return true;
+}
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const AUTO_EDIT_SCRIPT = path.join(repoRoot, 'server', 'auto_edit.py');
@@ -143,9 +176,9 @@ export function editedTime(words: Word[], ranges: EditRange[], wordIndex: number
  * first kept word. Cutaways are short (1.8–2.6 s), never in the opening hook or the closing seconds, and at least
  * 1.5 s apart so the speaker stays on screen between them.
  */
-export function placeBroll(words: Word[], ranges: EditRange[], scenes: Array<{ id: string; startWordId: string; sourceStart: number; sourceEnd: number; image?: string }>, duration: number) {
+export function placeBroll(words: Word[], ranges: EditRange[], scenes: Array<{ id: string; startWordId: string; endWordId?: string; sourceStart: number; sourceEnd: number; image?: string; video?: string; seconds?: number }>, duration: number) {
   const index = new Map(words.map((word, i) => [word.id, i]));
-  const placed: Array<{ id: string; image: string; start: number; end: number }> = [];
+  const placed: Array<{ id: string; image: string; start: number; end: number; video?: string }> = [];
   let lastEnd = 1.5; // keep the first 1.5 s (the hook) on the speaker
   for (const scene of [...scenes].sort((a, b) => a.sourceStart - b.sourceStart)) {
     if (!scene.image) continue;
@@ -154,8 +187,17 @@ export function placeBroll(words: Word[], ranges: EditRange[], scenes: Array<{ i
     let at: number | undefined;
     for (let i = first; i < words.length && words[i].start <= scene.sourceEnd; i += 1) { at = editedTime(words, ranges, i); if (at !== undefined) break; }
     if (at === undefined) continue;
+    if (scene.video) { // her own video (server/own-videos.ts): on its words for as long as they last (up to the clip), may open the reel
+      const lastWord = index.get(scene.endWordId ?? '') ?? first; let until: number | undefined;
+      for (let i = lastWord; i >= first && until === undefined; i -= 1) { const t = editedTime(words, ranges, i); if (t !== undefined) until = t + Math.max(0.15, words[i].end - words[i].start); }
+      const start = Math.max(placed.length ? lastEnd + 0.3 : 0, Math.round((at - 0.1) * 100) / 100);
+      const end = Math.round(Math.min(start + (scene.seconds ?? 12), Math.max(start + 1.5, until ?? start + 3), duration - 1.5) * 100) / 100;
+      if (end - start < 1.2) continue;
+      placed.push({ id: scene.id, image: scene.image, video: scene.video, start, end }); lastEnd = end;
+      continue;
+    }
     const length = Math.min(2.6, Math.max(1.8, scene.sourceEnd - scene.sourceStart));
-    const start = Math.max(lastEnd === 1.5 ? 1.5 : lastEnd + 1.5, Math.round((at - 0.2) * 100) / 100);
+    const start = Math.max(lastEnd === 1.5 && !placed.length ? 1.5 : lastEnd + 1.5, Math.round((at - 0.2) * 100) / 100);
     const end = Math.round((start + length) * 100) / 100;
     if (end > duration - 1.5) break; // keep the closing call to action on the speaker
     placed.push({ id: scene.id, image: scene.image, start, end }); lastEnd = end;

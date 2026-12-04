@@ -255,7 +255,8 @@ export function StickStudio() {
   }
 
   const soloVoice = info?.voices.find((v) => v.id === info.settings.voice)?.label ?? info?.settings.voice ?? '';
-  const voiceLabel = flow.myFace ? 'Your own voice (Gemini → your ElevenLabs clone)' : flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
+  const faceAccount = info?.faceVoiceAccounts?.find((account) => account.id === flow.myFace);
+  const voiceLabel = flow.myFace ? (faceAccount && !faceAccount.clonedVoice ? `${faceAccount.name}'s usual Gemini voice (${info?.settings.voice ?? ''})` : 'Your own voice (Gemini → your ElevenLabs clone)') : flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
   const header = (title: string, onBack?: () => void, backLabel = 'Back') => (
     <>
       <div className="pr-top">
@@ -294,9 +295,9 @@ export function StickStudio() {
           <ReadyScripts onOpen={openReady} />
           {(info?.faceVoiceAccounts ?? []).map((account) => (
             <button key={account.id} type="button" className="st-choice" onClick={() => { const seconds_ = flow.seconds; newReel(); setFlow({ seconds: seconds_, mode: 'idea', myFace: account.id }); show('write'); }}>
-              <span className="kind">Your face + your voice{(info?.faceVoiceAccounts?.length ?? 0) > 1 ? ` · ${account.name}` : ''}</span>
-              <strong>My face + my voice</strong>
-              <span>Type an idea or paste a link. You approve the script, it is read in your voice, and the reel is made.</span>
+              <span className="kind">{account.clonedVoice === false ? `AI avatar · ${account.name}` : `Your face + your voice${(info?.faceVoiceAccounts?.length ?? 0) > 1 ? ` · ${account.name}` : ''}`}</span>
+              <strong>{account.clonedVoice === false ? `${account.name} AI avatar` : 'My face + my voice'}</strong>
+              <span>{account.clonedVoice === false ? `Type an idea or paste a link. You approve the script, ${account.name} reads it in his usual Gemini voice on camera, and the reel is made.` : 'Type an idea or paste a link. You approve the script, it is read in your voice, and the reel is made.'}</span>
             </button>
           ))}
           <button type="button" className="st-choice" onClick={() => { const seconds_ = flow.seconds; newReel(); setFlow({ seconds: seconds_, mode: 'idea', myFace: undefined }); show('write'); }}>
@@ -318,7 +319,7 @@ export function StickStudio() {
 
       {view === 'write' && (
         <main className="pr-page">
-          {header(flow.myFace ? 'My face + my voice' : flow.mode === 'link' ? 'Make it from a reel' : 'What is the reel about?', () => show('home'))}
+          {header(flow.myFace ? (faceAccount?.clonedVoice === false ? `${faceAccount.name} AI avatar` : 'My face + my voice') : flow.mode === 'link' ? 'Make it from a reel' : 'What is the reel about?', () => show('home'))}
           <div className="pr-chips">
             <button type="button" className={`pr-chip${flow.mode !== 'link' ? ' on' : ''}`} onClick={() => { if (flow.mode === 'link') setFlow({ mode: 'idea', concept: '' }); }}>Type an idea</button>
             <button type="button" className={`pr-chip${flow.mode === 'link' ? ' on' : ''}`} onClick={() => { if (flow.mode !== 'link') setFlow({ mode: 'link', concept: '' }); }}>From a link</button>
@@ -450,7 +451,7 @@ export function StickStudio() {
                   <div className="pr-field">Stick-figure scenes (with the hook)<div className="pr-chips">
                     {[1, 2, 3, 5].map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? 3) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n}</button>)}
                   </div></div>
-                  <div className="pr-field">Pictures (ChatGPT)<div className="pr-chips">
+                  <div className="pr-field">Pictures (Codex; ChatGPT if it fails)<div className="pr-chips">
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? ' on' : ''}`} onClick={() => setFlow({ pictures: true })}>On</button>
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? '' : ' on'}`} onClick={() => setFlow({ pictures: false })}>Off</button>
                   </div></div>

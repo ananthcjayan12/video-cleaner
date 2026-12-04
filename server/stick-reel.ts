@@ -195,7 +195,7 @@ async function upscaleTo1080(ffmpeg: (args: string[]) => Promise<unknown>, input
   }
   if (process.platform !== 'darwin' && vaapiWorks !== false && process.env.VIDEO_CLEANER_NO_HW_ENCODE !== '1') {
     try {
-      await ffmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-vaapi_device', device, '-i', input, '-vf', 'format=nv12,hwupload,scale_vaapi=w=1080:h=1920:mode=hq', '-c:v', 'h264_vaapi', '-qp', '18', '-an', output]);
+      await ffmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-vaapi_device', device, '-i', input, '-vf', 'scale=out_range=tv,format=nv12,hwupload,scale_vaapi=w=1080:h=1920:mode=hq', '-c:v', 'h264_vaapi', '-qp', '18', '-an', output]);
       vaapiWorks = true; return;
     } catch { vaapiWorks = false; }
   }
@@ -894,7 +894,7 @@ export async function renderStickReel(options: {
     ...inputs,
     '-filter_complex', filter.join(';'),
     '-map', '0:v', '-map', '[a]',
-    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', // loudnorm outputs 192 kHz; WhatsApp/Instagram reject 96 kHz AAC
     '-movflags', '+faststart', output,
   ]);
 
