@@ -20,7 +20,7 @@ import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from '
 
 type Flow = { concept: string; seconds: number; duo?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
   /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
-  myFace?: string; faces?: number; sticks?: number; pictures?: boolean;
+  myFace?: string; faces?: number; sticks?: number; pictures?: boolean; guide?: boolean;
   /** The owner's own clips/photos for the hybrid reel; note = where to use it ('' = the director decides). */
   media?: OwnItem[];
   /** "Tell the director" (optional, after the voice is approved): notes + screenshots for the planner. */
@@ -197,7 +197,7 @@ export function StickStudio() {
     if (!flow.narrationJobId) return;
     const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
       hybrid: { talking: { count: flow.faces ?? 4 }, broll: { on: flow.pictures ?? true }, stick: { maxScenes: flow.sticks ?? 3 } },
-      media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) });
+      media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director), guide: flow.guide === true });
     const keep: Flow = { concept: '', seconds: flow.seconds };
     localStorage.setItem(FLOW_KEY, JSON.stringify(keep)); setFlowState(keep);
     window.location.href = `/?phone=1#reel-${encodeURIComponent(id)}`;
@@ -455,6 +455,12 @@ export function StickStudio() {
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? ' on' : ''}`} onClick={() => setFlow({ pictures: true })}>On</button>
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? '' : ' on'}`} onClick={() => setFlow({ pictures: false })}>Off</button>
                   </div></div>
+                  <div className="pr-field">PDF guide (the PDF you promise in the reel)
+                    <small className="muted">Complete steps, the full prompt and examples, in the field-manual design. The reel shows it scrolling on a phone when you talk about the PDF; you get it to share.</small>
+                    <div className="pr-chips">
+                      <button type="button" className={`pr-chip${flow.guide ? ' on' : ''}`} onClick={() => setFlow({ guide: true })}>Make it</button>
+                      <button type="button" className={`pr-chip${flow.guide ? '' : ' on'}`} onClick={() => setFlow({ guide: false })}>No PDF</button>
+                    </div></div>
                   <div className="pr-field">Your own clips &amp; photos (optional)
                     <small className="muted">Real B-roll, screen recordings, shop photos. Every one gets used. Say where, or leave it blank and the AI picks the spot. Clip sound is muted.</small>
                     {(flow.media ?? []).map((item, i) => (

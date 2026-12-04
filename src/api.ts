@@ -273,7 +273,9 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   /** Her own clips & photos for a camera reel (uploads + where to use them). */
   media?: Array<{ uploadId: string; note: string }>;
   /** "Voice-over + clips": the upload is her voice-over; Gemini edits the media onto it. */
-  narrated?: boolean };
+  narrated?: boolean;
+  /** Also make the PDF guide the reel promises (field-manual design); the reel shows it scrolling where it is mentioned. */
+  guide?: boolean };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = { state: 'running' | 'ready' | 'failed'; error?: string; frames: string[]; frame: number; lines: string[]; label: string; badges: ThumbnailBadge[]; caption: string; hashtags: string[]; thumbnailUrl?: string; thumbnailDownloadUrl?: string };
 export type PackageEdit = Partial<Pick<ReelPackage, 'frame' | 'lines' | 'label' | 'badges' | 'caption' | 'hashtags'>>;
@@ -313,7 +315,7 @@ export type FreeGuide = {
   title?: string; slug?: string; url?: string; pdfUrl?: string; publishedAt?: number; revisions?: string[]; previewUrl?: string; pdfPreviewUrl?: string;
 };
 export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; note: string }> };
-export type AutoJob = { look?: ReelLook; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
+export type AutoJob = { look?: ReelLook; guideUrl?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
 export const api = {
   me: () => request<Me>('/api/me'),
@@ -376,7 +378,7 @@ export const api = {
   previewVoice: (body: { voice?: string; voiceStyle?: string; line?: string }) => request<{ url: string }>('/api/stick/voice-preview', { method: 'POST', body: JSON.stringify(body) }),
   duoDraft: (projectId: string, narrationId: string) => request<{ draft: unknown }>('/api/stick/duo-draft', { method: 'POST', body: JSON.stringify({ projectId, narrationId }) }),
   narrate: (script: StickScript, myVoice = false) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(myVoice ? { myVoice: true } : {}) }) }),
-  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { count: number }; broll: { on: boolean }; stick: { maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody }) =>
+  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { count: number }; broll: { on: boolean }; stick: { maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean }) =>
     request<{ projectId: string }>('/api/stick/hybrid', { method: 'POST', body: JSON.stringify(body) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),

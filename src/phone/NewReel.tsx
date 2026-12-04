@@ -20,6 +20,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
   // Several clips: the owner sets their order here (the gallery's order is not always the planned one).
   const [order, setOrder] = useState<number[]>(() => (pending?.files ?? []).map((_, i) => i));
   const [lengths, setLengths] = useState<Record<number, number>>({});
+  const [guide, setGuide] = useState(false);
   const [pixar, setPixar] = useState(0); const [stick, setStick] = useState(false);
   const [own, setOwn] = useState<OwnPick[]>([]);
   const scrolledToClips = useRef(false); // "Talk + your own clips": show that section once
@@ -67,7 +68,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
       setPhase('starting');
       const project = await api.selectProject(ids, true, me?.role === 'admin' ? workspaceId : undefined, pending?.narrated);
       if (pending?.idea) await api.renameProject(project.id, pending.idea.title).catch(() => undefined);
-      await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}),
+      await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}), ...(guide ? { guide: true } : {}),
         ...(allowed && (pixar > 0 || stick) ? { cutaways: { pixar: { on: pixar > 0 && allowed.pixar.on, share: pixar || 0.4 }, stick: { on: stick && allowed.stick.on, maxScenes: allowed.stick.maxScenes } } } : {}) });
       onStarted(project.id);
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); setPhase('idle'); }
@@ -126,6 +127,8 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
         ))}</div><small>Animated story clips over your talk, opening with one as the hook. The % is how much of the reel they cover; your voice plays throughout. Takes about 20–40 minutes longer.</small></div>}
         {allowed?.stick.on && <label className="pr-field" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><span>Stick-figure scenes<small style={{ display: 'block' }}>Up to {allowed.stick.maxScenes} short scenes with your cartoon head.</small></span>
           <input type="checkbox" checked={stick} onChange={() => setStick(!stick)} style={{ width: 22, height: 22 }} /></label>}
+        <label className="pr-field" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><span>Also make a PDF guide<small style={{ display: 'block' }}>Saying "comment PDF and I'll send it"? We write that PDF: every step, the full prompt and examples, in a clean field-manual design. The reel shows it scrolling on a phone when you talk about it, and you get it to share.</small></span>
+          <input type="checkbox" checked={guide} onChange={() => setGuide(!guide)} style={{ width: 22, height: 22 }} /></label>
         {me?.role === 'admin' && (me.workspaces?.length ?? 0) > 1 && (
           <label className="pr-field">For account<select value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)}>
             {me.workspaces!.map((w) => <option key={w.id} value={w.id}>{w.name}{w.effectiveProfile === 'api' ? ' (API)' : ''}</option>)}

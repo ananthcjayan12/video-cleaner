@@ -15,10 +15,12 @@ import type { KeepRange, Word } from './project-store.js';
  * to quiet points, alternating zoom, mastered voice) -> Glass Card captions -> composite with B-roll and whooshes.
  * This module holds the pieces that do not need the web server; server/index.ts runs the job.
  */
-export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'montage' | 'hybrid-plan' | 'hybrid-make' | 'cutaway-plan' | 'broll-plan' | 'broll-images' | 'edit' | 'cutaways' | 'motion' | 'captions' | 'compose' | 'package';
+export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'montage' | 'guide' | 'hybrid-plan' | 'hybrid-make' | 'cutaway-plan' | 'broll-plan' | 'broll-images' | 'edit' | 'cutaways' | 'motion' | 'captions' | 'compose' | 'package';
 export type AutoStage = { id: AutoStageId; label: string; state: 'pending' | 'running' | 'done' | 'skipped' | 'failed'; detail?: string; seconds?: number };
 export type AutoJob = {
   state: 'running' | 'review' | 'completed' | 'failed' | 'stopped'; stages: AutoStage[]; startedAt: number; finishedAt?: number;
+  /** The reel's own PDF guide (download address), when it made one (server/reel-guide.ts). */
+  guideUrl?: string;
   /** Seconds of cover still at the end of the finished reel (0 or absent: none). */
   coverSeconds?: number;
   /** Seconds of the clinic's saved ending (brand-outro.ts) after the talk, before the cover. */
@@ -54,7 +56,9 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   /** Camera reels (owner, 2026-12-03): Pixar clips (~40%) and stick scenes cut in over the doctor's talk (server/cutaways.ts). */
   cutaways?: import('./cutaway-switches.js').CutawaySwitches;
   /** "Narration + clips" (2026-12-04): a voice-over plus her clips; Gemini edits the clips into the base video (server/montage.ts). */
-  montage?: boolean };
+  montage?: boolean;
+  /** "Also make a PDF guide" (2026-12-04): the reel's promised PDF, written and laid out by the app (server/reel-guide.ts). */
+  guide?: boolean };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = {
   state: 'running' | 'ready' | 'failed'; error?: string;
@@ -65,17 +69,17 @@ export type ReelPackage = {
 };
 
 export const AUTO_STAGES: Array<[AutoStageId, string]> = [
-  ['audio', 'Preparing audio'], ['transcribe', 'Transcribing'], ['clean', 'Cleaning the talk'], ['review', 'Your review'], ['montage', 'Editing your clips'], ['hybrid-plan', 'Directing the reel'],
+  ['audio', 'Preparing audio'], ['transcribe', 'Transcribing'], ['clean', 'Cleaning the talk'], ['review', 'Your review'], ['montage', 'Editing your clips'], ['guide', 'Making your PDF guide'], ['hybrid-plan', 'Directing the reel'],
   ['hybrid-make', 'Making face, pictures and stick scenes'], ['cutaway-plan', 'Choosing cartoon moments'], ['broll-plan', 'Planning B-roll'],
   ['broll-images', 'Making B-roll images'], ['edit', 'Cutting, zoom and voice'], ['cutaways', 'Pixar clips and stick scenes'], ['motion', 'Planning motion & sound'], ['captions', 'Rendering captions'], ['compose', 'Putting it together'], ['package', 'Thumbnail & post caption'],
 ];
 export const newAutoJob = (options: AutoOptions): AutoJob => ({
   state: 'running', startedAt: Date.now(), options,
-  stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (id === 'montage' && !options.montage) || (options.hybrid ? ['clean', 'review', 'broll-plan', 'broll-images'].includes(id) : id.startsWith('hybrid')) || (id.startsWith('cutaway') && (options.hybrid || !options.cutaways)) || (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
+  stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (id === 'montage' && !options.montage) || (id === 'guide' && !options.guide) || (options.hybrid ? ['clean', 'review', 'broll-plan', 'broll-images'].includes(id) : id.startsWith('hybrid')) || (id.startsWith('cutaway') && (options.hybrid || !options.cutaways)) || (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
 });
 
 /** Steps a finished, failed or stopped reel can go back to ("Redo a step"). */
-export const REDO_FROM: AutoStageId[] = ['transcribe', 'clean', 'review', 'montage', 'hybrid-plan', 'hybrid-make', 'cutaway-plan', 'broll-plan', 'edit', 'cutaways', 'motion', 'package'];
+export const REDO_FROM: AutoStageId[] = ['transcribe', 'clean', 'review', 'montage', 'guide', 'hybrid-plan', 'hybrid-make', 'cutaway-plan', 'broll-plan', 'edit', 'cutaways', 'motion', 'package'];
 /** Marks `from` and every later step to run again; earlier steps stay done. Returns false when the reel has no such step. */
 export function resetStagesFrom(job: AutoJob, from: AutoStageId) {
   if (!REDO_FROM.includes(from)) return false;
@@ -313,14 +317,21 @@ export async function renderMotionLayer(options: { theme: BrandTheme; graphics: 
   return options.outputPath;
 }
 
-/**
- * A clinic's free PDF scrolling on a phone (PdfScroll in remotion/captions), 10 s, 1080x1920 H.264. Made once per PDF
- * and kept next to it (freebies/<KEYWORD>-scroll.mp4); made again when the PDF changes. null when the PDF cannot be
- * read here (pdftoppm missing).
- */
+/** Which PDF pages the reel shows: the cover and then the first main pages (the steps, the prompt...; "continued"
+ *  pages and the page right after the cover are skipped when there are enough others), up to 6, plus one page not
+ *  shown as the blurred "+N more pages" teaser. */
+export function carouselPages(pageCount: number, continued: number[] = []) {
+  const all = [...Array(pageCount).keys()].map((i) => i + 1); const k = Math.min(6, pageCount);
+  let pool = all.filter((n) => !continued.includes(n)); if (pool.length < k) pool = all;
+  if (pool.length > k) pool = [pool[0], ...pool.slice(2)];
+  const shown = pool.slice(0, k);
+  const teaser = pageCount > shown.length ? all.find((n) => !shown.includes(n) && n > shown[shown.length - 1]) ?? all.find((n) => !shown.includes(n)) ?? null : null;
+  return { shown, teaser };
+}
+
 export async function renderPdfScroll(options: { freebie: Freebie; theme: BrandTheme; chromeBin?: string | null; workDir: string; seconds?: number }) {
   const { freebie } = options; const seconds = options.seconds ?? 10;
-  const output = path.join(path.dirname(freebie.file), `${freebie.keyword}-scroll.mp4`);
+  const output = path.join(path.dirname(freebie.file), `${freebie.keyword}-carousel.mp4`); // (v2 look: big swiped pages)
   const [pdf, made] = await Promise.all([fs.stat(freebie.file), fs.stat(output).catch(() => null)]);
   if (made && made.mtimeMs >= pdf.mtimeMs && made.size > 0) return output;
   const tool = (bin: string, args: string[]) => new Promise<string>((resolve, reject) => {
@@ -328,17 +339,25 @@ export async function renderPdfScroll(options: { freebie: Freebie; theme: BrandT
     child.stdout.on('data', (chunk) => { out += String(chunk); }); child.on('error', reject);
     child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${bin} failed (${code})`))));
   });
-  const pageCount = Number(/Pages:\s+(\d+)/.exec(await tool('pdfinfo', [freebie.file]).catch(() => ''))?.[1] ?? 0);
+  const info = await tool('pdfinfo', [freebie.file]).catch(() => '');
+  const pageCount = Number(/Pages:\s+(\d+)/.exec(info)?.[1] ?? 0);
   if (!pageCount) return null;
+  const size = /Page size:\s+([\d.]+) x ([\d.]+)/.exec(info); const aspect = size ? Number(size[1]) / Number(size[2]) : 0.707;
+  const texts = await Promise.all([...Array(Math.min(pageCount, 40)).keys()].map((i) => tool('pdftotext', ['-f', String(i + 1), '-l', String(i + 1), freebie.file, '-']).catch(() => '')));
+  const { shown, teaser } = carouselPages(pageCount, texts.flatMap((text, i) => (/CONTINUED/.test(text) ? [i + 1] : [])));
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'vc-pdf-'));
   try {
-    await tool('pdftoppm', ['-jpeg', '-jpegopt', 'quality=85', '-scale-to-x', '940', '-scale-to-y', '-1', '-f', '1', '-l', String(Math.min(6, pageCount)), freebie.file, path.join(tmp, 'p')]);
-    const files = (await fs.readdir(tmp)).filter((name) => name.endsWith('.jpg')).sort();
-    const pages = await Promise.all(files.map(async (name) => `data:image/jpeg;base64,${(await fs.readFile(path.join(tmp, name))).toString('base64')}`));
+    const numbers = [...shown, ...(teaser ? [teaser] : [])];
+    const pages = [];
+    for (const [i, n] of numbers.entries()) {
+      const base = path.join(tmp, `p${i}`);
+      await tool('pdftoppm', ['-jpeg', '-jpegopt', 'quality=88', '-scale-to-x', '1000', '-scale-to-y', '-1', '-f', String(n), '-l', String(n), '-singlefile', freebie.file, base]);
+      pages.push(`data:image/jpeg;base64,${(await fs.readFile(`${base}.jpg`)).toString('base64')}`);
+    }
     const serveUrl = await captionServeUrl(options.workDir);
     const { renderMedia, selectComposition } = await import('@remotion/renderer');
     const { avatar: _avatar, ...theme } = options.theme;
-    const inputProps = { pages, title: freebie.title, keyword: freebie.keyword, fileName: path.basename(freebie.file), pageCount, theme, duration: seconds };
+    const inputProps = { pages, title: freebie.title, keyword: freebie.keyword, fileName: path.basename(freebie.file), pageCount, theme, duration: seconds, aspect, pageNumbers: shown, teaser: Boolean(teaser) };
     const browserExecutable = options.chromeBin || null;
     const composition = await selectComposition({ serveUrl, id: 'PdfScroll', inputProps, browserExecutable });
     const partial = path.join(tmp, 'scroll.mp4');

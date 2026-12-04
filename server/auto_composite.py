@@ -84,8 +84,14 @@ def camera_filter(offset=0.0):
     return (f",perspective=x0='{x0}':y0='{y0}':x1='{x1}':y1='{y0}':x2='{x0}':y2='{y2}':x3='{x1}':y3='{y2}'"
             ":interpolation=linear:eval=frame")
 
-args = ['ffmpeg', '-v', 'error', '-y', '-i', base]
-filters = [f'[0:v]format=yuv420p{camera_filter()}[v0]']
+# The base is joined from parts made in different ways (AI face clips, full-range JPEG cards, phone clips): its pixel
+# format, range and colour tags change mid-stream. By default ffmpeg rebuilds the whole filter graph at each change, and
+# the rebuild dropped the caption image being held while the glass mask went on: a blurred band with no text over the
+# next shot until the caption changed (Ananthu's hybrid reel, 2026-12-04). So: no rebuilds (-reinit_filter 0) and every
+# frame is brought to one format (TV range, BT.709) as it enters the graph.
+NORM = 'scale=out_range=tv,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'
+args = ['ffmpeg', '-v', 'error', '-y', '-reinit_filter', '0', '-i', base]
+filters = [f'[0:v]{NORM}{camera_filter()}[v0]']
 label = 'v0'
 if splits:
     # Split screens: the speaker blurred and dimmed (cheap: blurred at 1/8 size), only inside each split window,
@@ -94,9 +100,9 @@ if splits:
     # (2+ GB for a window at 24 s; the render was OOM-killed, 2026-11-29).
     for i, (a, b) in enumerate(splits):
         d = b - a
-        args += ['-ss', f'{a:.3f}', '-t', f'{d:.3f}', '-i', base]
+        args += ['-reinit_filter', '0', '-ss', f'{a:.3f}', '-t', f'{d:.3f}', '-i', base]
         n = len([x for x in args if x == '-i']) - 1
-        filters += [f"[{n}:v]format=yuv420p{camera_filter(a)},setpts=PTS-STARTPTS,scale={W // 8}:{H // 8},gblur=sigma=5,scale={W}:{H}:flags=bicubic,"
+        filters += [f"[{n}:v]{NORM}{camera_filter(a)},setpts=PTS-STARTPTS,scale={W // 8}:{H // 8},gblur=sigma=5,scale={W}:{H}:flags=bicubic,"
                     f"eq=brightness=-0.16:saturation=0.75,format=yuva420p,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st={max(0, d - 0.3):.3f}:d=0.3:alpha=1,"
                     f"setpts=PTS+{a:.3f}/TB[vbl{i}]",
                     f"[{label}][vbl{i}]overlay=0:0:eof_action=pass:enable='between(t,{a:.3f},{b:.3f})'[vsp{i}]"]

@@ -267,6 +267,8 @@ type StructuredOptions = {
   /** Reference images. Files must sit inside workDir so tool-restricted CLIs may read them. */
   images?: string[];
   signal?: AbortSignal;
+  /** Let a Claude CLI look things up on the web first (WebSearch/WebFetch), e.g. to check current app menu names. */
+  web?: boolean;
 };
 /** Runs the step's engine; when it fails on a limit/sign-in/refusal and the step has a backup, the backup runs once. */
 export async function generateStructuredText(options: StructuredOptions): Promise<unknown> {
@@ -307,7 +309,8 @@ async function generateStructuredOnce(options: StructuredOptions): Promise<unkno
   }
   if (choice.provider === 'claude-cli') {
     if (!config.claudeBin) throw new Error('Claude CLI was not found.');
-    const args = ['--print', '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config', '--tools', images.length ? 'Read' : '', ...(images.length ? ['--allowedTools', 'Read'] : []), '--output-format', 'json', '--json-schema', JSON.stringify(schema)];
+    const tools = [...(images.length ? ['Read'] : []), ...(options.web ? ['WebSearch', 'WebFetch'] : [])].join(',');
+    const args = ['--print', '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config', '--tools', tools, ...(tools ? ['--allowedTools', tools] : []), '--output-format', 'json', '--json-schema', JSON.stringify(schema)];
     if (model) args.push('--model', model);
     if (choice.effort) args.push('--effort', choice.effort);
     const envelope = parseModelJson(await command(config.claudeBin, args, jsonPrompt, workDir, undefined, options.signal)) as {

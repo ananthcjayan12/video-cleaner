@@ -70,6 +70,8 @@ export type ThumbPersona = {
   rules: string;
   /** Key-word look: Jithu's electric blue, or a white block with black letters. */
   hi: 'blue' | 'block';
+  /** Their Instagram page (the PDF guide's last page asks readers to follow it). */
+  instagram?: string;
 };
 
 export const ANANTHU_POSES: JithuPose[] = [
@@ -84,6 +86,7 @@ export const ANANTHU_POSES: JithuPose[] = [
 ];
 
 export const ANANTHU: ThumbPersona = {
+  instagram: '@ananthu.automate',
   id: 'ananthu', name: 'Ananthu', poses: ANANTHU_POSES, hi: 'block',
   identity: 'The man facing the camera is the man in the attached reference photos (Ananthu, a Malayali AI engineer and founder in his early thirties). Keep his face exactly: same face shape, short thick wavy black hair, short black beard and moustache, skin tone, and his black rectangular glasses with clear lenses. Do not beautify, slim, age or change him; it must be clearly the same person. He wears a plain black crew-neck t-shirt.',
   light: [
@@ -160,7 +163,7 @@ export const THUMB_REVIEW_SCHEMA = {
 } as const;
 
 const about = (duo: boolean) => `this Instagram Reel${duo ? ', a Malayalam comedy sketch where Jithu explains a marketing tip to a clinic owner and loud Vackachan (an old-school achayan) argues back' : ''}. Jithu is a young Malayali marketing consultant who helps clinic owners (doctors, dentists) get more patients`;
-export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_POSES, identity: IDENTITY, light: POSE_LIGHT, about, scene: 'a dark, cinematic photo of Jithu in a clinic', rules: MANGLISH_RULES, hi: 'blue' };
+export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_POSES, identity: IDENTITY, light: POSE_LIGHT, about, scene: 'a dark, cinematic photo of Jithu in a clinic', rules: MANGLISH_RULES, hi: 'blue', instagram: 'https://www.instagram.com/jithin_the_designer' };
 /** Where a persona's pose set lives (outside the repo: photos of a real person). */
 export const personaPoseDir = (persona: ThumbPersona) => path.join(os.homedir(), '.video-cleaner', 'stick-studio', 'poses', persona.id);
 

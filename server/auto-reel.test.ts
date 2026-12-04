@@ -44,7 +44,7 @@ test('her own video part plays on its words for as long as they last (up to the 
 
 test('a new job skips B-roll and caption stages when they are switched off', () => {
   const job = newAutoJob({ imageProvider: 'gemini', broll: false, captions: false, review: false });
-  assert.deepEqual(job.stages.filter((s) => s.state === 'skipped').map((s) => s.id), ['review', 'montage', 'hybrid-plan', 'hybrid-make', 'cutaway-plan', 'broll-plan', 'broll-images', 'cutaways', 'captions']);
+  assert.deepEqual(job.stages.filter((s) => s.state === 'skipped').map((s) => s.id), ['review', 'montage', 'guide', 'hybrid-plan', 'hybrid-make', 'cutaway-plan', 'broll-plan', 'broll-images', 'cutaways', 'captions']);
 });
 
 test('a camera job with cartoon cut-aways runs their two steps; a hybrid job never does', () => {

@@ -43,6 +43,7 @@ export const STEPS: PipelineStep[] = [
   { id: 'cutaway-animate', pipeline: 'camera', label: 'Cartoon animation', what: 'Claude drives Google Flow in Chrome to animate each cartoon picture.', kind: 'video', providers: ['flow'] },
   { id: 'stick-scenes', pipeline: 'camera', label: 'Stick scenes', what: 'Plans the stick-figure scenes inside a camera or hybrid reel.', kind: 'text', providers: TEXT, legacy: 'planning', also: 'hybrid reels' },
   { id: 'reel-feedback', pipeline: 'camera', label: 'Feedback fixer', what: 'Turns your comment on a finished reel into the smallest set of remakes.', kind: 'text', providers: TEXT, legacy: 'planning' },
+  { id: 'reel-guide', pipeline: 'camera', label: 'PDF guide', what: 'Writes the PDF the reel promises (complete steps, the prompt, examples), checking the app menus on the web.', kind: 'text', providers: TEXT, legacy: 'planning', also: 'hybrid reels' },
   { id: 'reel-motion', pipeline: 'camera', label: 'Motion graphics', what: 'Plans the text and number animations over the video.', kind: 'text', providers: TEXT, legacy: 'planning' },
   { id: 'cover-text', pipeline: 'camera', label: 'Cover headline', what: 'Writes the cover headline.', kind: 'text', providers: TEXT, legacy: 'planning' },
   { id: 'cover-face', pipeline: 'camera', label: 'Cover face pick', what: 'Looks at frames and picks the best closed-mouth smile.', kind: 'text', providers: TEXT, legacy: 'planning' },

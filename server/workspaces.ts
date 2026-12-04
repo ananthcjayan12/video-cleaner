@@ -163,6 +163,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
     || (/^\/auto\/scenes(\/[a-z0-9-]+\/thumb)?$/i.test(rest) && method === 'GET')
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
     || (/^\/exports\/[^/]+$/.test(rest) && method === 'GET')
+    || (rest === '/guide.pdf' && method === 'GET')
     || (/^\/stick(\/[a-z-]+(\/[^/]+)?)?$/.test(rest) && ['GET', 'PUT', 'POST', 'DELETE'].includes(method));
   return ok ? { allowed: true, projectId } : { allowed: false };
 }

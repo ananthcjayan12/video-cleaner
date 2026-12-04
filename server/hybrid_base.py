@@ -27,8 +27,10 @@ def run(args):
 
 
 def encode_args(out, frames):
+    # every part in one format (TV range, BT.709): a JPEG card came out full-range yuvj420p, and the joined video then
+    # changed format mid-stream, which broke the caption glass in the final step (2026-12-04). ffmpeg 8 converts to these.
     return ["-frames:v", str(frames), "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-            "-pix_fmt", "yuv420p", "-an", str(out)]
+            "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", str(out)]
 
 
 def cover(w, h):

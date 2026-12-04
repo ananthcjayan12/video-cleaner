@@ -108,6 +108,7 @@ import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHe
 import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, readCookie, SESSION_COOKIE, SESSION_DAYS, verifySession } from './auth.js';
 import { cutOwnVideoPart, planOwnVideos, type OwnVideoPart } from './own-videos.js';
 import { narrationPlaceholder, placeShots, planMontage, renderMontage, type MontageItem, type PlacedShot } from './montage.js';
+import { guideFileName, guidePdf, makeReelGuide, reelGuideFreebie } from './reel-guide.js';
 import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedbackNote } from './reel-feedback.js';
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
@@ -1005,6 +1006,16 @@ app.get('/api/projects/:id/exports/:file', route(async (req, res) => {
   res.setHeader('Cache-Control', 'private, max-age=604800'); // names carry a timestamp: a new version is a new file
   if (req.query.inline) return void res.sendFile(file); // plays in the page's video player
   res.download(file, name.replace(/^\d{8}-\d{6}-/, ''));
+}));
+
+// The reel's own PDF guide (server/reel-guide.ts): ?inline=1 opens it in the browser, else it downloads under its title.
+app.get('/api/projects/:id/guide.pdf', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const file = guidePdf(project.workDir);
+  if (!(await fs.stat(file).catch(() => null))?.isFile()) return void res.status(404).json({ error: 'This reel has no PDF guide.' });
+  const title = await fs.readFile(path.join(path.dirname(file), 'content.json'), 'utf8').then((t) => String(JSON.parse(t).title ?? ''), () => '');
+  res.setHeader('Cache-Control', 'private, no-cache'); // it can be made again under the same name
+  if (req.query.inline) { res.setHeader('Content-Type', 'application/pdf'); return void res.sendFile(file); }
+  res.download(file, guideFileName(title || project.name));
 }));
 
 app.get('/api/system/status', route(async (_req, res) => { res.json(await systemStatus()); }));
@@ -2543,7 +2554,7 @@ async function planMotionForReel(project: Project, job: AutoJob, scenes: BrollSc
   const broll = (job.options.broll ? placeBroll(words, ranges, scenes, duration) : []).map((placed) => ({ ...placed, title: scenes.find((scene) => scene.id === placed.id)?.title }));
   const pack = await projectPack(project); const theme = await loadBrandTheme(projectWorkspaceId(project), pack);
   const clinic = theme.logo ? [theme.logo.above, theme.logo.name, theme.logo.below].filter(Boolean).join(' ') : undefined;
-  const [freebies, mascots] = await Promise.all([loadFreebies(projectWorkspaceId(project)), loadMascots(projectWorkspaceId(project))]);
+  const [freebies, mascots] = await Promise.all([projectFreebies(project), loadMascots(projectWorkspaceId(project))]);
   const extras = { freebies: freebies.map(({ keyword, title, about }) => ({ keyword, title, about })), mascots: (mascots?.clips ?? []).map(({ id, useWhen }) => ({ id, useWhen })) };
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
   return planReelMotion({ textConfig: settings, choice: stepText(settings, 'reel-motion'), workDir: project.workDir, words, ranges, broll, duration, field: pack.label, clinic, category: pack.id === 'business-ai' ? pack.category : undefined, extras, hybrid,
@@ -2609,6 +2620,11 @@ async function reelCoverReady(project: Project, job: AutoJob, note?: (line: stri
  * The final step of an auto reel: B-roll (with its planned transitions), captions, the motion layer and camera moves,
  * then music and sound effects. Used by the pipeline and by "redo the effects" on a finished reel.
  */
+/** The PDFs a reel can show: its own PDF guide first (when it made one), then the clinic's saved freebies. */
+async function projectFreebies(project: Project) {
+  const [own, saved] = await Promise.all([reelGuideFreebie(project.workDir), loadFreebies(projectWorkspaceId(project))]);
+  return own ? [own, ...saved.filter((f) => f.keyword !== own.keyword)] : saved;
+}
 async function composeReel(project: Project, job: AutoJob, options: { python: string; ffmpegBin: string; scenes: BrollSceneIn[]; duration: number; captioned: boolean; note: (detail: string) => void }) {
   const { python, ffmpegBin, duration, note } = options;
   const dir = path.join(project.workDir, 'auto'); const [W, H] = reelSize(project); const words = project.transcript!.words;
@@ -2619,7 +2635,7 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
   const theme = await loadBrandTheme(workspaceId, await projectPack(project));
   // The clinic's free PDF scrolling on a phone while she talks about it; it replaces (or shortens) pictures there.
   const pdfAt = motionPlan ? pdfWindow(motionPlan, words, ranges, duration) : undefined;
-  const freebie = pdfAt && (await loadFreebies(workspaceId)).find((item) => item.keyword === pdfAt.keyword);
+  const freebie = pdfAt && (await projectFreebies(project)).find((item) => item.keyword === pdfAt.keyword);
   if (pdfAt && freebie) {
     note(`Showing the ${freebie.title} PDF…`);
     const video = await renderPdfScroll({ freebie, theme, chromeBin: await detectChromeBin(), workDir: dir })
@@ -2836,6 +2852,23 @@ async function runAutoReel(project: Project, job: AutoJob) {
     project.clips = [clip]; project.sourcePath = source; syncProjectTimeline(project); await touchProject(project);
     const matches = placed.filter((s) => s.strength === 'match').length;
     note(`${placed.length} shots from ${new Set(placed.map((s) => s.itemId)).size} clips · ${matches} show exactly what you say`);
+  });
+  // "Also make a PDF guide": the PDF the reel promises, written from the kept talk and laid out as a field manual
+  // (server/reel-guide.ts). Saved as the reel's freebie: the motion plan finds where she talks about it and the reel
+  // shows it scrolling on a phone there; the app offers it to download and share.
+  if (job.options.guide) await stage('guide', async (note) => {
+    note('Writing the complete steps for your PDF (checking the app menus on the web)…');
+    const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found, so the PDF could not be made.');
+    const kept = project.edl?.keepRanges ? keptWords(words, project.edl.keepRanges).list : words;
+    const workspaceId = projectWorkspaceId(project);
+    const [clinic, workspace] = await Promise.all([loadClinic(workspaceId).catch(() => ({} as Awaited<ReturnType<typeof loadClinic>>)), workspaceFor(workspaceId)]);
+    const persona = await thumbPersonaFor(project); // Jithu's reels are signed by Jithu, with his Instagram
+    const author = persona?.name || clinic.doctorName || clinic.clinicName || workspace.name || 'PractiReel';
+    const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined;
+    const made = await withTask('pdf guide', () => makeReelGuide({ textConfig: settings, choice: stepText(settings, 'reel-guide'), workDir: project.workDir, chromeBin,
+      talk: kept.map((w) => w.text).join(' '), title: project.name, author, directorNotes, instagram: persona?.instagram || clinic.instagram }));
+    job.guideUrl = `/api/projects/${encodeURIComponent(project.id)}/guide.pdf?v=${Date.now()}`;
+    note(`"${made.guide.title}" · ${made.guide.steps.length} steps${made.guide.prompt.text ? ' + prompt' : ''} · comment "${made.guide.keyword}"`);
   });
   // Cartoon cut-aways (camera reels, accounts with the switch on): the director picks the moments on the kept talk,
   // then the Pixar clips are made in the background while B-roll and the cut happen (server/cutaways.ts).
@@ -3840,6 +3873,8 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
     targetDurationSec: targetDurationValue(req.body?.targetDurationSec), imageProvider: context.profile === 'in-house' ? 'chatgpt' : 'gemini', // in-house: Codex image gen first, ChatGPT in Chrome if it fails
     broll: req.body?.broll !== false, captions: req.body?.captions !== false, review: req.body?.review !== false,
     thumbnail: req.body?.thumbnail !== false, postCaption: req.body?.postCaption !== false,
+    // "Also make a PDF guide": the PDF the reel promises, made with the reel and shown in it (server/reel-guide.ts).
+    guide: req.body?.guide === true,
     // Owner only: which computer renders it (owner console → Computers); customers' reels use the owner's default.
     renderOn: isAdmin(res) && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : undefined,
   };
@@ -3969,6 +4004,7 @@ app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
   const options: AutoOptions = {
     targetDurationSec: undefined, imageProvider: 'chatgpt', broll: false, captions: true, review: false, thumbnail: false, postCaption: true,
     renderOn: isAdmin(res) && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : 'hub', hybrid,
+    guide: req.body?.guide === true, // "Also make a PDF guide" (server/reel-guide.ts)
   };
   const job = newAutoJob(options); job.profile = context.profile;
   if (voice.reelSpeed) job.builtSpeed = voice.reelSpeed; // voice already at reel speed: no speed-up at the end

@@ -363,6 +363,16 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
         <button type="button" className="pr-btn" disabled={!pkg?.caption} onClick={() => void copy()}>Copy caption</button>
         <button type="button" className="pr-btn" disabled={!pkg || pkg.state === 'running'} onClick={() => go(`cover-${id}`)}>Change cover</button>
       </div>
+      {job.guideUrl && (
+        <div className="pr-card">
+          <span className="pr-label">📄 Your PDF guide</span>
+          <small>The PDF you promise in the reel: every step, the prompt and examples. Send it to everyone who comments.</small>
+          <div className="pr-grid2" style={{ marginTop: 10 }}>
+            <SaveFile key={job.guideUrl} url={job.guideUrl} type="application/pdf" fileName={`${(project?.name ?? 'guide').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'guide'}.pdf`} label="Share PDF" primary onToast={onToast} />
+            <a className="pr-btn" href={`${job.guideUrl}${job.guideUrl.includes('?') ? '&' : '?'}inline=1`} target="_blank" rel="noreferrer">Open PDF</a>
+          </div>
+        </div>
+      )}
       {me && <SpeedRow id={id} job={job} onJob={onJob} onToast={onToast} />}
       {thumb && <div className="pr-card"><ThumbCard key={thumb.url ?? thumb.state} projectId={id} initial={thumb} title="Thumbnail" hint="A separate image (it is not in the video): pick it as the cover when you post the reel." onToast={onToast} /></div>}
       {pkg?.state === 'running' && <p className="pr-info">Making the cover and caption… about a minute.</p>}
@@ -415,8 +425,8 @@ function SpeedRow({ id, job, onJob, onToast }: { id: string; job: AutoJob; onJob
  * Save on a phone. iPhone Safari ignores <a download> for videos, so the file is fetched as soon as the screen opens and
  * handed to the share sheet on tap ("Save Video" puts it in Photos). Elsewhere it is a normal download.
  */
-export function SaveFile({ url, type, label, primary, onToast }: { url: string; type: 'video/mp4' | 'image/jpeg'; label: string; primary?: boolean; onToast: (text: string) => void }) {
-  const name = `${type === 'video/mp4' ? 'reel' : 'cover'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
+export function SaveFile({ url, type, label, primary, fileName, onToast }: { url: string; type: 'video/mp4' | 'image/jpeg' | 'application/pdf'; label: string; primary?: boolean; fileName?: string; onToast: (text: string) => void }) {
+  const name = fileName ?? `${type === 'video/mp4' ? 'reel' : 'cover'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && (() => { try { return navigator.canShare({ files: [new File([], name, { type })] }); } catch { return false; } })();
   const [file, setFile] = useState<File | null>(null);
   useEffect(() => {
