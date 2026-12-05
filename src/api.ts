@@ -75,6 +75,7 @@ export type SystemStatus = {
   ffmpeg: { installed: boolean; path: string | null; capabilities?: { videoToolboxDecode: boolean; h264VideoToolbox: boolean; hevcVideoToolbox: boolean } };
   ffprobe: { installed: boolean; path: string | null };
   elevenLabs: { configured: boolean };
+  postpilot?: { configured: boolean; url: string | null; keySaved: boolean };
   apiEngines?: { anthropic: { configured: boolean; model: string; effort: string }; gemini: { configured: boolean; imageModel: string }; allowedProfiles: EngineProfile[] };
   transcription?: { provider: 'gemini' | 'elevenlabs'; model: string; configured: boolean };
   imageProvider: ImageProvider;
@@ -89,7 +90,7 @@ export type SystemStatus = {
   motionGraphics?: { browserPath: string | null; renderer: string };
   matting?: { configured: boolean; pythonInstalled: boolean; dependenciesInstalled: boolean; pythonPath: string | null; detail: string };
   projectsDir: string;
-  overrides?: { codexImageModel?: string; codexImageEffort?: string; apiTextModel?: string; apiEffort?: string; cleanEffort?: string; planningEffort?: string; picturesProvider?: string; picturesModel?: string; picturesEffort?: string; sttProvider?: string; geminiSttModel?: string;
+  overrides?: { postpilotUrl?: string; codexImageModel?: string; codexImageEffort?: string; apiTextModel?: string; apiEffort?: string; cleanEffort?: string; planningEffort?: string; picturesProvider?: string; picturesModel?: string; picturesEffort?: string; sttProvider?: string; geminiSttModel?: string;
     cleanProvider?: string; cleanModel?: string; planningProvider?: string; planningModel?: string; codexModel?: string; agyBin?: string; claudeBin?: string;
     codexBin: string; grokBin: string; gflowBin: string; ffmpegBin: string; ffprobeBin: string; projectsDir: string;
     imageProvider: string; openAiImageModel: string; geminiImageModel: string; grokModel: string; grokVideoModel?: string; gflowProfile?: string; gflowVideoModel?: string; magnificVideoModel?: string; magnificVideoEndpoint?: string;
@@ -293,7 +294,7 @@ export type CutawaySwitches = { pixar: { on: boolean; share: number }; stick: { 
 export type SceneAction = 'animate' | 'picture' | 'still' | 'remove' | 'restore';
 /** One made scene of a finished reel ("Redo scenes"). */
 export type ReelScene = { id: string; kind: 'cartoon' | 'stick' | 'picture'; start?: number; end?: number; line: string; state: 'clip' | 'still' | 'picture' | 'removed'; actions: SceneAction[] };
-export type Workspace = { limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
+export type Workspace = { instagram?: string; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
 export type ConsoleData = { packs: ConsolePack[]; now: number; workspaces: AdminWorkspace[]; reels: ConsoleReel[]; allowedProfiles: EngineProfile[] };
@@ -321,10 +322,31 @@ export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; 
 export type ReelGuide = { hasPdf: boolean; commonKeyword?: string; status?: 'making' | 'ready' | 'failed'; hasOriginal?: boolean; title?: string; keyword?: string; uploaded?: boolean; pdfUrl?: string; link?: string; pdfLink?: string; hubUrl?: string; stale?: boolean; error?: string };
 export type AutoJob = { look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
+export type InstagramPost = { postId?: string; account: string; status: 'uploading' | 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled'; scheduledFor?: string; url?: string; error?: string; updatedAt: string };
+export type InstagramState = { channel: string | null; configured: boolean; post: InstagramPost | null };
+
+const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+/** Open Instagram Login (run by PostPilot) for an account; it comes back to this page linked. */
+export async function connectInstagram(target: { workspaceId?: string; projectId?: string }) { window.location.assign((await api.connectInstagramLink(target)).url); }
+/** The result of a Connect PostPilot / Connect Instagram round trip, read once from the address bar. */
+export function takeConnectResult() {
+  const params = new URLSearchParams(window.location.search); const keys = ['instagram', 'instagram_error', 'postpilot', 'postpilot_error'];
+  if (!keys.some((key) => params.has(key))) return '';
+  const text = params.get('instagram_error') || params.get('postpilot_error') || (params.get('instagram') ? `Instagram ${params.get('instagram')} connected` : 'PostPilot connected. Reels can now be scheduled on Instagram.');
+  for (const key of keys) params.delete(key);
+  const query = params.toString(); window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  return text;
+}
+
 export const api = {
   me: () => request<Me>('/api/me'),
   ideas: () => request<{ niche: Niche; label: string; week: Idea[]; all: Idea[] }>('/api/ideas'),
   setReelSpeed: (id: string, speed: number) => request<AutoJob>(`/api/projects/${id}/auto/speed`, { method: 'POST', body: JSON.stringify({ speed }) }),
+  instagram: (id: string) => request<InstagramState>(`/api/projects/${id}/instagram`),
+  postToInstagram: (id: string, body: { when: string } | { now: true }) => request<{ channel: string; post: InstagramPost }>(`/api/projects/${id}/instagram`, { method: 'POST', body: JSON.stringify(body) }),
+  pairPostPilot: (url: string) => request<{ url: string }>('/api/postpilot/pair', { method: 'POST', body: JSON.stringify({ url, origin: window.location.origin, back: here() }) }),
+  connectInstagramLink: (target: { workspaceId?: string; projectId?: string }) => request<{ url: string }>('/api/instagram/connect', { method: 'POST', body: JSON.stringify({ ...target, origin: window.location.origin, back: here() }) }),
+  cancelInstagram: (id: string) => request<{ post: InstagramPost }>(`/api/projects/${id}/instagram/cancel`, { method: 'POST' }),
   markPosted: (id: string, posted: boolean) => request<{ postedAt: string | null }>(`/api/projects/${id}/posted`, { method: 'POST', body: JSON.stringify({ posted }) }),
   pushKey: () => request<{ publicKey: string }>('/api/push/key'),
   pushSubscribe: (subscription: PushSubscriptionJSON) => request<{ ok: true }>('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription }) }),
@@ -355,7 +377,7 @@ export const api = {
   testEngines: () => request<{ anthropic: KeyCheck; gemini: KeyCheck }>('/api/admin/engines/test', { method: 'POST' }),
   adminWorkspaces: () => request<{ allowedProfiles: EngineProfile[]; workspaces: AdminWorkspace[] }>('/api/admin/workspaces'),
   createWorkspace: (body: { name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number }) => request<Workspace>('/api/admin/workspaces', { method: 'POST', body: JSON.stringify(body) }),
-  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; cutaways?: CutawaySwitches | null }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; cutaways?: CutawaySwitches | null; instagram?: string }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   addMember: (workspaceId: string, username: string, password: string) => request<{ username: string }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/members`, { method: 'POST', body: JSON.stringify({ username, password }) }),
   removeMember: (username: string) => request<{ ok: true }>(`/api/admin/members/${encodeURIComponent(username)}`, { method: 'DELETE' }),
   createStick: (uploadId: string) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds: [uploadId], stick: true }) }),

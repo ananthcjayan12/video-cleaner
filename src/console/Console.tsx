@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModelSelect } from '../ModelSelect';
-import { api, type ComputersData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type Niche, type SystemStatus } from '../api';
+import { api, connectInstagram, takeConnectResult, type ComputersData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type Niche, type SystemStatus } from '../api';
 import { LookPreview } from '../phone/LookPreview';
 import { BrandSetup } from './BrandSetup';
 import { PipelinesPage } from './Pipelines';
@@ -64,7 +64,7 @@ export function Console({ me }: { me: Me | null }) {
   // Keep in-progress reels fresh without reloading the page.
   useEffect(() => { if (!data?.reels.some((r) => r.state === 'running')) return; const timer = setInterval(() => void load(), 10_000); return () => clearInterval(timer); }, [data, load]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 3500); return () => clearTimeout(timer); }, [toast]);
-  useEffect(() => { document.title = 'PractiReel · Owner'; }, []);
+  useEffect(() => { document.title = 'PractiReel · Owner'; const result = takeConnectResult(); if (result) setToast(result); }, []);
 
   const act = useCallback(async (work: () => Promise<string>) => {
     try { setToast(await work()); await load(); } catch (err) { setToast(err instanceof Error ? err.message : String(err)); }
@@ -331,6 +331,7 @@ function CustomerPage({ data, id, initialTab, act }: { data: ConsoleData; id: st
       ))}</div>
       {tab === 'overview' && <div className="oc-grid two">
         <PlanCard workspace={workspace} act={act} />
+        <InstagramCard workspace={workspace} act={act} />
         <EnginesCard workspace={workspace} allowed={data.allowedProfiles} act={act} />
         {workspace.id !== 'personal' && <ReelTypesCard workspace={workspace} act={act} />}
         <ReelSpeedCard workspace={workspace} act={act} />
@@ -348,6 +349,20 @@ function CustomerPage({ data, id, initialTab, act }: { data: ConsoleData; id: st
       {tab === 'brand' && <BrandSetup workspaceId={workspace.id} toast={(text) => void act(async () => text)} />}
       {tab === 'logins' && (workspace.id === 'personal' ? <p className="oc-empty">Your own account uses your owner login.</p> : <LoginsCard workspace={workspace} act={act} />)}
     </>
+  );
+}
+
+/** The account's Instagram channel: finished reels are scheduled there through PostPilot. */
+function InstagramCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
+  const [opening, setOpening] = useState(false);
+  const open = () => { setOpening(true); void connectInstagram({ workspaceId: workspace.id }).catch((err) => { setOpening(false); void act(async () => { throw err; }); }); };
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head"><h2>Instagram</h2><small className="oc-muted">{workspace.instagram ? `@${workspace.instagram}` : 'Not linked'}</small></div>
+      <p className="oc-muted">{workspace.instagram ? `Finished reels are scheduled to @${workspace.instagram}.` : 'Sign in to this account\'s Instagram once; then its reels can be scheduled there.'} The customer can also do this from their phone.</p>
+      <button type="button" className="oc-btn primary block" disabled={opening} onClick={open}>{opening ? 'Opening Instagram…' : workspace.instagram ? 'Connect a different Instagram' : 'Connect Instagram'}</button>
+      {workspace.instagram && <button type="button" className="oc-btn block" onClick={() => void act(async () => { await api.updateWorkspace(workspace.id, { instagram: '' }); return `Instagram unlinked from ${workspace.name}.`; })}>Unlink</button>}
+    </section>
   );
 }
 
@@ -547,6 +562,23 @@ function PacksPage({ data }: { data: ConsoleData }) {
   );
 }
 
+/** Instagram scheduling runs in PostPilot; connecting it is one Allow click (no API key to copy). */
+function PostPilotCard({ status, act }: { status: SystemStatus; act: (work: () => Promise<string>) => Promise<void> }) {
+  const pp = status.postpilot;
+  const [url, setUrl] = useState(pp?.url ?? '');
+  const [opening, setOpening] = useState(false);
+  useEffect(() => setUrl(pp?.url ?? ''), [pp?.url]);
+  const connect = () => { setOpening(true); void api.pairPostPilot(url.trim()).then((r) => window.location.assign(r.url)).catch((err) => { setOpening(false); void act(async () => { throw err; }); }); };
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head"><h2>📤 Instagram posting</h2><small className="oc-muted">{pp?.configured ? `Connected · ${pp.url}` : 'Not connected'}</small></div>
+      <p className="oc-muted">Reels are scheduled through PostPilot, so they post even when this computer is off. Connect it once, then use Connect Instagram on each customer.</p>
+      <label className="oc-inline">PostPilot address<input className="wide" value={url} placeholder="https://postpilot.example.workers.dev" onChange={(e) => setUrl(e.target.value)} /></label>
+      <button type="button" className="oc-btn primary block" disabled={opening || !url.trim()} onClick={connect}>{opening ? 'Opening PostPilot…' : pp?.configured ? 'Connect again' : 'Connect PostPilot'}</button>
+    </section>
+  );
+}
+
 /* ---------- AI engines ---------- */
 function EnginesPage({ data, status, onStatus, act }: { data: ConsoleData; status: SystemStatus | null; onStatus: (s: SystemStatus) => void; act: (work: () => Promise<string>) => Promise<void> }) {
   const [anthropicKey, setAnthropicKey] = useState(''); const [geminiKey, setGeminiKey] = useState('');
@@ -559,6 +591,7 @@ function EnginesPage({ data, status, onStatus, act }: { data: ConsoleData; statu
   return (
     <>
       <header className="oc-head"><h1>AI engines</h1></header>
+      <PostPilotCard status={status} act={act} />
       <div className="oc-grid two">
         <section className="oc-card">
           <div className="oc-card-head"><h2>💻 In-house <small className="oc-muted">your own clinic</small></h2></div>

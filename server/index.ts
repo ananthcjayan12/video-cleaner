@@ -20,7 +20,7 @@ import { addNode, computersView, configureHub, machineInfo, NodeLostError, nodeI
 import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { loadEditorMedia, importEditorMedia, resolveEditorMedia, type EditorMediaKind } from './editor-media.js';
 import os from 'node:os';
@@ -99,6 +99,7 @@ const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
+import { hashtagLine, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
 import { addExtraReels, limitThisMonth, addMember, allowedProfiles, createWorkspace, effectiveProfile, loadWorkspaces, memberAuth, memberRoute, normalizeUsername, PERSONAL_WORKSPACE, reelsThisMonth, removeMember, REEL_SPEEDS, reelSpeedValue, workspaceReelSpeed, saveWorkspaces, sessionUsername, updateWorkspace, type SessionUser, type Workspace } from './workspaces.js';
@@ -150,6 +151,8 @@ type LocalSettings = {
   /** Clean every auto reel's voice with DeepFilterNet (free, local). On unless set to false. */
   voiceIsolation?: boolean;
   elevenLabsApiKey?: string; openAiApiKey?: string; geminiApiKey?: string; imageProvider?: ImageProvider;
+  // PostPilot (our scheduler) for posting finished reels to each account's Instagram channel.
+  postpilotUrl?: string; postpilotApiKey?: string;
   // API engines for customer ("api") accounts.
   anthropicApiKey?: string; apiTextModel?: string; apiEffort?: string;
   sttProvider?: SttProvider; geminiSttModel?: string;
@@ -220,8 +223,11 @@ nodeRoutes(app, express);
 const PUBLIC_FILES = /^\/(manifest\.webmanifest|sw\.js|icons\/[a-z0-9._-]+\.png|apple-touch-icon\.png)$/;
 const userOf = (res: express.Response) => res.locals.user as SessionUser;
 const isAdmin = (res: express.Response) => userOf(res)?.role === 'admin';
+const CONNECT_RETURNS = new Set(['/api/postpilot/paired', '/api/instagram/connected']);
 app.use((req, res, next) => {
   if (req.path === '/login' || req.path === '/api/login' || PUBLIC_FILES.test(req.path) || req.path.startsWith('/api/node/')) return next();
+  // Returns from PostPilot / Instagram: checked by their one-time state, not the login (the phone may come back in another browser).
+  if (req.method === 'GET' && CONNECT_RETURNS.has(req.path)) return next();
   void (async () => {
     const user = await sessionUser(req);
     if (!user) {
@@ -365,6 +371,8 @@ async function resolvedSettings() {
   return {
     elevenLabsApiKey: localSettings.elevenLabsApiKey || process.env.ELEVENLABS_API_KEY || '',
     voiceIsolation: localSettings.voiceIsolation !== false,
+    postpilotUrl: localSettings.postpilotUrl || process.env.POSTPILOT_URL || '',
+    postpilotApiKey: localSettings.postpilotApiKey || process.env.POSTPILOT_API_KEY || '',
     openAiApiKey: localSettings.openAiApiKey || process.env.OPENAI_API_KEY || '',
     geminiApiKey: localSettings.geminiApiKey || process.env.GEMINI_API_KEY || '',
     anthropicApiKey: localSettings.anthropicApiKey || process.env.ANTHROPIC_API_KEY || '',
@@ -498,6 +506,7 @@ async function systemStatus() {
     gflow: { installed: gflowInstalled, authenticated: gflowAuthenticated, path: settings.gflowBin || null, model: settings.gflowVideoModel, profile: settings.gflowProfile || 'default' },
     ffmpeg: { installed: ffmpegInstalled, path: settings.ffmpegBin || null, capabilities }, ffprobe: { installed: ffprobeInstalled, path: settings.ffprobeBin || null },
     elevenLabs: { configured: Boolean(settings.elevenLabsApiKey) }, imageProvider: settings.imageProvider,
+    postpilot: { configured: Boolean(settings.postpilotUrl && settings.postpilotApiKey), url: settings.postpilotUrl || null, keySaved: Boolean(settings.postpilotApiKey) },
     apiEngines: { anthropic: { configured: Boolean(settings.anthropicApiKey), model: settings.apiTextModel, effort: settings.apiEffort }, gemini: { configured: Boolean(settings.geminiApiKey), imageModel: settings.geminiImageModel }, allowedProfiles: allowedProfiles() },
     transcription: { provider: settings.sttProvider, model: settings.sttProvider === 'gemini' ? settings.geminiSttModel : 'scribe_v2', configured: Boolean(settings.sttProvider === 'gemini' ? settings.geminiApiKey : settings.elevenLabsApiKey) },
     imageProviders: {
@@ -1219,10 +1228,12 @@ app.put('/api/orchestration/steps/:id', route(async (req, res) => {
   res.json(stepView(settings, step, health));
 }));
 app.get('/api/models/codex', route(async (_req, res) => { const settings = await resolvedSettings(); res.json({ models: await availableCodexModels(settings.codexBin) }); }));
-app.get('/api/settings', route(async (_req, res) => { const status = await systemStatus(); res.json({ ...status, overrides: { codexImageModel: localSettings.codexImageModel ?? '', codexImageEffort: localSettings.codexImageEffort ?? '', apiTextModel: localSettings.apiTextModel ?? '', apiEffort: localSettings.apiEffort ?? '', codexBin: localSettings.codexBin ?? '', claudeBin: localSettings.claudeBin ?? '', agyBin: localSettings.agyBin ?? '', sttProvider: localSettings.sttProvider ?? '', geminiSttModel: localSettings.geminiSttModel ?? '', cleanEffort: localSettings.cleanEffort ?? '', planningEffort: localSettings.planningEffort ?? '', picturesProvider: localSettings.picturesProvider ?? '', picturesModel: localSettings.picturesModel ?? '', picturesEffort: localSettings.picturesEffort ?? '', scriptProvider: localSettings.scriptProvider ?? '', scriptModel: localSettings.scriptModel ?? '', scriptEffort: localSettings.scriptEffort ?? '', cleanProvider: localSettings.cleanProvider ?? '', cleanModel: localSettings.cleanModel ?? '', planningProvider: localSettings.planningProvider ?? '', planningModel: localSettings.planningModel ?? '', codexModel: localSettings.codexModel ?? '', grokBin: localSettings.grokBin ?? '', gflowBin: localSettings.gflowBin ?? '', ffmpegBin: localSettings.ffmpegBin ?? '', ffprobeBin: localSettings.ffprobeBin ?? '', projectsDir: localSettings.projectsDir ?? '', imageProvider: localSettings.imageProvider ?? '', openAiImageModel: localSettings.openAiImageModel ?? '', geminiImageModel: localSettings.geminiImageModel ?? '', grokModel: localSettings.grokModel ?? '', grokVideoModel: localSettings.grokVideoModel ?? '', gflowProfile: localSettings.gflowProfile ?? '', gflowVideoModel: localSettings.gflowVideoModel ?? '', magnificVideoModel: localSettings.magnificVideoModel ?? '', magnificVideoEndpoint: localSettings.magnificVideoEndpoint ?? '' } }); }));
+app.get('/api/settings', route(async (_req, res) => { const status = await systemStatus(); res.json({ ...status, overrides: { postpilotUrl: localSettings.postpilotUrl ?? '', codexImageModel: localSettings.codexImageModel ?? '', codexImageEffort: localSettings.codexImageEffort ?? '', apiTextModel: localSettings.apiTextModel ?? '', apiEffort: localSettings.apiEffort ?? '', codexBin: localSettings.codexBin ?? '', claudeBin: localSettings.claudeBin ?? '', agyBin: localSettings.agyBin ?? '', sttProvider: localSettings.sttProvider ?? '', geminiSttModel: localSettings.geminiSttModel ?? '', cleanEffort: localSettings.cleanEffort ?? '', planningEffort: localSettings.planningEffort ?? '', picturesProvider: localSettings.picturesProvider ?? '', picturesModel: localSettings.picturesModel ?? '', picturesEffort: localSettings.picturesEffort ?? '', scriptProvider: localSettings.scriptProvider ?? '', scriptModel: localSettings.scriptModel ?? '', scriptEffort: localSettings.scriptEffort ?? '', cleanProvider: localSettings.cleanProvider ?? '', cleanModel: localSettings.cleanModel ?? '', planningProvider: localSettings.planningProvider ?? '', planningModel: localSettings.planningModel ?? '', codexModel: localSettings.codexModel ?? '', grokBin: localSettings.grokBin ?? '', gflowBin: localSettings.gflowBin ?? '', ffmpegBin: localSettings.ffmpegBin ?? '', ffprobeBin: localSettings.ffprobeBin ?? '', projectsDir: localSettings.projectsDir ?? '', imageProvider: localSettings.imageProvider ?? '', openAiImageModel: localSettings.openAiImageModel ?? '', geminiImageModel: localSettings.geminiImageModel ?? '', grokModel: localSettings.grokModel ?? '', grokVideoModel: localSettings.grokVideoModel ?? '', gflowProfile: localSettings.gflowProfile ?? '', gflowVideoModel: localSettings.gflowVideoModel ?? '', magnificVideoModel: localSettings.magnificVideoModel ?? '', magnificVideoEndpoint: localSettings.magnificVideoEndpoint ?? '' } }); }));
 app.put('/api/settings', route(async (req, res) => {
   const body = req.body ?? {}; const previousProjectsDir = (await resolvedSettings()).projectsDir;
   if (typeof body.elevenLabsApiKey === 'string' && body.elevenLabsApiKey.trim()) localSettings.elevenLabsApiKey = body.elevenLabsApiKey.trim(); if (typeof body.openAiApiKey === 'string' && body.openAiApiKey.trim()) localSettings.openAiApiKey = body.openAiApiKey.trim(); if (typeof body.geminiApiKey === 'string' && body.geminiApiKey.trim()) localSettings.geminiApiKey = body.geminiApiKey.trim(); if (typeof body.magnificApiKey === 'string' && body.magnificApiKey.trim()) localSettings.magnificApiKey = body.magnificApiKey.trim(); if (typeof body.anthropicApiKey === 'string' && body.anthropicApiKey.trim()) localSettings.anthropicApiKey = body.anthropicApiKey.trim();
+  if (typeof body.postpilotUrl === 'string') localSettings.postpilotUrl = postPilotOrigin(body.postpilotUrl) || undefined;
+  if (typeof body.postpilotApiKey === 'string' && body.postpilotApiKey.trim()) localSettings.postpilotApiKey = body.postpilotApiKey.trim();
   if (typeof body.apiEffort === 'string') localSettings.apiEffort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(body.apiEffort) ? body.apiEffort : undefined; if (typeof body.imageProvider === 'string') localSettings.imageProvider = providerValue(body.imageProvider);
   if (typeof body.codexImageModel === 'string') localSettings.codexImageModel = body.codexImageModel.trim().slice(0, 80) || undefined;
   if (typeof body.codexImageEffort === 'string') localSettings.codexImageEffort = ['low', 'medium', 'high', 'xhigh'].includes(body.codexImageEffort) ? body.codexImageEffort : undefined;
@@ -2225,6 +2236,144 @@ app.post('/api/push/unsubscribe', route(async (req, res) => { await removeSubscr
 app.post('/api/projects/:id/posted', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); project.postedAt = req.body?.posted === false ? undefined : new Date().toISOString();
   await saveProject(project, false); res.json({ postedAt: project.postedAt ?? null });
+}));
+// ---- Instagram through PostPilot: each account posts to its own channel (Workspace.instagram).
+async function postPilot() {
+  const settings = await resolvedSettings();
+  if (!settings.postpilotUrl || !settings.postpilotApiKey) throw Object.assign(new Error('Instagram posting is not set up yet. Add the PostPilot address and API key in Settings.'), { status: 409 });
+  return new PostPilotClient({ url: settings.postpilotUrl, apiKey: settings.postpilotApiKey });
+}
+async function readAutoJob(project: Project) {
+  return autoJobs.get(project.id) ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
+}
+/** Reels whose upload to PostPilot is running now (one at a time per reel). */
+const instagramUploads = new Set<string>();
+async function setInstagramPost(project: Project, post: InstagramPost) {
+  const wasPublished = project.instagramPost?.status === 'published';
+  project.instagramPost = post;
+  if (post.status === 'published' && !project.postedAt) project.postedAt = new Date().toISOString();
+  await saveProject(project, false);
+  if (post.status === 'published' && !wasPublished) void notify(projectWorkspaceId(project), { title: 'Your reel is on Instagram', body: `${project.name} was posted to @${post.account}.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `instagram-${project.id}` });
+}
+/** Ask PostPilot how the post is doing (skipped when nothing can change). */
+async function refreshInstagramPost(project: Project) {
+  const current = project.instagramPost;
+  if (current?.status === 'uploading' && !instagramUploads.has(project.id)) { // the app restarted while sending
+    await setInstagramPost(project, { ...current, status: 'failed', error: 'Sending was interrupted. Try again.', updatedAt: new Date().toISOString() });
+    return project.instagramPost;
+  }
+  if (!current?.postId || !['scheduled', 'publishing'].includes(current.status)) return current;
+  try { await setInstagramPost(project, postView(await (await postPilot()).getPost(current.postId), current)); }
+  catch (error) { return { ...current, error: error instanceof Error ? error.message : String(error) }; }
+  return project.instagramPost;
+}
+app.get('/api/projects/:id/instagram', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project)); const settings = await resolvedSettings();
+  res.json({ channel: workspace.instagram ?? null, configured: Boolean(settings.postpilotUrl && settings.postpilotApiKey), post: await refreshInstagramPost(project) ?? null });
+}));
+// ---- Connecting without opening PostPilot: pair PractiReel with PostPilot (one Allow click), and
+// "Connect Instagram" for an account (PostPilot runs the Instagram login and sends the person back here).
+const connectStates = new Map<string, { kind: 'pair' | 'instagram'; expires: number; back: string; url?: string; redirectUri?: string; workspaceId?: string }>();
+function newConnectState(entry: Omit<(typeof connectStates extends Map<string, infer V> ? V : never), 'expires'>) {
+  for (const [key, value] of connectStates) if (value.expires < Date.now()) connectStates.delete(key);
+  const state = randomBytes(24).toString('base64url'); connectStates.set(state, { ...entry, expires: Date.now() + 30 * 60_000 }); return state;
+}
+function takeConnectState(state: unknown, kind: 'pair' | 'instagram') {
+  const entry = connectStates.get(String(state ?? '')); connectStates.delete(String(state ?? ''));
+  return entry && entry.kind === kind && entry.expires > Date.now() ? entry : undefined;
+}
+/** The browser's own origin (behind the Cloudflare tunnel the server cannot see it reliably). */
+function browserOrigin(value: unknown) {
+  const origin = String(value ?? ''); let url: URL;
+  try { url = new URL(origin); } catch { throw Object.assign(new Error('Missing page address.'), { status: 400 }); }
+  if (!['http:', 'https:'].includes(url.protocol)) throw Object.assign(new Error('Missing page address.'), { status: 400 });
+  return url.origin;
+}
+/** A path on this app to return to ("/#engines", "/?phone=1#reel-x"), never another site. */
+const backPath = (value: unknown) => { const text = String(value ?? '/'); return text.startsWith('/') && !text.startsWith('//') ? text : '/'; };
+const withParam = (back: string, key: string, value: string) => { const url = new URL(back, 'http://app'); url.searchParams.set(key, value); return `${url.pathname}${url.search}${url.hash}`; };
+
+app.post('/api/postpilot/pair', route(async (req, res) => {
+  requireAdmin(res);
+  const url = postPilotOrigin(req.body?.url || (await resolvedSettings()).postpilotUrl);
+  if (!url) return void res.status(400).json({ error: 'Enter the PostPilot address.' });
+  const redirectUri = `${browserOrigin(req.body?.origin)}/api/postpilot/paired`;
+  const state = newConnectState({ kind: 'pair', url, redirectUri, back: backPath(req.body?.back) });
+  res.json({ url: `${url}/api/connect/app?${new URLSearchParams({ name: 'PractiReel', redirect_uri: redirectUri, state })}` });
+}));
+app.get('/api/postpilot/paired', route(async (req, res) => {
+  const entry = takeConnectState(req.query.state, 'pair');
+  if (!entry) return void res.redirect(302, withParam('/', 'postpilot_error', 'The connection expired. Try again.'));
+  if (req.query.error || !req.query.code) return void res.redirect(302, withParam(entry.back, 'postpilot_error', 'PostPilot was not connected.'));
+  try {
+    const response = await fetch(`${entry.url}/api/connect/app/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: String(req.query.code), redirect_uri: entry.redirectUri }), signal: AbortSignal.timeout(30_000) });
+    const body = await response.json().catch(() => ({})) as { token?: string; error?: string };
+    if (!response.ok || !body.token) throw new Error(body.error || `PostPilot answered ${response.status}`);
+    localSettings.postpilotUrl = entry.url; localSettings.postpilotApiKey = body.token; await saveSettings();
+    res.redirect(302, withParam(entry.back, 'postpilot', 'connected'));
+  } catch (error) { res.redirect(302, withParam(entry.back, 'postpilot_error', error instanceof Error ? error.message : String(error))); }
+}));
+// Body: { workspaceId } (owner) or { projectId } (the reel's account), plus { origin, back }. Customers connect their own account.
+app.post('/api/instagram/connect', route(async (req, res) => {
+  const user = userOf(res); let workspaceId: string;
+  if (user.role === 'member') workspaceId = user.workspaceId!;
+  else if (typeof req.body?.projectId === 'string') workspaceId = projectWorkspaceId(getProject(req.body.projectId));
+  else workspaceId = String(req.body?.workspaceId || PERSONAL_WORKSPACE.id);
+  const data = await loadWorkspaces(); if (!data.workspaces.some((w) => w.id === workspaceId)) return void res.status(404).json({ error: 'Account not found.' });
+  const state = newConnectState({ kind: 'instagram', workspaceId, back: backPath(req.body?.back) });
+  const link = await (await postPilot()).connectInstagramLink(`${browserOrigin(req.body?.origin)}/api/instagram/connected?${new URLSearchParams({ s: state })}`);
+  res.json({ url: link });
+}));
+app.get('/api/instagram/connected', route(async (req, res) => {
+  const entry = takeConnectState(req.query.s, 'instagram');
+  if (!entry) return void res.redirect(302, withParam('/', 'instagram_error', 'The Instagram connection expired. Try again.'));
+  const handle = normalizeInstagramHandle(req.query.handle);
+  if (req.query.instagram !== 'connected' || !handle) return void res.redirect(302, withParam(entry.back, 'instagram_error', String(req.query.message || 'Instagram was not connected.').slice(0, 300)));
+  const data = await loadWorkspaces(); const workspace = updateWorkspace(data, entry.workspaceId!, { instagram: handle }); await saveWorkspaces(data);
+  res.redirect(302, withParam(entry.back, 'instagram', `@${workspace.instagram}`));
+}));
+// Body: { when: ISO time } to schedule, or { now: true } to post right away. Again on a scheduled post: move it.
+app.post('/api/projects/:id/instagram', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project));
+  if (!workspace.instagram) return void res.status(409).json({ error: isAdmin(res) ? `Set the Instagram handle for ${workspace.name} in Accounts first.` : 'Your Instagram account is not linked yet. Ask us to link it.' });
+  const client = await postPilot();
+  const now = req.body?.now === true; const scheduledFor = now ? undefined : scheduleTimeValue(req.body?.when);
+  if (instagramUploads.has(project.id)) return void res.status(409).json({ error: 'The reel is still being sent. Wait a moment.' });
+  const previous = await refreshInstagramPost(project);
+  if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) return void res.status(409).json({ error: previous.status === 'published' ? 'This reel is already on Instagram.' : 'This reel is being posted now.' });
+  const job = await readAutoJob(project);
+  if (job?.state !== 'completed' || !job.outputPath) return void res.status(409).json({ error: 'The reel is not finished yet.' });
+  if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) return void res.status(409).json({ error: 'The finished video file is missing. Make the reel again.' });
+  const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
+  const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, error: undefined, url: undefined, updatedAt: new Date().toISOString() };
+  instagramUploads.add(project.id); await setInstagramPost(project, post); res.status(202).json({ channel: account, post });
+  // The upload can take minutes, so it runs after the reply; the phone polls GET .../instagram.
+  void (async () => {
+    try {
+      // The video and cover are sent once and reused when the post is moved or tried again.
+      const videoMediaId = post.videoMediaId ?? await client.uploadFile(job.outputPath!);
+      const cover = job.package?.thumbnailPath && await fs.stat(job.package.thumbnailPath).then(() => job.package!.thumbnailPath!, () => undefined);
+      const coverMediaId = post.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
+      Object.assign(post, { videoMediaId, coverMediaId });
+      const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor };
+      // Draft first, then publish once: a timeout can never make two posts.
+      let remote = post.postId ? await client.updatePost(post.postId, input) : await client.createPost(input);
+      post.postId = remote.id;
+      if (now) remote = await client.publish(remote.id);
+      instagramUploads.delete(project.id); await setInstagramPost(project, postView(remote, post));
+    } catch (error) {
+      instagramUploads.delete(project.id);
+      await setInstagramPost(project, { ...post, status: 'failed', error: error instanceof Error ? error.message : String(error), updatedAt: new Date().toISOString() }).catch(() => undefined);
+    }
+  })();
+}));
+app.post('/api/projects/:id/instagram/cancel', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const current = await refreshInstagramPost(project);
+  if (!current?.postId || current.status !== 'scheduled') return void res.status(409).json({ error: 'There is no scheduled post to cancel.' });
+  const client = await postPilot(); const job = await readAutoJob(project);
+  await client.updatePost(current.postId, { title: reelTitle(project.name), caption: (job?.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job?.package?.hashtags), mediaId: current.videoMediaId!, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['instagram'], instagramAccount: current.account, action: 'draft' });
+  await setInstagramPost(project, { ...current, status: 'cancelled', scheduledFor: undefined, updatedAt: new Date().toISOString() });
+  res.json({ post: project.instagramPost });
 }));
 app.get('/api/projects/:id/usage', route(async (req, res) => {
   requireAdmin(res); const project = getProject(routeParam(req.params.id)); const entries = await readUsage(usageFile(project.workDir));

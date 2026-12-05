@@ -6,6 +6,7 @@ import { hashPassword, type AuthFile } from './auth.js';
 import { ENGINE_PROFILES, type EngineProfile } from './usage.js';
 import { nicheValue, type Niche } from './ideas.js';
 import { cutawaySwitchesFrom } from './cutaway-switches.js';
+import { normalizeInstagramHandle } from './postpilot.js';
 
 /**
  * Workspaces: one per account (you, your clinic, each customer). Each has an engine profile:
@@ -23,7 +24,9 @@ export type Workspace = { id: string; name: string; profile: EngineProfile; nich
   /** The account's logins may redo a finished reel from any step (owner console; owner, 2026-12-03). */
   redoSteps?: boolean;
   /** Cartoon cut-aways in this account's camera reels (owner console; owner, 2026-12-03: Pixar ~40% + stick, on for Pooja). */
-  cutaways?: import('./cutaway-switches.js').CutawaySwitches; createdAt: string };
+  cutaways?: import('./cutaway-switches.js').CutawaySwitches;
+  /** The account's Instagram handle; finished reels are scheduled to that channel through PostPilot. */
+  instagram?: string; createdAt: string };
 /** Speeds the owner can pick for an account's reels. */
 export const REEL_SPEEDS = [1, 1.05, 1.1, 1.15, 1.2];
 export const reelSpeedValue = (value: unknown) => REEL_SPEEDS.find((speed) => Math.abs(speed - Number(value)) < 0.001);
@@ -85,15 +88,22 @@ export function slug(name: string) {
   return base || `ws-${randomUUID().slice(0, 8)}`;
 }
 
-export function createWorkspace(data: WorkspaceFile, input: { name: string; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown }): Workspace {
+/** "" clears the handle; anything that is not a handle or instagram.com profile link is refused. */
+function instagramValue(value: unknown) {
+  if (value === undefined || value === null || String(value).trim() === '') return undefined;
+  const handle = normalizeInstagramHandle(value);
+  if (!handle) throw new Error('Enter the Instagram handle (e.g. @clinic) or the profile link.');
+  return handle;
+}
+export function createWorkspace(data: WorkspaceFile, input: { name: string; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; instagram?: unknown }): Workspace {
   const name = String(input.name ?? '').trim().slice(0, 80);
   if (!name) throw new Error('Give the account a name.');
   let id = slug(name); for (let n = 2; data.workspaces.some((w) => w.id === id); n += 1) id = `${slug(name)}-${n}`;
-  const workspace: Workspace = { id, name, profile: input.profile === undefined ? 'api' : profileValue(input.profile), niche: nicheValue(input.niche), reelsPerMonth: reelLimit(input.reelsPerMonth), createdAt: new Date().toISOString() };
+  const workspace: Workspace = { id, name, profile: input.profile === undefined ? 'api' : profileValue(input.profile), niche: nicheValue(input.niche), reelsPerMonth: reelLimit(input.reelsPerMonth), instagram: instagramValue(input.instagram), createdAt: new Date().toISOString() };
   data.workspaces.push(workspace);
   return workspace;
 }
-export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; cutaways?: unknown }) {
+export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; cutaways?: unknown; instagram?: unknown }) {
   const workspace = data.workspaces.find((w) => w.id === id); if (!workspace) throw new Error('Account not found.');
   if (typeof patch.name === 'string' && patch.name.trim()) workspace.name = patch.name.trim().slice(0, 80);
   if (patch.profile !== undefined) workspace.profile = profileValue(patch.profile);
@@ -104,6 +114,7 @@ export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?:
   if (patch.cutaways !== undefined) workspace.cutaways = cutawaySwitchesFrom(patch.cutaways); // both off -> undefined
   if (typeof patch.renderOn === 'string') { if (!/^(hub|auto|node-[a-z0-9-]{1,40})$/.test(patch.renderOn)) throw new Error('Unknown computer.'); workspace.renderOn = patch.renderOn === 'hub' ? undefined : patch.renderOn; }
   if (patch.reelSpeed !== undefined) { const speed = reelSpeedValue(patch.reelSpeed); if (!speed) throw new Error(`Speed must be one of ${REEL_SPEEDS.join(', ')}.`); workspace.reelSpeed = speed; }
+  if (patch.instagram !== undefined) workspace.instagram = instagramValue(patch.instagram);
   return workspace;
 }
 /** Empty / 0 / invalid means no monthly limit. */
@@ -147,6 +158,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (pathname === '/api/push/key' && method === 'GET') return { allowed: true };
   if ((pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe') && method === 'POST') return { allowed: true };
   if (pathname === '/api/uploads' && method === 'POST') return { allowed: true };
+  if (pathname === '/api/instagram/connect' && method === 'POST') return { allowed: true };
   if (/^\/api\/uploads\/[^/]+$/.test(pathname) && (method === 'GET' || method === 'PUT')) return { allowed: true };
   if (pathname === '/api/projects' && method === 'GET') return { allowed: true };
   if (pathname === '/api/director/voice-note' && method === 'POST') return { allowed: true }; // "Tell the director" voice note
@@ -162,6 +174,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
     || (/^\/auto\/(feedback|feedback\/apply|scenes\/redo)$/.test(rest) && method === 'POST') // "Tell us what to change", "Redo scenes" (the server checks the account's redo switch)
     || (/^\/auto\/scenes(\/[a-z0-9-]+\/thumb)?$/i.test(rest) && method === 'GET')
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
+    || (rest === '/instagram' && (method === 'GET' || method === 'POST')) || (rest === '/instagram/cancel' && method === 'POST')
     || (/^\/exports\/[^/]+$/.test(rest) && method === 'GET')
     || (rest === '/guide.pdf' && method === 'GET')
     || (/^\/stick(\/[a-z-]+(\/[^/]+)?)?$/.test(rest) && ['GET', 'PUT', 'POST', 'DELETE'].includes(method));

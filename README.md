@@ -36,6 +36,15 @@ The reel uses the Cinematic look (set, camera, yellow tags, captions, music and 
 
 The runner reuses completed voice takes, saves an editable stick draft and caption timings, and renders through the standard Stick Reel renderer. Each run creates a new project under `~/VideoCleaner/projects`. An optional second argument selects a different projects directory. The final video is in the project's `exports/vackachan-jithu.mp4`.
 
+## Post to each account's Instagram (PostPilot)
+
+A finished reel can be scheduled (or posted now) to the account's own Instagram from the reel screen. Publishing runs in PostPilot (our Cloudflare scheduler, `postpilot-react`), so this computer can be off at the posting time. Nobody needs to open PostPilot:
+
+1. Owner console → **AI engines → Instagram posting** → PostPilot address → **Connect PostPilot** → Allow (once; PractiReel receives its own API key).
+2. Owner console → customer → **Instagram → Connect Instagram** (or the customer taps **Connect Instagram** on a finished reel) → sign in to that Instagram account. PostPilot runs the Instagram login and sends you back here with the account linked.
+
+The Instagram account must be Business/Creator and, while the Meta app is in Development mode, an accepted Instagram tester. The video, cover and caption + hashtags are sent; the reel shows Scheduled / Posted and is marked posted automatically (`server/postpilot.ts`). Customer logins can schedule only to their own account's channel.
+
 ## Remote access (Cloudflare tunnel)
 
 Run the production build as a user service and expose it through a Cloudflare tunnel; requests that do not come from this computer need a login:

@@ -117,6 +117,7 @@ function App() {
   const [codexModels, setCodexModels] = useState<import('./api').ModelOption[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsForm, setSettingsForm] = useState({
+    postpilotUrl: '', postpilotApiKey: '',
     elevenLabsApiKey: '', openAiApiKey: '', geminiApiKey: '', magnificApiKey: '', anthropicApiKey: '', apiTextModel: '', apiEffort: '', imageProvider: 'chatgpt-browser', codexImageModel: '', codexImageEffort: '', sttProvider: '', geminiSttModel: '', cleanEffort: '', planningEffort: '', picturesProvider: '', picturesModel: '', picturesEffort: '',
     openAiImageModel: '', geminiImageModel: '', grokModel: '', grokVideoModel: '', gflowProfile: '', gflowVideoModel: '', magnificVideoModel: '', magnificVideoEndpoint: '',
     codexBin: '', claudeBin: '', agyBin: '', cleanProvider: 'claude-cli', cleanModel: '', planningProvider: 'claude-cli', planningModel: '', codexModel: '', grokBin: '', gflowBin: '', ffmpegBin: '', ffprobeBin: '', projectsDir: '',
@@ -217,7 +218,7 @@ function App() {
       void refreshCodexModels();
       const provider = result.overrides?.imageProvider || result.imageProvider || 'chatgpt-browser';
       setSettingsForm((current) => ({
-        ...current, imageProvider: provider, codexImageModel: result.overrides?.codexImageModel ?? '', codexImageEffort: result.overrides?.codexImageEffort ?? '', apiTextModel: result.overrides?.apiTextModel ?? '', apiEffort: result.overrides?.apiEffort ?? '', sttProvider: result.overrides?.sttProvider ?? '', geminiSttModel: result.overrides?.geminiSttModel ?? '',
+        ...current, imageProvider: provider, postpilotUrl: result.overrides?.postpilotUrl ?? '', codexImageModel: result.overrides?.codexImageModel ?? '', codexImageEffort: result.overrides?.codexImageEffort ?? '', apiTextModel: result.overrides?.apiTextModel ?? '', apiEffort: result.overrides?.apiEffort ?? '', sttProvider: result.overrides?.sttProvider ?? '', geminiSttModel: result.overrides?.geminiSttModel ?? '',
         cleanEffort: result.overrides?.cleanEffort ?? '', planningEffort: result.overrides?.planningEffort ?? '', picturesProvider: result.overrides?.picturesProvider ?? '', picturesModel: result.overrides?.picturesModel ?? '', picturesEffort: result.overrides?.picturesEffort ?? '',
         cleanProvider: result.overrides?.cleanProvider || result.textModels.clean.provider, cleanModel: result.overrides?.cleanModel ?? result.textModels.clean.model,
         planningProvider: result.overrides?.planningProvider || result.textModels.planning.provider, planningModel: result.overrides?.planningModel ?? result.textModels.planning.model,
@@ -241,7 +242,7 @@ function App() {
   async function saveSettings() {
     await action('Saving local settings…', async () => {
       const result = await api.saveSettings(settingsForm); setSystem(result);
-      setSettingsForm((current) => ({ ...current, elevenLabsApiKey: '', openAiApiKey: '', geminiApiKey: '', magnificApiKey: '', anthropicApiKey: '' }));
+      setSettingsForm((current) => ({ ...current, elevenLabsApiKey: '', openAiApiKey: '', geminiApiKey: '', magnificApiKey: '', anthropicApiKey: '', postpilotApiKey: '' }));
       setBrollSettings((current) => ({ ...current, provider: result.imageProvider }));
       await refreshAgyModels();
       await refreshCodexModels();
@@ -811,6 +812,9 @@ function SettingsPanel({ system, form, setForm, save, refresh, agyModels, codexM
       <label>Pictures effort<select value={form.picturesEffort} onChange={(e) => setForm({ ...form, picturesEffort: e.target.value })}><option value="">Default (medium)</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra high</option><option value="max">Max</option></select></label>
       <label>Transcription<select value={form.sttProvider} onChange={(e) => setForm({ ...form, sttProvider: e.target.value })}><option value="">Default ({system?.transcription?.provider === 'elevenlabs' ? 'ElevenLabs' : 'Gemini'})</option><option value="gemini">Gemini · Malayalam + English</option><option value="elevenlabs">ElevenLabs Scribe</option></select></label>
       <label>ElevenLabs API key<input type="password" value={form.elevenLabsApiKey} onChange={(e) => setForm({ ...form, elevenLabsApiKey: e.target.value })} placeholder={system?.elevenLabs.configured ? 'Configured — enter only to replace' : 'xi-…'} /></label>
+      <div className="settingsSection wide"><strong>Instagram posting (PostPilot)</strong><small>Finished reels are scheduled to each account's own Instagram through PostPilot. Easiest: owner console → AI engines → Connect PostPilot, then Connect Instagram on each customer. A key pasted here works too.</small></div>
+      <label>PostPilot address<input value={form.postpilotUrl} onChange={(e) => setForm({ ...form, postpilotUrl: e.target.value })} placeholder="https://postpilot.example.workers.dev" /></label>
+      <label>PostPilot API key<input type="password" value={form.postpilotApiKey} onChange={(e) => setForm({ ...form, postpilotApiKey: e.target.value })} placeholder={system?.postpilot?.keySaved ? 'Configured — enter only to replace' : 'ppk_…'} /></label>
       <div className="settingsSection wide"><strong>API engines (customer accounts)</strong><small>Accounts set to "API keys" in Accounts always use these for cleaning, planning and the caption, and Gemini for pictures. In-house accounts keep the engines above.</small></div>
       <label>Claude API key<input type="password" value={form.anthropicApiKey} onChange={(e) => setForm({ ...form, anthropicApiKey: e.target.value })} placeholder={system?.apiEngines?.anthropic.configured ? 'Configured — enter only to replace' : 'sk-ant-…'} /></label>
       <label>Claude API model<input value={form.apiTextModel} onChange={(e) => setForm({ ...form, apiTextModel: e.target.value })} placeholder={system?.apiEngines?.anthropic.model || 'claude-opus-5-5'} /></label>
