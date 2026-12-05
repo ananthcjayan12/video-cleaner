@@ -301,6 +301,7 @@ function CustomerPage({ data, id, act }: { data: ConsoleData; id: string; act: (
       ))}</div>
       {tab === 'overview' && <div className="oc-grid two">
         <PlanCard workspace={workspace} act={act} />
+        <InstagramCard workspace={workspace} act={act} />
         <EnginesCard workspace={workspace} allowed={data.allowedProfiles} act={act} />
         <UsageCard workspace={workspace} />
         {workspace.id !== 'personal' && <LoginsCard workspace={workspace} act={act} />}
@@ -314,6 +315,20 @@ function CustomerPage({ data, id, act }: { data: ConsoleData; id: string; act: (
       </section>}
       {tab === 'logins' && (workspace.id === 'personal' ? <p className="oc-empty">Your own account uses your owner login.</p> : <LoginsCard workspace={workspace} act={act} />)}
     </>
+  );
+}
+
+/** The account's Instagram channel: finished reels are scheduled there through PostPilot. */
+function InstagramCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
+  const [handle, setHandle] = useState(workspace.instagram ?? '');
+  useEffect(() => setHandle(workspace.instagram ?? ''), [workspace.instagram]);
+  const save = () => { if (handle.trim() !== (workspace.instagram ?? '')) void act(async () => { const saved = await api.updateWorkspace(workspace.id, { instagram: handle.trim() }); return saved.instagram ? `${workspace.name} posts to @${saved.instagram}.` : `Instagram unlinked from ${workspace.name}.`; }); };
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head"><h2>Instagram</h2><small className="oc-muted">{workspace.instagram ? `@${workspace.instagram}` : 'Not linked'}</small></div>
+      <label className="oc-inline">Handle or profile link<input className="wide" value={handle} placeholder="@clinic or https://instagram.com/clinic" onChange={(e) => setHandle(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} /></label>
+      <p className="oc-muted">Finished reels can be scheduled to this account. Connect the same account once in PostPilot → Accounts → Add Instagram account.</p>
+    </section>
   );
 }
 

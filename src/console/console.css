@@ -137,6 +137,7 @@ body:has(.oc) { background: #F5F7F6; }
 .oc-kv strong { font-size: 18px; font-variant-numeric: tabular-nums; }
 .oc-inline { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; color: var(--muted); }
 .oc-inline input { width: 110px; }
+.oc-inline input.wide { width: auto; flex: 1; min-width: 0; max-width: 260px; }
 .oc-segment { display: grid; grid-template-columns: 1fr 1fr; border: 1.5px solid var(--line); border-radius: 12px; padding: 4px; gap: 4px; }
 .oc-segment button { padding: 9px; border-radius: 9px; font-weight: 700; color: var(--muted); }
 .oc-segment button.on { background: var(--teal); color: #fff; }

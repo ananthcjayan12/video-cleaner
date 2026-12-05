@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type AutoJob, type AutoReview, type Me, type Project, type ReelLook } from '../api';
+import { api, type AutoJob, type AutoReview, type InstagramState, type Me, type Project, type ReelLook } from '../api';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
 import { CostLine } from '../Accounts';
 import { go } from './PhoneApp';
@@ -217,10 +217,79 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
           <textarea className="pr-caption tags" rows={2} value={tags} onChange={(e) => setTags(e.target.value)} onBlur={() => void saveCaption()} aria-label="Hashtags" />
         </div>
       )}
+      <InstagramPanel id={id} me={me} beforePost={saveCaption} onToast={onToast} onPosted={() => { void api.listProjects().then((list) => { const next = list.find((p) => p.id === id); if (next) onProject(next); }).catch(() => undefined); onChanged(); }} />
       {project?.postedAt ? <button type="button" className="pr-btn text" onClick={() => void posted(false)}>Not posted yet? Undo</button>
         : <button type="button" className="pr-btn block" onClick={() => void posted(true)}>I've posted it</button>}
       {me?.role === 'admin' && <CostLine cost={job.cost} />}
     </>
+  );
+}
+
+/** Tomorrow 7 pm local, as a datetime-local value: a good default slot for clinic reels. */
+function defaultSlot() { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(19, 0, 0, 0); return localInput(d); }
+const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const when = (iso?: string) => iso ? new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+
+/** Schedule the finished reel on the account's own Instagram (through PostPilot), or post it now. */
+function InstagramPanel({ id, me, beforePost, onToast, onPosted }: { id: string; me: Me | null; beforePost: () => Promise<void>; onToast: (text: string) => void; onPosted: () => void }) {
+  const [state, setState] = useState<InstagramState | null>(null);
+  const [slot, setSlot] = useState(defaultSlot);
+  const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const status = state?.post?.status;
+  useEffect(() => { let cancelled = false; api.instagram(id).then((s) => { if (!cancelled) setState(s); }).catch(() => undefined); return () => { cancelled = true; }; }, [id]);
+  // Follow the upload and the posting; a scheduled post is checked now and then.
+  useEffect(() => {
+    if (status !== 'uploading' && status !== 'publishing' && status !== 'scheduled') return;
+    const timer = window.setInterval(() => void api.instagram(id).then((next) => { setState(next); if (next.post?.status === 'published') { onToast(`Posted to @${next.post.account}`); onPosted(); } }).catch(() => undefined), status === 'scheduled' ? 60_000 : 4_000);
+    return () => window.clearInterval(timer);
+  }, [id, status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const admin = me?.role === 'admin';
+  if (!state) return null;
+  if (!state.configured || !state.channel) return admin ? <p className="pr-info">{!state.configured ? 'To schedule reels on Instagram, add the PostPilot address and API key in Settings.' : 'Link this account\'s Instagram in Accounts to schedule reels.'}</p> : null;
+  async function send(body: { when: string } | { now: true }) {
+    setBusy(true);
+    try {
+      await beforePost().catch(() => undefined);
+      const result = await api.postToInstagram(id, body);
+      setState((current) => current && { ...current, post: result.post }); setMoving(false);
+      onToast('now' in body ? 'Sending to Instagram…' : `Scheduled for ${when(body.when)}`);
+    } catch (error) { onToast(error instanceof Error ? error.message : String(error)); }
+    finally { setBusy(false); }
+  }
+  async function cancel() {
+    setBusy(true);
+    try { const result = await api.cancelInstagram(id); setState((current) => current && { ...current, post: result.post }); onToast('Schedule cancelled'); }
+    catch (error) { onToast(error instanceof Error ? error.message : String(error)); }
+    finally { setBusy(false); }
+  }
+  const post = state.post;
+  const picker = (
+    <>
+      <label className="pr-label" htmlFor={`ig-${id}`}>Post on</label>
+      <input id={`ig-${id}`} className="pr-input" type="datetime-local" value={slot} min={localInput(new Date(Date.now() + 5 * 60000))} onChange={(e) => setSlot(e.target.value)} disabled={busy} />
+      <div className="pr-grid2">
+        <button type="button" className="pr-btn primary" disabled={busy || !slot} onClick={() => void send({ when: new Date(slot).toISOString() })}>{busy ? 'Sending…' : 'Schedule'}</button>
+        <button type="button" className="pr-btn" disabled={busy} onClick={() => { if (window.confirm(`Post this reel to @${state.channel} now?`)) void send({ now: true }); }}>Post now</button>
+      </div>
+    </>
+  );
+  return (
+    <div className="pr-card">
+      <span className="pr-label">Instagram · @{state.channel}</span>
+      {status === 'published' && <p className="pr-info">✓ On Instagram{post?.url ? <> · <a href={post.url} target="_blank" rel="noreferrer">Open post</a></> : null}</p>}
+      {status === 'uploading' && <p className="pr-info">Sending the reel… this can take a minute.</p>}
+      {status === 'publishing' && <p className="pr-info">Posting to Instagram now…</p>}
+      {status === 'scheduled' && <>
+        <p className="pr-info">Scheduled for <strong>{when(post?.scheduledFor)}</strong>. It posts by itself; you can close the app.</p>
+        {moving ? picker : <div className="pr-grid2">
+          <button type="button" className="pr-btn" disabled={busy} onClick={() => { if (post?.scheduledFor) setSlot(localInput(new Date(post.scheduledFor))); setMoving(true); }}>Change time</button>
+          <button type="button" className="pr-btn" disabled={busy} onClick={() => void cancel()}>Cancel</button>
+        </div>}
+      </>}
+      {(status === 'failed' || status === 'partial') && <p className="pr-error">{post?.error || 'Instagram did not take the reel.'} You can try again.</p>}
+      {(!post || status === 'failed' || status === 'cancelled' || status === 'draft') && picker}
+    </div>
   );
 }
 

@@ -123,6 +123,7 @@ body:has(.pr) { background: #F5F7F6; }
 .pr-caption { width: 100%; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; resize: vertical; background: var(--card); font-size: 15px; line-height: 1.5; }
 .pr-caption.tags { color: var(--teal); }
 .pr-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
+.pr-input { border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; font-weight: 500; font-size: 16px; width: 100%; min-height: 48px; }
 .pr-field input, .pr-field select, .pr-field textarea { border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; background: var(--card); font-weight: 500; font-size: 16px; width: 100%; }
 .pr-frames { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .pr-frames button { flex: none; width: 64px; height: 86px; border-radius: 10px; border: 3px solid transparent; padding: 0; overflow: hidden; background: var(--sunk); }

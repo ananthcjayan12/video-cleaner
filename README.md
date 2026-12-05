@@ -22,6 +22,17 @@ The home screen shows only **Make my reel**: pick a length (Auto/30/45/60/90 s) 
 
 The old step-by-step editor is hidden; open it with `?advanced=1` (and `?advanced=0` to hide it again). Settings → **AI engines** sets provider, model and effort per task (cleaning, planning, pictures in Chrome), like story-reels.
 
+## Post to each account's Instagram (PostPilot)
+
+A finished reel can be scheduled (or posted now) to the account's own Instagram from the reel screen. Publishing runs in PostPilot (our Cloudflare scheduler, `postpilot-react`), so this computer can be off at the posting time.
+
+1. PostPilot → **Accounts → Instagram channels → Add Instagram account**, once per clinic (sign in as that Instagram account when asked).
+2. PostPilot → **Settings → External API access** → make a key.
+3. Here: **Settings → Instagram posting** → PostPilot address + key (or `POSTPILOT_URL` / `POSTPILOT_API_KEY`).
+4. Owner console → the account → **Instagram** → handle or profile link (e.g. `https://www.instagram.com/drpoojasatheesh`).
+
+The video, cover and caption + hashtags are sent; the reel shows Scheduled / Posted and is marked posted automatically (`server/postpilot.ts`). Customer logins can schedule only to their own account's channel.
+
 ## Remote access (Cloudflare tunnel)
 
 Run the production build as a user service and expose it through a Cloudflare tunnel; requests that do not come from this computer need a login:
