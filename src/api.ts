@@ -275,7 +275,7 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   /** "Voice-over + clips": the upload is her voice-over; Gemini edits the media onto it. */
   narrated?: boolean;
   /** Also make the PDF guide the reel promises (field-manual design); the reel shows it scrolling where it is mentioned. */
-  guide?: boolean };
+  guide?: boolean | 'auto' };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = { state: 'running' | 'ready' | 'failed'; error?: string; frames: string[]; frame: number; lines: string[]; label: string; badges: ThumbnailBadge[]; caption: string; hashtags: string[]; thumbnailUrl?: string; thumbnailDownloadUrl?: string };
 export type PackageEdit = Partial<Pick<ReelPackage, 'frame' | 'lines' | 'label' | 'badges' | 'caption' | 'hashtags'>>;
@@ -315,7 +315,9 @@ export type FreeGuide = {
   title?: string; slug?: string; url?: string; pdfUrl?: string; publishedAt?: number; revisions?: string[]; previewUrl?: string; pdfPreviewUrl?: string;
 };
 export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; note: string }> };
-export type AutoJob = { look?: ReelLook; guideUrl?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
+/** A reel's free PDF and its page on catalogue.srshti.co.in (server/catalogue.ts). */
+export type ReelGuide = { hasPdf: boolean; commonKeyword?: string; status?: 'making' | 'ready' | 'failed'; hasOriginal?: boolean; title?: string; keyword?: string; uploaded?: boolean; pdfUrl?: string; link?: string; pdfLink?: string; hubUrl?: string; stale?: boolean; error?: string };
+export type AutoJob = { look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
 export const api = {
   me: () => request<Me>('/api/me'),
@@ -333,6 +335,10 @@ export const api = {
   createGuidePdf: (file: File, notes: string) => request<FreeGuide>(`/api/admin/guides?name=${encodeURIComponent(file.name)}&notes=${encodeURIComponent(notes)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/pdf' } }),
   reviseGuide: (id: string, feedback: string) => request<FreeGuide>(`/api/admin/guides/${id}/revise`, { method: 'POST', body: JSON.stringify({ feedback }) }),
   stopGuide: (id: string) => request<{ ok: boolean }>(`/api/admin/guides/${id}/stop`, { method: 'POST' }),
+  reelGuide: (id: string) => request<ReelGuide>(`/api/projects/${id}/guide`),
+  publishReelGuide: (id: string, keyword?: string) => request<ReelGuide>(`/api/projects/${id}/guide/publish`, { method: 'POST', body: JSON.stringify({ keyword }) }),
+  redesignReelGuide: (id: string) => request<ReelGuide>(`/api/projects/${id}/guide/redesign`, { method: 'POST', body: '{}' }),
+  uploadReelGuide: (id: string, file: File, keyword: string) => request<ReelGuide>(`/api/projects/${id}/guide/upload?keyword=${encodeURIComponent(keyword)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/pdf' } }),
   publishGuide: (id: string) => request<FreeGuide>(`/api/admin/guides/${id}/publish`, { method: 'POST' }),
   deleteGuide: (id: string) => request<{ ok: boolean }>(`/api/admin/guides/${id}`, { method: 'DELETE' }),
   addComputer: (name: string) => request<{ node: { id: string; name: string }; token: string }>('/api/admin/computers', { method: 'POST', body: JSON.stringify({ name }) }),
@@ -378,7 +384,7 @@ export const api = {
   previewVoice: (body: { voice?: string; voiceStyle?: string; line?: string }) => request<{ url: string }>('/api/stick/voice-preview', { method: 'POST', body: JSON.stringify(body) }),
   duoDraft: (projectId: string, narrationId: string) => request<{ draft: unknown }>('/api/stick/duo-draft', { method: 'POST', body: JSON.stringify({ projectId, narrationId }) }),
   narrate: (script: StickScript, myVoice = false) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(myVoice ? { myVoice: true } : {}) }) }),
-  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { count: number }; broll: { on: boolean }; stick: { maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean }) =>
+  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { count: number }; broll: { on: boolean }; stick: { maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean | 'auto' }) =>
     request<{ projectId: string }>('/api/stick/hybrid', { method: 'POST', body: JSON.stringify(body) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),

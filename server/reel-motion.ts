@@ -13,6 +13,7 @@
  *
  * The plan stores word ids; timeTheMotion() turns it into times on the edited reel once the cut is final.
  */
+import { FREEBIE_KEYWORD } from './freebie.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { closingFollowAsk, editedTime, type EditRange } from './auto-reel.js';
@@ -150,8 +151,8 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     '- punches: 2-5 punch boxes, each 1-4 words or a number (English in capitals, or short Malayalam) slammed in on the wordId where that idea is said, at least 4 s apart and not near a graphic.',
     '- kicks: 4-8 quick camera punch-ins on punchline words that have no graphic or punch box, at least 2 s apart. sfx may be "" for a silent kick.',
     isBusiness
-      ? '- cta: when the speaker asks viewers to comment a keyword (e.g. "CALLER", "STOCK", "HIRE", "MARGIN", "BRAIN", "TRUST", "XRAY", "BOSS"), follow, save or message: wordId where they ask, keyword in capitals, line: what they get, max 26 characters. If they do not ask, wordId "".'
-      : '- cta: when she asks viewers to comment a word, follow, save, share or message: wordId where she asks, keyword (the word to comment, e.g. "CLEAN", or "FOLLOW"), line: what they get, max 26 characters. If she does not ask, wordId "".',
+      ? `- cta: when the speaker asks viewers to comment a keyword (our reels use "${FREEBIE_KEYWORD}" for the free PDF), follow, save or message: wordId where they ask, keyword in capitals (the word they say),`+' line: what they get, max 26 characters. If they do not ask, wordId "".'
+      : `- cta: when she asks viewers to comment a word, follow, save, share or message: wordId where she asks, keyword (the word to comment, e.g. "${FREEBIE_KEYWORD}", or "FOLLOW"), line: what they get, max 26 characters. If she does not ask, wordId "".`,
     ...(mascots.length ? [`  mascot: the clinic's caricature end screen (the doctor's cartoon with the tooth mascot), shown over her closing follow/subscribe line at the very end, with nothing over it: the clip that fits the reel's ending best: ${mascots.map((m) => `"${m.id}" (${m.useWhen})`).join('; ')}. Never put it over her talk.`] : []),
     ...(freebies.length ? [
       `- pdf: the clinic's free PDFs: ${freebies.map((f) => `"${f.keyword}" = ${f.title} (${f.about})`).join('; ')}.`,

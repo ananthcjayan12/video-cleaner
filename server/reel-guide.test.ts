@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanGuide, coverTitle, guideFileName, guideHtml, guidePrompt, instagramHandle } from './reel-guide.js';
+import { cleanGuide, coverTitle, guideFileName, guideHtml, guidePrompt, instagramHandle, promisesFreebie } from './reel-guide.js';
 
 const raw = {
   keyword: 'pdf!', label: 'FREE GUIDE · 3 STEPS', title: 'The 10 questions', subtitle: 'Find them, answer them', coverLine: 'Reply ആണ് late',
@@ -27,6 +27,9 @@ test('guide: the AI answer is cleaned (keyword, step prefixes, bad screens, empt
   assert.deepEqual(g.sections.map((s) => s.heading), ['Example', 'Doubts']);
   assert.equal(cleanGuide({}, 'Fallback').title, 'Fallback');
   assert.equal(cleanGuide({}, 'x').keyword, 'PDF');
+  // A too-long line ends on a whole word, never "…3 hours to the cli".
+  const long = cleanGuide({ stat: { value: '6 months', text: 'is how long a family from Wayanad had been watching the doctor\'s reels. Then they travelled 3 hours to the clinic.' } }, 'x').stat.text;
+  assert.ok(long.length <= 110); assert.match(long, /to the…$|hours…$|to…$/); assert.doesNotMatch(long, /cli…$/);
 });
 
 test('guide: carousel HTML has the cover, a page per step, the copyable prompt and escaped text', () => {
@@ -50,5 +53,29 @@ test('guide: cover sticker, file names and the prompt', () => {
   assert.equal(instagramHandle('@dr.smile_'), '@dr.smile_'); assert.equal(instagramHandle('not a handle!'), '');
   assert.equal(guideFileName('10 Questions: Your Customers!'), '10-Questions-Your-Customers.pdf');
   const prompt = guidePrompt({ talk: 'മൂന്ന് step', title: 'T', author: 'A', keyword: 'PDF' });
-  assert.match(prompt, /Android and iPhone/); assert.match(prompt, /the reel uses "PDF"/); assert.match(prompt, /മൂന്ന് step/);
+  assert.match(prompt, /Android and iPhone/); assert.match(prompt, /"PDF" exactly/); assert.match(prompt, /മൂന്ന് step/);
+  // Every reel uses the one comment word (server/freebie.ts) unless an older reel asked for another.
+  assert.match(guidePrompt({ talk: 'x', title: 'T', author: 'A' }), /"PDF" exactly/);
+  assert.match(guidePrompt({ talk: 'x', title: 'T', author: 'A', keyword: 'PLAN' }), /"PLAN" exactly/);
+});
+
+test('guide: catalogue address from the title', async () => {
+  const { guideSlug } = await import('./catalogue.js');
+  assert.equal(guideSlug('10 Questions Your Customers Always Ask PDF'), '10-questions-your-customers-always-ask');
+  assert.equal(guideSlug('Café: ചോദ്യം & tips!'), 'cafe-tips');
+  assert.equal(guideSlug('ചോദ്യം'), 'guide');
+  assert.ok(guideSlug('word '.repeat(40)).length <= 60);
+  const { whoSlug } = await import('./catalogue.js');
+  assert.equal(whoSlug('jithu'), 'jithu'); assert.equal(whoSlug('Smile Craft Dental'), 'smile-craft-dental');
+  assert.equal(whoSlug('guides'), 'guides-page'); // never one of the catalogue's own paths
+});
+
+test('guide: which reels promise a freebie for a comment', () => {
+  assert.ok(promisesFreebie('Full checklist വേണമെങ്കിൽ "Reel" എന്ന് comment ചെയ്യൂ'));
+  assert.ok(promisesFreebie('ഈ നാല് steps plan വേണമെങ്കിൽ comment-ൽ "Plan" എന്ന് ഇടൂ.'));
+  assert.ok(promisesFreebie("Comment PDF and I'll send it to you"));
+  assert.ok(!promisesFreebie('Comment your number below.'));
+  assert.ok(!promisesFreebie('No ask in this one, just follow for more.'));
+  assert.match(guidePrompt({ talk: '', title: 'T', author: 'A', source: 'Step 1 Focus' }), /THE CREATOR'S PDF \(its text\):\nStep 1 Focus/);
+  assert.doesNotMatch(guidePrompt({ talk: 'x', title: 'T', author: 'A' }), /CREATOR'S PDF/);
 });

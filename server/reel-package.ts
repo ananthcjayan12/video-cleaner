@@ -1,3 +1,4 @@
+import { CAPTION_GROWTH_RULES } from './freebie.js';
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -70,6 +71,8 @@ POST CAPTION:
   Then 2-5 short lines with the key point(s) from the talk, and a last line that asks a question or invites a save/share. Line breaks between lines. 0-3 emoji in total. No hashtags here.
 - hashtags: 6-10 relevant hashtags without spaces, each starting with #, mixing broad and niche (English, plus Malayalam-audience tags like #malayalam where they fit).
 
+${CAPTION_GROWTH_RULES}
+
 RULES: only claims the speaker actually makes; no invented numbers; no "guaranteed", "best", "painless", "100%" or miracle promises; no clickbait that the reel does not pay off.${field ? `\n\n${field}` : ''}${notes ? `\n\nTHE OWNER ASKED FOR THIS (follow it): ${notes}` : ''}`;
 }
 
@@ -109,6 +112,8 @@ POST CAPTION:
 - caption: the text posted under the reel, in the reel's language: Malayalam words in Malayalam script and English words in English letters (as people write them). First line is a scroll-stopping hook${duo ? ' that plays on the joke (a Vackachan-style line works well)' : ''}.
   Then 2-5 short lines with the key tip(s) from the reel, and a last line that asks a question or invites a save/share${duo ? ' or a tag ("tag your achayan")' : ''}. Line breaks between lines. 0-3 emoji in total. No hashtags here.
 - hashtags: 6-10 relevant hashtags without spaces, each starting with #, mixing broad and niche (English, plus Malayalam-audience tags like #malayalam${duo ? ', #malayalamcomedy' : ''} where they fit).
+
+${CAPTION_GROWTH_RULES}
 
 RULES: only claims the reel actually makes; no invented numbers; no "guaranteed", "best", "painless", "100%" or miracle promises; no patient names.${field ? `\n\n${field}` : ''}${notes ? `\n\nTHE OWNER ASKED FOR THIS (follow it): ${notes}` : ''}`;
 }

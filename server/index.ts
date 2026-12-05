@@ -108,7 +108,9 @@ import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHe
 import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, readCookie, SESSION_COOKIE, SESSION_DAYS, verifySession } from './auth.js';
 import { cutOwnVideoPart, planOwnVideos, type OwnVideoPart } from './own-videos.js';
 import { narrationPlaceholder, placeShots, planMontage, renderMontage, type MontageItem, type PlacedShot } from './montage.js';
-import { guideFileName, guidePdf, makeReelGuide, reelGuideFreebie } from './reel-guide.js';
+import { guideDir as reelGuideDir, guideFileName, guidePdf, makeReelGuide, promisesFreebie, reelGuideFreebie } from './reel-guide.js';
+import { FREEBIE_KEYWORD } from './freebie.js';
+import { guideContent, originalGuidePdf, publishReelGuide, publishedGuide, readOriginalGuide, saveOriginalGuide, useOriginalAsGuide, whoSlug } from './catalogue.js';
 import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedbackNote } from './reel-feedback.js';
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
@@ -1016,6 +1018,136 @@ app.get('/api/projects/:id/guide.pdf', route(async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-cache'); // it can be made again under the same name
   if (req.query.inline) { res.setHeader('Content-Type', 'application/pdf'); return void res.sendFile(file); }
   res.download(file, guideFileName(title || project.name));
+}));
+
+/**
+ * Who a reel's PDF belongs to: its signer, the Instagram it asks to follow, and whose freebie page it goes on
+ * (catalogue.srshti.co.in/jithu for Jithu's reels, /ananthu for the owner's own account, else the clinic's account).
+ */
+async function guideSigner(project: Project) {
+  const workspaceId = projectWorkspaceId(project);
+  const [clinic, workspace, persona] = await Promise.all([loadClinic(workspaceId).catch(() => ({} as Awaited<ReturnType<typeof loadClinic>>)), workspaceFor(workspaceId), thumbPersonaFor(project)]);
+  return { who: whoSlug(persona?.id || workspaceId), author: persona?.name || clinic.doctorName || clinic.clinicName || workspace.name || 'PractiReel', instagram: persona?.instagram || clinic.instagram };
+}
+/** The reel's Instagram cover, so people on the PDF page see which reel it is: the pose thumbnail, else the cover. */
+async function reelCoverFile(project: Project) {
+  const thumb = await loadStickThumb(project).catch(() => null);
+  const job = await loadAutoJob(project).catch(() => null);
+  const candidates = [thumb?.state === 'ready' && thumb.file ? path.join(exportsDir(project), thumb.file) : '', job?.package?.thumbnailPath ?? '', path.join(exportsDir(project), 'stick-cover.jpg')];
+  for (const file of candidates) if (file && (await fs.stat(file).catch(() => null))?.isFile()) return file;
+  return null;
+}
+async function publishGuideFor(project: Project, log: (line: string) => void, keyword?: string, cover?: string) {
+  const signer = await guideSigner(project); const content = await guideContent(project.workDir);
+  const link = await publishReelGuide({ workDir: project.workDir, owner: project.id, ...signer, log,
+    reel: { keyword: keyword ?? (await publishedGuide(project.workDir))?.keyword ?? String(content.keyword ?? ''), title: project.name, cover: cover ?? await reelCoverFile(project) } });
+  const job = await loadAutoJob(project).catch(() => null);
+  if (job) { job.guideLink = link.url; job.guidePdfLink = link.pdfUrl; await persistAutoJob(project, job); }
+  return link;
+}
+/** The reel's words: the edited talk (Auto/hybrid reels), else the stick script, else the transcript. */
+async function reelTalk(project: Project) {
+  const read = (file: string) => fs.readFile(path.join(project.workDir, file), 'utf8').then((t) => JSON.parse(t) as { words?: Array<{ text: string }>; caption?: string }, () => null);
+  for (const file of ['auto/edited-words.json', 'stick-draft.json', 'transcript.json']) { const words = (await read(file))?.words; if (words?.length) return words.map((w) => w.text).join(' '); }
+  return project.transcript?.words?.map((w) => w.text).join(' ') ?? '';
+}
+/** The talk and the post caption: where a reel says "comment X for the PDF". */
+async function reelAskText(project: Project) {
+  const caption = await fs.readFile(path.join(project.workDir, 'stick-caption.json'), 'utf8').then((t) => String((JSON.parse(t) as { caption?: string }).caption ?? ''), () => '');
+  return `${await reelTalk(project)}\n${caption}`;
+}
+
+/**
+ * The whole PDF pipeline for a reel, in our carousel design (server/reel-guide.ts): write it (from the talk, or from
+ * your own PDF in guide/original.pdf), print it, put it on catalogue.srshti.co.in/<who> with the reel's cover. Its
+ * state is in guide/state.json so the PDF card can show "being made". With your own PDF, a failed redesign still
+ * leaves your original on the page.
+ */
+const guideRuns = new Set<string>();
+type GuideRunState = { state: 'making' | 'ready' | 'failed'; error?: string; startedAt?: number; plain?: boolean };
+const guideStateFile = (project: Project) => path.join(reelGuideDir(project.workDir), 'state.json');
+async function makeAndPublishGuide(project: Project, options: { fromOriginal?: boolean; keyword?: string } = {}) {
+  if (guideRuns.has(project.id)) throw Object.assign(new Error('This reel\'s PDF is already being made.'), { status: 409 });
+  guideRuns.add(project.id); const log = (line: string) => console.log(`[guide ${project.id}] ${line}`);
+  await fs.mkdir(reelGuideDir(project.workDir), { recursive: true });
+  const setState = (state: GuideRunState) => atomicWriteJson(guideStateFile(project), state).catch(() => undefined);
+  await setState({ state: 'making', startedAt: Date.now() });
+  try {
+    const settings = await resolvedSettings(); const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found, so the PDF could not be made.');
+    const { author, instagram } = await guideSigner(project);
+    const source = options.fromOriginal ? (await readOriginalGuide(project.workDir)).text : undefined;
+    const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined;
+    try {
+      const made = await runWithUsage({ ...(await projectUsageContext(project)), task: 'pdf guide' }, async () => makeReelGuide({ textConfig: settings, choice: stepText(settings, 'reel-guide'), workDir: project.workDir, chromeBin,
+        talk: await reelTalk(project), title: project.name, author, directorNotes, instagram, keyword: options.keyword, source }));
+      log(`"${made.guide.title}" · ${made.guide.steps.length} steps · ${made.guide.sections.length} sections · comment "${made.guide.keyword}"`);
+    } catch (error) {
+      if (!options.fromOriginal) throw error;
+      await useOriginalAsGuide(project.workDir, options.keyword ?? ''); // your own PDF, as it is
+      await publishGuideFor(project, log, options.keyword);
+      await setState({ state: 'ready', plain: true, error: `The redesign failed, so your original PDF is on the page: ${error instanceof Error ? error.message : String(error)}`.slice(0, 400) });
+      return;
+    }
+    const job = await loadAutoJob(project).catch(() => null);
+    if (job) { job.guideUrl = `/api/projects/${encodeURIComponent(project.id)}/guide.pdf?v=${Date.now()}`; await persistAutoJob(project, job); }
+    // A thumbnail still being made: wait for it (up to 5 minutes), so the page shows the reel's real cover.
+    for (let i = 0; i < 30 && (await loadStickThumb(project).catch(() => null))?.state === 'writing'; i++) await new Promise((resolve) => setTimeout(resolve, 10_000));
+    await publishGuideFor(project, log, options.keyword);
+    await setState({ state: 'ready' });
+  } catch (error) {
+    await setState({ state: 'failed', error: (error instanceof Error ? error.message : String(error)).slice(0, 400) });
+    throw error;
+  } finally { guideRuns.delete(project.id); }
+}
+/** Start it in the background (the reel never waits for its PDF). */
+function startGuide(project: Project, options: { fromOriginal?: boolean; keyword?: string } = {}) {
+  void makeAndPublishGuide(project, options).catch((error) => console.log(`[guide ${project.id}] could not make the PDF: ${error instanceof Error ? error.message : String(error)}`));
+}
+
+/** The reel's PDF and its catalogue link, for the reel screen (Auto reels) and the stick studio. */
+async function guideState(project: Project) {
+  const run = await fs.readFile(guideStateFile(project), 'utf8').then((t) => JSON.parse(t) as GuideRunState, () => null);
+  const making = guideRuns.has(project.id);
+  const status = making ? 'making' : run?.state === 'failed' || (run?.state === 'making' && !making) ? 'failed' : 'ready';
+  const error = status === 'failed' ? (run?.state === 'making' ? 'Interrupted by a restart of the app.' : run?.error) : run?.plain ? run.error : undefined;
+  const hasOriginal = Boolean(await fs.stat(originalGuidePdf(project.workDir)).catch(() => null));
+  const has = Boolean((await fs.stat(guidePdf(project.workDir)).catch(() => null))?.isFile());
+  if (!has) return { hasPdf: false as const, status: run || making ? status : undefined, error, hasOriginal, commonKeyword: FREEBIE_KEYWORD };
+  const content = await guideContent(project.workDir); const published = await publishedGuide(project.workDir);
+  return { hasPdf: true as const, commonKeyword: FREEBIE_KEYWORD, status, error, hasOriginal, title: String(content.title ?? ''), keyword: String(published?.keyword ?? content.keyword ?? ''), uploaded: content.source === 'upload',
+    pdfUrl: `/api/projects/${encodeURIComponent(project.id)}/guide.pdf?v=${Math.round((await fs.stat(guidePdf(project.workDir))).mtimeMs)}`,
+    link: published?.url, pdfLink: published?.pdfUrl, hubUrl: published?.hubUrl, stale: published?.stale ?? false };
+}
+app.get('/api/projects/:id/guide', route(async (req, res) => { res.json(await guideState(getProject(routeParam(req.params.id)))); }));
+// Put the reel's PDF on the catalogue (again: same link) and give the link to paste in Meta's comment auto-DM.
+app.post('/api/projects/:id/guide/publish', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  const keyword = typeof req.body?.keyword === 'string' && req.body.keyword.trim() ? req.body.keyword.trim().slice(0, 24) : undefined;
+  await publishGuideFor(project, (line) => console.log(`[guide ${project.id}] ${line}`), keyword);
+  res.json(await guideState(project));
+}));
+// Your own PDF for a reel (body: the PDF, ?keyword=PLAN): kept as the original, laid out again in our carousel design
+// and put on the catalogue (in the background, a few minutes; the card shows it being made).
+app.post('/api/projects/:id/guide/upload', express.raw({ type: 'application/pdf', limit: '40mb' }), route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (guideRuns.has(project.id)) return void res.status(409).json({ error: 'This reel\'s PDF is already being made.' });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return void res.status(400).json({ error: 'Choose a PDF.' });
+  const keyword = String(req.query.keyword ?? '').trim().replace(/^["“']|["”']$/g, '').slice(0, 24) || FREEBIE_KEYWORD; // the one comment word unless the reel said another
+  await saveOriginalGuide(project.workDir, req.body);
+  startGuide(project, { fromOriginal: true, keyword });
+  res.json(await guideState(project));
+}));
+// Make the reel's PDF again in our design: from your own PDF when it has one, else from the talk.
+app.post('/api/projects/:id/guide/redesign', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (guideRuns.has(project.id)) return void res.status(409).json({ error: 'This reel\'s PDF is already being made.' });
+  const content = await guideContent(project.workDir);
+  // A PDF you added before the redesign existed: it is your original.
+  if (content.source === 'upload' && !(await fs.stat(originalGuidePdf(project.workDir)).catch(() => null))) await fs.copyFile(guidePdf(project.workDir), originalGuidePdf(project.workDir));
+  const fromOriginal = Boolean(await fs.stat(originalGuidePdf(project.workDir)).catch(() => null));
+  const keyword = (typeof req.body?.keyword === 'string' && req.body.keyword.trim()) || (await publishedGuide(project.workDir))?.keyword || String(content.keyword ?? '') || undefined;
+  startGuide(project, { fromOriginal, keyword });
+  res.json(await guideState(project));
 }));
 
 app.get('/api/system/status', route(async (_req, res) => { res.json(await systemStatus()); }));
@@ -2108,6 +2240,12 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
       job.finishedAt = Date.now(); job.queuePosition = undefined; job.cost = await reelCost(project).catch(() => undefined); void persistAutoJob(project, job);
       const workspaceId = projectWorkspaceId(project); const url = `/#reel-${project.id}`;
       if (job.state === 'completed') void notify(workspaceId, { title: 'Your reel is ready', body: `${project.name}: save it and post.`, url, tag: `reel-${project.id}` });
+      // Its PDF on the catalogue (catalogue.srshti.co.in/<who>/<slug>) with the reel's cover: the link for the comment DM.
+      // Automatic for the owner's and Jithu's reels; a clinic's goes on with its "Get a link" button.
+      if (job.state === 'completed' && (await fs.stat(guidePdf(project.workDir)).catch(() => null)) && await thumbPersonaFor(project)) {
+        const log = (line: string) => console.log(`[guide ${project.id}] ${line}`);
+        void publishGuideFor(project, log).catch((error) => log(`could not go on the catalogue: ${error instanceof Error ? error.message : String(error)}`));
+      }
       else if (job.state === 'failed') void notify(workspaceId, { title: 'Your reel stopped', body: `${project.name}: tap to see what happened. No reel was used.`, url, tag: `reel-${project.id}` }, true);
     });
 }
@@ -2857,16 +2995,15 @@ async function runAutoReel(project: Project, job: AutoJob) {
   // (server/reel-guide.ts). Saved as the reel's freebie: the motion plan finds where she talks about it and the reel
   // shows it scrolling on a phone there; the app offers it to download and share.
   if (job.options.guide) await stage('guide', async (note) => {
+    const kept = project.edl?.keepRanges ? keptWords(words, project.edl.keepRanges).list : words;
+    // "auto": only when the talk asks for a comment to get something (owner's and Jithu's reels).
+    if (job.options.guide === 'auto' && !promisesFreebie(kept.map((w) => w.text).join(' '))) { note('The talk does not promise a PDF for a comment, so none was made.'); return; }
     note('Writing the complete steps for your PDF (checking the app menus on the web)…');
     const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found, so the PDF could not be made.');
-    const kept = project.edl?.keepRanges ? keptWords(words, project.edl.keepRanges).list : words;
-    const workspaceId = projectWorkspaceId(project);
-    const [clinic, workspace] = await Promise.all([loadClinic(workspaceId).catch(() => ({} as Awaited<ReturnType<typeof loadClinic>>)), workspaceFor(workspaceId)]);
-    const persona = await thumbPersonaFor(project); // Jithu's reels are signed by Jithu, with his Instagram
-    const author = persona?.name || clinic.doctorName || clinic.clinicName || workspace.name || 'PractiReel';
+    const { author, instagram } = await guideSigner(project);
     const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined;
     const made = await withTask('pdf guide', () => makeReelGuide({ textConfig: settings, choice: stepText(settings, 'reel-guide'), workDir: project.workDir, chromeBin,
-      talk: kept.map((w) => w.text).join(' '), title: project.name, author, directorNotes, instagram: persona?.instagram || clinic.instagram }));
+      talk: kept.map((w) => w.text).join(' '), title: project.name, author, directorNotes, instagram }));
     job.guideUrl = `/api/projects/${encodeURIComponent(project.id)}/guide.pdf?v=${Date.now()}`;
     note(`"${made.guide.title}" · ${made.guide.steps.length} steps${made.guide.prompt.text ? ' + prompt' : ''} · comment "${made.guide.keyword}"`);
   });
@@ -3506,6 +3643,8 @@ async function setStickThumb(project: Project, thumb: StickThumb, text: StickThu
   if (thumb.file && thumb.file !== name) await fs.rm(path.join(exportsDir(project), thumb.file), { force: true }).catch(() => undefined);
   await run(settings.ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', output, '-vf', 'scale=360:-2', path.join(exportsDir(project), 'stick-cover.jpg')], undefined, 30_000).catch(() => undefined);
   Object.assign(thumb, { text, file: name, url: downloadUrlFor(project, output), state: 'ready', error: undefined });
+  // A PDF already on the catalogue shows the reel's new cover.
+  if (await publishedGuide(project.workDir)) { const log = (line: string) => console.log(`[guide ${project.id}] ${line}`); void publishGuideFor(project, log, undefined, output).catch((error) => log(`cover not updated on the catalogue: ${error}`)); }
 }
 /** The two AI passes, then the best headline set on the picked pose. Keeps the current image until a new one is made. */
 async function writeStickThumb(project: Project, notes?: string) {
@@ -3845,6 +3984,11 @@ async function startStickRender(project: Project, input?: unknown, options: { he
         const thumb = await loadStickThumb(project);
         if (!thumb || (thumb.state === 'failed' && !thumb.url)) await writeStickThumb(project);
       })().catch(() => undefined);
+      // The PDF the reel promises ("comment PLAN for the plan"): made in our design and put on Jithu's page, once.
+      void (async () => {
+        if (!(await thumbPersonaFor(project)) || await fs.stat(guidePdf(project.workDir)).catch(() => null) || guideRuns.has(project.id)) return;
+        if (promisesFreebie(await reelAskText(project))) startGuide(project);
+      })().catch(() => undefined);
       void (async () => {
         const current = await loadStickCaption(project);
         if (current?.state !== 'ready') return void await makeStickCaption(project);
@@ -3874,7 +4018,8 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
     broll: req.body?.broll !== false, captions: req.body?.captions !== false, review: req.body?.review !== false,
     thumbnail: req.body?.thumbnail !== false, postCaption: req.body?.postCaption !== false,
     // "Also make a PDF guide": the PDF the reel promises, made with the reel and shown in it (server/reel-guide.ts).
-    guide: req.body?.guide === true,
+    // The owner's own accounts: made on its own when the talk promises one (unless switched off).
+    guide: req.body?.guide === true ? true : req.body?.guide !== false && OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] ? 'auto' : false,
     // Owner only: which computer renders it (owner console → Computers); customers' reels use the owner's default.
     renderOn: isAdmin(res) && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : undefined,
   };
@@ -4004,7 +4149,7 @@ app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
   const options: AutoOptions = {
     targetDurationSec: undefined, imageProvider: 'chatgpt', broll: false, captions: true, review: false, thumbnail: false, postCaption: true,
     renderOn: isAdmin(res) && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : 'hub', hybrid,
-    guide: req.body?.guide === true, // "Also make a PDF guide" (server/reel-guide.ts)
+    guide: req.body?.guide === true ? true : req.body?.guide === false ? false : 'auto', // "Also make a PDF guide" (server/reel-guide.ts); "auto": when the talk promises one
   };
   const job = newAutoJob(options); job.profile = context.profile;
   if (voice.reelSpeed) job.builtSpeed = voice.reelSpeed; // voice already at reel speed: no speed-up at the end

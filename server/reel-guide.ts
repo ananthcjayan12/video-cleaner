@@ -1,3 +1,4 @@
+import { FREEBIE_KEYWORD } from './freebie.js';
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -35,9 +36,10 @@ export const GUIDE_SCHEMA = obj({
   note: S, endTitle: S, endText: S,
 });
 
-export function guidePrompt(options: { talk: string; title: string; author: string; directorNotes?: string; keyword?: string }) {
+export function guidePrompt(options: { talk: string; title: string; author: string; directorNotes?: string; keyword?: string; source?: string }) {
   return [
     `A creator (${options.author}) made an Instagram reel titled "${options.title}" and promised viewers a free PDF guide. Write that PDF.`,
+    options.source ? 'The creator ALREADY WROTE this PDF (its text is below, under THE CREATOR\'S PDF). Your job is to lay it out in our design: use ALL of its content (every step, table row, checklist item, number, example and tip) and keep its facts and numbers exactly. Do not invent new facts, numbers or claims; only add the small how-to detail a beginner needs to follow it. Its main steps or sections become "steps" (no phone sketch needed for steps without an app: rows [] and highlight -1); its tables, checklists and examples become "sections".' : '',
     'It must be the most useful, COMPLETE and CORRECT version of what the reel teaches, so someone who never saw the reel can follow it alone on their phone and succeed.',
     'RULES:',
     '- "steps": the reel\'s MAIN steps (usually 3-5, the same count and order the reel uses). Never split them into 1a/1b: put the detail inside the step ("text" may use line breaks for numbered sub-steps; "tips" for extra notes). Titles WITHOUT "Step 1:" (the number is drawn).',
@@ -47,18 +49,24 @@ export function guidePrompt(options: { talk: string; title: string; author: stri
     '- "screen": a simple sketch of the phone screen for that step: the app name, the screen\'s header text, 3-6 row labels as they appear on that screen, the index (0-based) of the row to tap (-1 for none) and a 1-4 word callout (e.g. "Tap here").',
     '- If the reel mentions a prompt for an AI, write the FULL ready-to-paste prompt in "prompt.text": detailed, numbered instructions, the exact output format wanted (tables, counts, ready replies, shortcuts...), placeholders in [square brackets]. Otherwise leave prompt.title and prompt.text "".',
     '- 2-4 extra "sections" that make the PDF worth saving: worked examples (e.g. a table of typical questions with a ready reply and shortcut), mistakes to avoid, a checklist, a bonus tip the reel mentions. kind "table" uses table.headers/rows (items []); other kinds use items (table {headers:[],rows:[]}); "qa" items are "Question — Answer".',
-    '- "stat": a striking number FROM THE TALK only (value like "62%", text the rest of the sentence); value "" if the talk has none. Never invent numbers or facts.',
+    `- "stat": a striking number FROM THE TALK${options.source ? ' OR THE CREATOR\'S PDF' : ''} only (value like "62%", text the rest of the sentence in at most 90 characters); value "" if there is none. Never invent numbers or facts.`,
     '- Clear, simple English a small-business or clinic owner in Kerala understands; short sentences. "coverLine": one short line in Malayalam script taken from the talk (the punch line), or "".',
-    `- "keyword": the word viewers must comment to get the PDF, as said in the talk, in capitals${options.keyword ? ` (the reel uses "${options.keyword}")` : ' ("PDF" if the talk does not say)'}.`,
+    `- "keyword": the word viewers comment to get the PDF: "${options.keyword || FREEBIE_KEYWORD}" exactly (every reel uses one word, so one comment automation answers them all).`,
     '- "label": like "FREE GUIDE · 3 STEPS + PROMPT". "title": the cover headline (max 60 characters). "subtitle": one line (max 90). "intro": 2-3 sentences on what this solves. "needs": what to have ready before starting.',
     '- "note": one line saying menus can differ slightly by app version and what to do then. "endTitle"/"endText": a short friendly ending inviting them to follow the creator for more (no links).',
     '- No customer names, phone numbers or private data. No real brand logos needed.',
     options.directorNotes ? `The creator's notes (follow them):\n${options.directorNotes}` : '',
-    `THE TALK (the reel's words, Malayalam/Manglish/English):\n${options.talk}`,
+    `THE TALK (the reel's words, Malayalam/Manglish/English):\n${options.talk || '(not available: use the title and the PDF)'}`,
+    options.source ? `THE CREATOR'S PDF (its text):\n${options.source.slice(0, 30000)}` : '',
   ].filter(Boolean).join('\n');
 }
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+/** Trimmed and capped; a too-long text ends on a whole word with "…", never mid-word ("the cli"). */
+const str = (v: unknown, max: number) => {
+  const text = typeof v === 'string' ? v.trim() : ''; if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1); const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:–—-]+$/, '')}…`;
+};
 const strs = (v: unknown, n: number, max: number) => (Array.isArray(v) ? v.map((x) => str(x, max)).filter(Boolean).slice(0, n) : []);
 
 /** The AI's answer → a guide the template can lay out (bad parts dropped, lengths capped). */
@@ -284,10 +292,24 @@ export async function printReelGuide(guide: ReelGuide, options: { workDir: strin
 }
 
 /** Writes the guide with AI, lays it out and prints it; saves guide/content.json and guide/guide.json (the reel's freebie). */
-export async function makeReelGuide(options: { textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; chromeBin: string; talk: string; title: string; author: string; directorNotes?: string; keyword?: string; instagram?: string }) {
+/**
+ * Does the reel promise a freebie for a comment ("Full checklist വേണമെങ്കിൽ "Reel" എന്ന് comment ചെയ്യൂ", "comment PDF and
+ * I'll send it")? A comment ask with a promise word nearby. Plain engagement asks ("comment your number", "tag a
+ * friend") are not. Used to make the PDF on its own for the owner's and Jithu's reels.
+ */
+export function promisesFreebie(text: string) {
+  const t = text.replace(/\s+/g, ' ');
+  const ask = /comment|കമന്റ്|കമെന്റ്/gi; const promise = /pdf|guide|checklist|check list|plan|template|steps|list|topics|ideas|prompt|free|send|dm|inbox|വേണമെങ്കിൽ|വേണോ|തരാം|അയച്ചു|അയക്കാം|അയച്ച് തരാം/i;
+  for (const m of t.matchAll(ask)) if (promise.test(t.slice(Math.max(0, m.index! - 90), m.index! + 90))) return true;
+  return false;
+}
+
+/** source: the text of the creator's own PDF, to lay out in this design instead of writing one from the talk. */
+export async function makeReelGuide(options: { textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; chromeBin: string; talk: string; title: string; author: string; directorNotes?: string; keyword?: string; instagram?: string; source?: string }) {
   const dir = guideDir(options.workDir); await fs.mkdir(dir, { recursive: true });
-  const raw = await generateStructuredText({ choice: options.choice, config: options.textConfig, workDir: dir, prompt: guidePrompt(options) + WEB_NOTE, schema: GUIDE_SCHEMA, outputName: 'guide-ai', web: true });
+  const raw = await generateStructuredText({ choice: options.choice, config: options.textConfig, workDir: dir, prompt: guidePrompt(options) + (options.source ? '' : WEB_NOTE), schema: GUIDE_SCHEMA, outputName: 'guide-ai', web: !options.source });
   const guide = cleanGuide(raw, options.title);
+  const known = (options.keyword ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16); guide.keyword = known || FREEBIE_KEYWORD; // the one comment word (server/freebie.ts), or the word an older reel really asked for
   if (!guide.steps.length && !guide.prompt.text && !guide.sections.length) throw new Error('The AI wrote no steps for the guide.');
   await fs.writeFile(path.join(dir, 'content.json'), JSON.stringify(guide, null, 2));
   const pdf = await printReelGuide(guide, options);

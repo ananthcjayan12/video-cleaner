@@ -1,3 +1,4 @@
+import { FREEBIE_KEYWORD } from './freebie.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -89,7 +90,7 @@ export function buildDuoPrompt(input: { concept: string; seconds: number; settin
     jithuPersona(input.settings),
     input.sourceText ? clinicAngle(input.settings) : '',
     `LENGTH: about ${input.seconds} seconds spoken, roughly ${words} words in total, 10-18 lines.`,
-    'SHAPE: (1) Jithu hook line (a relatable problem). (2) Vackachan interrupts, often off-screen first (offscreen: true on his first line only), then walks in and takes over. (3) One or two funny exchanges that show the mistake. (4) Vackachan barks the fix as 3 numbered steps (ഒന്ന്… രണ്ട്… മൂന്ന്…), each its own line with a card. (5) Short payoff and a boastful call to action from Vackachan (follow / comment a word).',
+    'SHAPE: (1) Jithu hook line (a relatable problem). (2) Vackachan interrupts, often off-screen first (offscreen: true on his first line only), then walks in and takes over. (3) One or two funny exchanges that show the mistake. (4) Vackachan barks the fix as 3 numbered steps (ഒന്ന്… രണ്ട്… മൂന്ന്…), each its own line with a card. (5) Short payoff and a boastful call to action from Vackachan (follow / for a freebie: comment ' + FREEBIE_KEYWORD + ', never another word).',
     'VACKACHAN EXPRESSIONS: his lines go to ElevenLabs v3, so put 1 acting tag in most of his lines where the delivery changes, in square brackets before the words: [shouting], [laughs], [sarcastic], [mischievously], [proudly], [scoffs], [whispers], [sighs]. Never tags in Jithu lines. No other brackets anywhere.',
     'PER LINE: pose acts out the line (point_stage when teaching, present_both for a list, hands_on_hips when scolding, phone_call when on the phone, shrug for excuses, think_chin for questions, facepalm for a mistake, thumbs_up when agreeing, wave at the end); face fits the feeling; card is an on-screen tag of 2-5 words (use it for the 3 steps as "01 · …", "02 · …", "03 · …", and for 2-3 key moments; otherwise an empty string).',
     input.settings.niche === 'business-ai'

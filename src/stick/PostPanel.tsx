@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type StickCaption, type StickThumb } from '../api';
 import { ThumbCard } from './ThumbCard';
+import { GuideCard } from '../GuideCard';
 import { SaveFile } from '../phone/ReelScreen';
 
 /**
@@ -73,6 +74,7 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, postedAt: i
       {canShare && <small className="muted">Share to Instagram copies the caption and opens the share menu: pick Instagram, then Reels, and paste the caption.</small>}
       {toast && <p className="pr-info">{toast}</p>}
       {thumbnail !== undefined && thumbnail !== null && <ThumbCard projectId={projectId} initial={thumbnail} title="Thumbnail for Jithu" hint="A separate image (it is not in the video): send it to Jithu, or pick it as the cover when posting." onToast={onToast} />}
+      <GuideCard projectId={projectId} onToast={onToast} compact />
       {(!cap || cap.state === 'running') && <p className="pr-info">Writing the post caption… about a minute.</p>}
       {cap?.state === 'failed' && <p className="pr-error">The caption could not be written. <button type="button" className="pr-btn text" onClick={() => void remake()}>Try again</button></p>}
       {cap?.state === 'ready' && (

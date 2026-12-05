@@ -6,6 +6,7 @@ import { CostLine } from '../Accounts';
 import { go } from './PhoneApp';
 import { ThumbCard } from '../stick/ThumbCard';
 import { DirectorNotes, VoiceNoteButton, directorBody, emptyDirector, type DirectorDraft } from './DirectorNotes';
+import { GuideCard } from '../GuideCard';
 
 /** One reel from start to finish: progress you can leave, the review of the cut and the claims, then save and post. */
 const STEP_LABEL: Record<string, string> = {
@@ -363,16 +364,7 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
         <button type="button" className="pr-btn" disabled={!pkg?.caption} onClick={() => void copy()}>Copy caption</button>
         <button type="button" className="pr-btn" disabled={!pkg || pkg.state === 'running'} onClick={() => go(`cover-${id}`)}>Change cover</button>
       </div>
-      {job.guideUrl && (
-        <div className="pr-card">
-          <span className="pr-label">📄 Your PDF guide</span>
-          <small>The PDF you promise in the reel: every step, the prompt and examples. Send it to everyone who comments.</small>
-          <div className="pr-grid2" style={{ marginTop: 10 }}>
-            <SaveFile key={job.guideUrl} url={job.guideUrl} type="application/pdf" fileName={`${(project?.name ?? 'guide').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'guide'}.pdf`} label="Share PDF" primary onToast={onToast} />
-            <a className="pr-btn" href={`${job.guideUrl}${job.guideUrl.includes('?') ? '&' : '?'}inline=1`} target="_blank" rel="noreferrer">Open PDF</a>
-          </div>
-        </div>
-      )}
+      <GuideCard key={job.guideUrl ?? 'none'} projectId={id} fileName={project?.name ? `${project.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}.pdf` : undefined} onToast={onToast} />
       {me && <SpeedRow id={id} job={job} onJob={onJob} onToast={onToast} />}
       {thumb && <div className="pr-card"><ThumbCard key={thumb.url ?? thumb.state} projectId={id} initial={thumb} title="Thumbnail" hint="A separate image (it is not in the video): pick it as the cover when you post the reel." onToast={onToast} /></div>}
       {pkg?.state === 'running' && <p className="pr-info">Making the cover and caption… about a minute.</p>}

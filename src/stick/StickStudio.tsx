@@ -197,7 +197,7 @@ export function StickStudio() {
     if (!flow.narrationJobId) return;
     const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
       hybrid: { talking: { count: flow.faces ?? 4 }, broll: { on: flow.pictures ?? true }, stick: { maxScenes: flow.sticks ?? 3 } },
-      media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director), guide: flow.guide === true });
+      media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director), guide: flow.guide === true ? true : flow.guide === false ? false : 'auto' });
     const keep: Flow = { concept: '', seconds: flow.seconds };
     localStorage.setItem(FLOW_KEY, JSON.stringify(keep)); setFlowState(keep);
     window.location.href = `/?phone=1#reel-${encodeURIComponent(id)}`;
@@ -456,10 +456,11 @@ export function StickStudio() {
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? '' : ' on'}`} onClick={() => setFlow({ pictures: false })}>Off</button>
                   </div></div>
                   <div className="pr-field">PDF guide (the PDF you promise in the reel)
-                    <small className="muted">Complete steps, the full prompt and examples, in the field-manual design. The reel shows it scrolling on a phone when you talk about the PDF; you get it to share.</small>
+                    <small className="muted">Complete steps, the full prompt and examples, in our carousel design. The reel shows it when you talk about the PDF, and it goes on your free-PDF page with this reel's cover; you get the link for the DM. Auto: made when the script says "comment … for the …".</small>
                     <div className="pr-chips">
-                      <button type="button" className={`pr-chip${flow.guide ? ' on' : ''}`} onClick={() => setFlow({ guide: true })}>Make it</button>
-                      <button type="button" className={`pr-chip${flow.guide ? '' : ' on'}`} onClick={() => setFlow({ guide: false })}>No PDF</button>
+                      <button type="button" className={`pr-chip${flow.guide === undefined ? ' on' : ''}`} onClick={() => setFlow({ guide: undefined })}>Auto</button>
+                      <button type="button" className={`pr-chip${flow.guide === true ? ' on' : ''}`} onClick={() => setFlow({ guide: true })}>Make it</button>
+                      <button type="button" className={`pr-chip${flow.guide === false ? ' on' : ''}`} onClick={() => setFlow({ guide: false })}>No PDF</button>
                     </div></div>
                   <div className="pr-field">Your own clips &amp; photos (optional)
                     <small className="muted">Real B-roll, screen recordings, shop photos. Every one gets used. Say where, or leave it blank and the AI picks the spot. Clip sound is muted.</small>

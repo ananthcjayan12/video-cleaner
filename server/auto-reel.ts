@@ -21,6 +21,8 @@ export type AutoJob = {
   state: 'running' | 'review' | 'completed' | 'failed' | 'stopped'; stages: AutoStage[]; startedAt: number; finishedAt?: number;
   /** The reel's own PDF guide (download address), when it made one (server/reel-guide.ts). */
   guideUrl?: string;
+  /** The guide on catalogue.srshti.co.in (the link for the comment DM) and its PDF there. */
+  guideLink?: string; guidePdfLink?: string;
   /** Seconds of cover still at the end of the finished reel (0 or absent: none). */
   coverSeconds?: number;
   /** Seconds of the clinic's saved ending (brand-outro.ts) after the talk, before the cover. */
@@ -57,8 +59,9 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   cutaways?: import('./cutaway-switches.js').CutawaySwitches;
   /** "Narration + clips" (2026-12-04): a voice-over plus her clips; Gemini edits the clips into the base video (server/montage.ts). */
   montage?: boolean;
-  /** "Also make a PDF guide" (2026-12-04): the reel's promised PDF, written and laid out by the app (server/reel-guide.ts). */
-  guide?: boolean };
+  /** "Also make a PDF guide" (2026-12-04): the reel's promised PDF, written and laid out by the app (server/reel-guide.ts).
+   *  "auto" (owner's and Jithu's reels, 2026-12-05): made when the talk promises a freebie for a comment. */
+  guide?: boolean | 'auto' };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = {
   state: 'running' | 'ready' | 'failed'; error?: string;
