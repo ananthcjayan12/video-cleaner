@@ -31,6 +31,8 @@ test('customers may schedule their own reels on Instagram', () => {
   assert.deepEqual(memberRoute('POST', '/api/projects/abc/instagram/cancel'), { allowed: true, projectId: 'abc' });
   assert.equal(memberRoute('DELETE', '/api/projects/abc/instagram').allowed, false);
   assert.equal(memberRoute('PUT', '/api/settings').allowed, false);
+  assert.equal(memberRoute('POST', '/api/instagram/connect').allowed, true, 'customers connect their own Instagram');
+  assert.equal(memberRoute('POST', '/api/postpilot/pair').allowed, false, 'only the owner connects PostPilot');
 });
 
 test('PostPilot address must be https (localhost allowed for development)', () => {

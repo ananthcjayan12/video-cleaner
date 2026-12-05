@@ -93,6 +93,8 @@ export class PostPilotClient {
   getPost(id: string) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}`); }
   createPost(input: PostInput) { return this.request<PostPilotPost>('/api/posts', { method: 'POST', body: JSON.stringify(input) }); }
   updatePost(id: string, input: PostInput) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }); }
+  /** One-time link (30 min) that runs Instagram Login and adds the account as a channel, then returns to returnTo. */
+  async connectInstagramLink(returnTo: string) { return (await this.request<{ url: string }>('/api/connect/instagram', { method: 'POST', body: JSON.stringify({ returnTo }) })).url; }
   publish(id: string) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}/publish`, { method: 'POST' }); }
 
   /** Multipart upload (PostPilot hands out signed part URLs); returns the PostPilot media id. */

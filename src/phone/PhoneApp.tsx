@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { LookPreview } from './LookPreview';
-import { api, type Idea, type Me, type Niche, type Project } from '../api';
+import { api, takeConnectResult, type Idea, type Me, type Niche, type Project } from '../api';
 import { AccountsPanel } from '../Accounts';
 import { RecordScreen } from './Record';
 import { NewReel } from './NewReel';
@@ -31,7 +31,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [ideas, setIdeas] = useState<{ niche: Niche; label: string; week: Idea[]; all: Idea[] } | null>(null);
   const [pending, setPending] = useState<PendingReel | null>(null);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(() => takeConnectResult());
   useEffect(() => { const onHash = () => { setRoute(parseRoute(window.location.hash)); window.scrollTo(0, 0); }; window.addEventListener('hashchange', onHash); return () => window.removeEventListener('hashchange', onHash); }, []);
   useEffect(() => { registerWorker(); }, []);
   const refresh = useCallback(async () => { try { setProjects(await api.listProjects()); } catch { setProjects((current) => current ?? []); } }, []);

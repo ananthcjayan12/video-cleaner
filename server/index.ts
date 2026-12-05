@@ -11,7 +11,7 @@ import { addNode, computersView, configureHub, machineInfo, NodeLostError, nodeN
 import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { loadEditorMedia, importEditorMedia, resolveEditorMedia, type EditorMediaKind } from './editor-media.js';
 import os from 'node:os';
@@ -83,7 +83,7 @@ const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
-import { hashtagLine, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
+import { hashtagLine, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { addExtraReels, limitThisMonth, addMember, allowedProfiles, createWorkspace, effectiveProfile, loadWorkspaces, memberAuth, memberRoute, normalizeUsername, PERSONAL_WORKSPACE, reelsThisMonth, removeMember, saveWorkspaces, sessionUsername, updateWorkspace, type SessionUser, type Workspace } from './workspaces.js';
 import { verifyAccessJwt } from './access.js';
@@ -194,8 +194,11 @@ nodeRoutes(app, express);
 const PUBLIC_FILES = /^\/(manifest\.webmanifest|sw\.js|icons\/[a-z0-9._-]+\.png|apple-touch-icon\.png)$/;
 const userOf = (res: express.Response) => res.locals.user as SessionUser;
 const isAdmin = (res: express.Response) => userOf(res)?.role === 'admin';
+const CONNECT_RETURNS = new Set(['/api/postpilot/paired', '/api/instagram/connected']);
 app.use((req, res, next) => {
   if (req.path === '/login' || req.path === '/api/login' || PUBLIC_FILES.test(req.path) || req.path.startsWith('/api/node/')) return next();
+  // Returns from PostPilot / Instagram: checked by their one-time state, not the login (the phone may come back in another browser).
+  if (req.method === 'GET' && CONNECT_RETURNS.has(req.path)) return next();
   void (async () => {
     const user = await sessionUser(req);
     if (!user) {
@@ -1690,6 +1693,67 @@ async function refreshInstagramPost(project: Project) {
 app.get('/api/projects/:id/instagram', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project)); const settings = await resolvedSettings();
   res.json({ channel: workspace.instagram ?? null, configured: Boolean(settings.postpilotUrl && settings.postpilotApiKey), post: await refreshInstagramPost(project) ?? null });
+}));
+// ---- Connecting without opening PostPilot: pair PractiReel with PostPilot (one Allow click), and
+// "Connect Instagram" for an account (PostPilot runs the Instagram login and sends the person back here).
+const connectStates = new Map<string, { kind: 'pair' | 'instagram'; expires: number; back: string; url?: string; redirectUri?: string; workspaceId?: string }>();
+function newConnectState(entry: Omit<(typeof connectStates extends Map<string, infer V> ? V : never), 'expires'>) {
+  for (const [key, value] of connectStates) if (value.expires < Date.now()) connectStates.delete(key);
+  const state = randomBytes(24).toString('base64url'); connectStates.set(state, { ...entry, expires: Date.now() + 30 * 60_000 }); return state;
+}
+function takeConnectState(state: unknown, kind: 'pair' | 'instagram') {
+  const entry = connectStates.get(String(state ?? '')); connectStates.delete(String(state ?? ''));
+  return entry && entry.kind === kind && entry.expires > Date.now() ? entry : undefined;
+}
+/** The browser's own origin (behind the Cloudflare tunnel the server cannot see it reliably). */
+function browserOrigin(value: unknown) {
+  const origin = String(value ?? ''); let url: URL;
+  try { url = new URL(origin); } catch { throw Object.assign(new Error('Missing page address.'), { status: 400 }); }
+  if (!['http:', 'https:'].includes(url.protocol)) throw Object.assign(new Error('Missing page address.'), { status: 400 });
+  return url.origin;
+}
+/** A path on this app to return to ("/#engines", "/?phone=1#reel-x"), never another site. */
+const backPath = (value: unknown) => { const text = String(value ?? '/'); return text.startsWith('/') && !text.startsWith('//') ? text : '/'; };
+const withParam = (back: string, key: string, value: string) => { const url = new URL(back, 'http://app'); url.searchParams.set(key, value); return `${url.pathname}${url.search}${url.hash}`; };
+
+app.post('/api/postpilot/pair', route(async (req, res) => {
+  requireAdmin(res);
+  const url = postPilotOrigin(req.body?.url || (await resolvedSettings()).postpilotUrl);
+  if (!url) return void res.status(400).json({ error: 'Enter the PostPilot address.' });
+  const redirectUri = `${browserOrigin(req.body?.origin)}/api/postpilot/paired`;
+  const state = newConnectState({ kind: 'pair', url, redirectUri, back: backPath(req.body?.back) });
+  res.json({ url: `${url}/api/connect/app?${new URLSearchParams({ name: 'PractiReel', redirect_uri: redirectUri, state })}` });
+}));
+app.get('/api/postpilot/paired', route(async (req, res) => {
+  const entry = takeConnectState(req.query.state, 'pair');
+  if (!entry) return void res.redirect(302, withParam('/', 'postpilot_error', 'The connection expired. Try again.'));
+  if (req.query.error || !req.query.code) return void res.redirect(302, withParam(entry.back, 'postpilot_error', 'PostPilot was not connected.'));
+  try {
+    const response = await fetch(`${entry.url}/api/connect/app/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: String(req.query.code), redirect_uri: entry.redirectUri }), signal: AbortSignal.timeout(30_000) });
+    const body = await response.json().catch(() => ({})) as { token?: string; error?: string };
+    if (!response.ok || !body.token) throw new Error(body.error || `PostPilot answered ${response.status}`);
+    localSettings.postpilotUrl = entry.url; localSettings.postpilotApiKey = body.token; await saveSettings();
+    res.redirect(302, withParam(entry.back, 'postpilot', 'connected'));
+  } catch (error) { res.redirect(302, withParam(entry.back, 'postpilot_error', error instanceof Error ? error.message : String(error))); }
+}));
+// Body: { workspaceId } (owner) or { projectId } (the reel's account), plus { origin, back }. Customers connect their own account.
+app.post('/api/instagram/connect', route(async (req, res) => {
+  const user = userOf(res); let workspaceId: string;
+  if (user.role === 'member') workspaceId = user.workspaceId!;
+  else if (typeof req.body?.projectId === 'string') workspaceId = projectWorkspaceId(getProject(req.body.projectId));
+  else workspaceId = String(req.body?.workspaceId || PERSONAL_WORKSPACE.id);
+  const data = await loadWorkspaces(); if (!data.workspaces.some((w) => w.id === workspaceId)) return void res.status(404).json({ error: 'Account not found.' });
+  const state = newConnectState({ kind: 'instagram', workspaceId, back: backPath(req.body?.back) });
+  const link = await (await postPilot()).connectInstagramLink(`${browserOrigin(req.body?.origin)}/api/instagram/connected?${new URLSearchParams({ s: state })}`);
+  res.json({ url: link });
+}));
+app.get('/api/instagram/connected', route(async (req, res) => {
+  const entry = takeConnectState(req.query.s, 'instagram');
+  if (!entry) return void res.redirect(302, withParam('/', 'instagram_error', 'The Instagram connection expired. Try again.'));
+  const handle = normalizeInstagramHandle(req.query.handle);
+  if (req.query.instagram !== 'connected' || !handle) return void res.redirect(302, withParam(entry.back, 'instagram_error', String(req.query.message || 'Instagram was not connected.').slice(0, 300)));
+  const data = await loadWorkspaces(); const workspace = updateWorkspace(data, entry.workspaceId!, { instagram: handle }); await saveWorkspaces(data);
+  res.redirect(302, withParam(entry.back, 'instagram', `@${workspace.instagram}`));
 }));
 // Body: { when: ISO time } to schedule, or { now: true } to post right away. Again on a scheduled post: move it.
 app.post('/api/projects/:id/instagram', route(async (req, res) => {

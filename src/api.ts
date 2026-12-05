@@ -275,11 +275,26 @@ export type AutoJob = { look?: ReelLook; queuePosition?: number; resumed?: boole
 export type InstagramPost = { postId?: string; account: string; status: 'uploading' | 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled'; scheduledFor?: string; url?: string; error?: string; updatedAt: string };
 export type InstagramState = { channel: string | null; configured: boolean; post: InstagramPost | null };
 
+const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+/** Open Instagram Login (run by PostPilot) for an account; it comes back to this page linked. */
+export async function connectInstagram(target: { workspaceId?: string; projectId?: string }) { window.location.assign((await api.connectInstagramLink(target)).url); }
+/** The result of a Connect PostPilot / Connect Instagram round trip, read once from the address bar. */
+export function takeConnectResult() {
+  const params = new URLSearchParams(window.location.search); const keys = ['instagram', 'instagram_error', 'postpilot', 'postpilot_error'];
+  if (!keys.some((key) => params.has(key))) return '';
+  const text = params.get('instagram_error') || params.get('postpilot_error') || (params.get('instagram') ? `Instagram ${params.get('instagram')} connected` : 'PostPilot connected. Reels can now be scheduled on Instagram.');
+  for (const key of keys) params.delete(key);
+  const query = params.toString(); window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  return text;
+}
+
 export const api = {
   me: () => request<Me>('/api/me'),
   ideas: () => request<{ niche: Niche; label: string; week: Idea[]; all: Idea[] }>('/api/ideas'),
   instagram: (id: string) => request<InstagramState>(`/api/projects/${id}/instagram`),
   postToInstagram: (id: string, body: { when: string } | { now: true }) => request<{ channel: string; post: InstagramPost }>(`/api/projects/${id}/instagram`, { method: 'POST', body: JSON.stringify(body) }),
+  pairPostPilot: (url: string) => request<{ url: string }>('/api/postpilot/pair', { method: 'POST', body: JSON.stringify({ url, origin: window.location.origin, back: here() }) }),
+  connectInstagramLink: (target: { workspaceId?: string; projectId?: string }) => request<{ url: string }>('/api/instagram/connect', { method: 'POST', body: JSON.stringify({ ...target, origin: window.location.origin, back: here() }) }),
   cancelInstagram: (id: string) => request<{ post: InstagramPost }>(`/api/projects/${id}/instagram/cancel`, { method: 'POST' }),
   markPosted: (id: string, posted: boolean) => request<{ postedAt: string | null }>(`/api/projects/${id}/posted`, { method: 'POST', body: JSON.stringify({ posted }) }),
   pushKey: () => request<{ publicKey: string }>('/api/push/key'),

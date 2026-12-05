@@ -135,6 +135,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (pathname === '/api/push/key' && method === 'GET') return { allowed: true };
   if ((pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe') && method === 'POST') return { allowed: true };
   if (pathname === '/api/uploads' && method === 'POST') return { allowed: true };
+  if (pathname === '/api/instagram/connect' && method === 'POST') return { allowed: true };
   if (/^\/api\/uploads\/[^/]+$/.test(pathname) && (method === 'GET' || method === 'PUT')) return { allowed: true };
   if (pathname === '/api/projects' && method === 'GET') return { allowed: true };
   if (pathname === '/api/projects/select' && method === 'POST') return { allowed: true };

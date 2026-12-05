@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type AutoJob, type AutoReview, type InstagramState, type Me, type Project, type ReelLook } from '../api';
+import { api, connectInstagram, type AutoJob, type AutoReview, type InstagramState, type Me, type Project, type ReelLook } from '../api';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
 import { CostLine } from '../Accounts';
 import { go } from './PhoneApp';
@@ -246,7 +246,14 @@ function InstagramPanel({ id, me, beforePost, onToast, onPosted }: { id: string;
   }, [id, status]); // eslint-disable-line react-hooks/exhaustive-deps
   const admin = me?.role === 'admin';
   if (!state) return null;
-  if (!state.configured || !state.channel) return admin ? <p className="pr-info">{!state.configured ? 'To schedule reels on Instagram, add the PostPilot address and API key in Settings.' : 'Link this account\'s Instagram in Accounts to schedule reels.'}</p> : null;
+  if (!state.configured) return admin ? <p className="pr-info">To schedule reels on Instagram, connect PostPilot in the owner console → AI engines.</p> : null;
+  if (!state.channel) return (
+    <div className="pr-card">
+      <span className="pr-label">Instagram</span>
+      <p className="pr-info">Connect your Instagram once, then reels can be scheduled to post by themselves.</p>
+      <button type="button" className="pr-btn primary block" disabled={busy} onClick={() => { setBusy(true); void connectInstagram({ projectId: id }).catch((error) => { setBusy(false); onToast(error instanceof Error ? error.message : String(error)); }); }}>{busy ? 'Opening Instagram…' : 'Connect Instagram'}</button>
+    </div>
+  );
   async function send(body: { when: string } | { now: true }) {
     setBusy(true);
     try {
