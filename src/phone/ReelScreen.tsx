@@ -7,6 +7,7 @@ import { go } from './PhoneApp';
 import { ThumbCard } from '../stick/ThumbCard';
 import { DirectorNotes, VoiceNoteButton, directorBody, emptyDirector, type DirectorDraft } from './DirectorNotes';
 import { GuideCard } from '../GuideCard';
+import { BrollShareSlider } from './BrollShare';
 
 /** One reel from start to finish: progress you can leave, the review of the cut and the claims, then save and post. */
 const STEP_LABEL: Record<string, string> = {
@@ -93,12 +94,13 @@ const REDO_STEPS: Array<[string, string, string]> = [
 ];
 function RedoCard({ id, job, onToast }: { id: string; job: AutoJob; onToast: (text: string) => void }) {
   const [open, setOpen] = useState(false); const [from, setFrom] = useState(''); const [busy, setBusy] = useState(false);
+  const [share, setShare] = useState<number | null>(job.options?.brollShare ?? null); // "New pictures": how much B-roll this time
   const steps = REDO_STEPS.filter(([step]) => (job.stages ?? []).some((s) => s.id === step && (s.state !== 'skipped' || step === 'review')));
   if (!steps.length) return null;
   if (!open) return <button type="button" className="pr-btn block" onClick={() => setOpen(true)}>↺ Redo a step</button>;
   async function redo() {
     setBusy(true);
-    try { await api.redoAuto(id, from); onToast('Redoing from that step'); window.location.reload(); }
+    try { await api.redoAuto(id, from, from === 'broll-plan' ? share ?? 0 : undefined); onToast('Redoing from that step'); window.location.reload(); }
     catch (err) { onToast(err instanceof Error ? err.message : String(err)); setBusy(false); }
   }
   return (
@@ -109,6 +111,7 @@ function RedoCard({ id, job, onToast }: { id: string; job: AutoJob; onToast: (te
         <label key={step} className="pr-redo-step"><input type="radio" name="redo-step" value={step} checked={from === step} onChange={() => setFrom(step)} />
           <span><b>{title}</b><small>{help}</small></span></label>
       ))}</div>
+      {from === 'broll-plan' && <BrollShareSlider value={share} onChange={setShare} />}
       <div className="pr-grid2"><button type="button" className="pr-btn primary" disabled={!from || busy} onClick={() => void redo()}>{busy ? 'Starting…' : 'Redo from here'}</button>
         <button type="button" className="pr-btn" onClick={() => { setOpen(false); setFrom(''); }}>Cancel</button></div>
     </div>

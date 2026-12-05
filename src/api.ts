@@ -275,7 +275,9 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   /** "Voice-over + clips": the upload is her voice-over; Gemini edits the media onto it. */
   narrated?: boolean;
   /** Also make the PDF guide the reel promises (field-manual design); the reel shows it scrolling where it is mentioned. */
-  guide?: boolean | 'auto' };
+  guide?: boolean | 'auto';
+  /** "How much B-roll": percent of the reel shown as B-roll (10-80); unset = about 30%. */
+  brollShare?: number };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = { state: 'running' | 'ready' | 'failed'; error?: string; frames: string[]; frame: number; lines: string[]; label: string; badges: ThumbnailBadge[]; caption: string; hashtags: string[]; thumbnailUrl?: string; thumbnailDownloadUrl?: string };
 export type PackageEdit = Partial<Pick<ReelPackage, 'frame' | 'lines' | 'label' | 'badges' | 'caption' | 'hashtags'>>;
@@ -405,7 +407,8 @@ export const api = {
   reelFeedback: (id: string, comment: string) => request<FeedbackPlan>(`/api/projects/${id}/auto/feedback`, { method: 'POST', body: JSON.stringify({ comment }) }),
   applyFeedback: (id: string) => request<AutoJob>(`/api/projects/${id}/auto/feedback/apply`, { method: 'POST', body: '{}' }),
   redoScenes: (id: string, changes: Array<{ id: string; action: SceneAction; note?: string }>) => request<AutoJob>(`/api/projects/${id}/auto/scenes/redo`, { method: 'POST', body: JSON.stringify({ changes }) }),
-  redoAuto: (id: string, from: string) => request<AutoJob>(`/api/projects/${id}/auto/redo`, { method: 'POST', body: JSON.stringify({ from }) }),
+  /** brollShare (with "broll-plan"): percent of the reel as B-roll; 0 = the usual amount. */
+  redoAuto: (id: string, from: string, brollShare?: number) => request<AutoJob>(`/api/projects/${id}/auto/redo`, { method: 'POST', body: JSON.stringify({ from, ...(brollShare !== undefined ? { brollShare } : {}) }) }),
   status: () => request<SystemStatus>('/api/system/status'),
   settings: () => request<SystemStatus>('/api/settings'),
   agyModels: () => request<{ models: ModelOption[] }>('/api/models/agy'),

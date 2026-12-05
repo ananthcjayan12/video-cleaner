@@ -38,3 +38,29 @@ test('own videos: a landscape clip becomes a 1080x1920 clip on a blurred copy, m
   assert.ok((await fs.stat(cut.still)).size > 0);
   await fs.rm(dir, { recursive: true, force: true });
 });
+
+test('own videos: an HDR phone clip (HLG, BT.2020) is tone-mapped to BT.709, and an old untouched cut is made again', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'own-video-hdr-')); const file = path.join(dir, 'hdr.mov');
+  await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=180x320:rate=25:duration=3', '-pix_fmt', 'yuv420p10le', '-c:v', 'libx265',
+    '-x265-params', 'log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc', file]); // as an iPhone records it
+  const part = { videoId: 'P1', clipStart: 0.5, clipEnd: 2, startWordId: 'w1', endWordId: 'w2', shows: '' };
+  const video = { id: 'P1', file, name: 'hdr.mov', note: '', seconds: 3 };
+  const tags = async (f: string) => (await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer,color_primaries', '-of', 'csv=p=0', f])).stdout.trim();
+  // A cut made before the fix: HDR tags in 8-bit. It is cut again.
+  const out = path.join(dir, 'out'); await fs.mkdir(out); const old = path.join(out, 'P1-0.50-2.00.mp4');
+  await exec('ffmpeg', ['-v', 'error', '-i', file, '-t', '1', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', old]);
+  const cut = await cutOwnVideoPart('ffmpeg', video, part, out);
+  assert.equal(await tags(cut.clip), 'bt709,bt709');
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('own videos and pictures: "How much B-roll" sets picture lengths, pictures a minute and the clip prompt', async () => {
+  const { brollShareSettings } = await import('./broll.js');
+  assert.deepEqual(brollShareSettings(), { minSceneDuration: 2, maxSceneDuration: 4, imagesPerMinute: 6 }); // the usual (about 30%)
+  assert.deepEqual(brollShareSettings(30), { minSceneDuration: 2, maxSceneDuration: 4, imagesPerMinute: 6 });
+  assert.deepEqual(brollShareSettings(60), { minSceneDuration: 3, maxSceneDuration: 6, imagesPerMinute: 8 });
+  assert.equal(brollShareSettings(5).imagesPerMinute, 2); // at least 10%
+  const prompt = ownVideoPrompt({ id: 'P1', name: 'a.mp4', seconds: 20, note: '' }, words, '', [], 60);
+  assert.match(prompt, /about 60% of the reel to show her own videos: together your parts must cover about 18 s of the 30 s talk/); assert.match(prompt, /parts \(1 to 5\)/); assert.match(prompt, /Each part 2-10 s/);
+  assert.match(ownVideoPrompt({ id: 'P1', name: 'a.mp4', seconds: 20, note: '' }, words, '', []), /parts \(1 to 3\)/);
+});

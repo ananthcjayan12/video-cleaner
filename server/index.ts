@@ -57,7 +57,7 @@ import {
   type BrollPlanSettings,
   type ImageProvider,
   type VideoProvider,
-  CODEX_IMAGE_EFFORT, CODEX_IMAGE_MODEL, setCodexImageDefaults,
+  CODEX_IMAGE_EFFORT, CODEX_IMAGE_MODEL, setCodexImageDefaults, brollShareSettings,
 } from './broll.js';
 import {
   addEmotionCue,
@@ -2438,16 +2438,16 @@ setChatGptRouter(async (options) => {
 
 /** For the B-roll planner: the lines cartoon clips already cover (never a picture there) and how many pictures to plan for the rest. */
 /** Her own videos (added on the new-reel screen or for the director): Gemini picks the parts and their words (cached). */
-async function ownVideoParts(project: Project, words: Word[], keepRanges: KeepRange[] | undefined, note?: (line: string) => void) {
+async function ownVideoParts(project: Project, words: Word[], keepRanges: KeepRange[] | undefined, note?: (line: string) => void, share?: number) {
   const director = await loadDirectorNotes(project.workDir); const videos = directorVideos(director);
   if (!videos.length) return [];
   const settings = await resolvedSettings(); const { list } = keptWords(words, keepRanges);
   return planOwnVideos({ videos: videos.map((v) => ({ id: v.id, file: v.file, name: v.name, note: v.note, seconds: v.seconds ?? 0 })), words: list.map(({ id, text, start, end }) => ({ id, text, start, end })),
-    directions: director?.notes ?? '', ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', autoDir: path.join(project.workDir, 'auto'), onLine: note });
+    directions: director?.notes ?? '', share, ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', autoDir: path.join(project.workDir, 'auto'), onLine: note });
 }
 /** Lines no picture or cartoon may cover: her own video parts (camera reels), or the clip shots that show exactly what she says ("Narration + clips"). */
 async function guardedParts(project: Project, job: AutoJob, words: Word[], keepRanges: KeepRange[] | undefined, note?: (line: string) => void): Promise<OwnVideoPart[]> {
-  if (!job.options.montage) return ownVideoParts(project, words, keepRanges, note);
+  if (!job.options.montage) return ownVideoParts(project, words, keepRanges, note, job.options.brollShare);
   const montage = await fs.readFile(path.join(project.workDir, 'auto', 'montage.json'), 'utf8').then((t) => JSON.parse(t) as { shots: PlacedShot[] }).catch(() => null);
   return (montage?.shots ?? []).filter((shot) => shot.strength === 'match').map((shot) => ({ videoId: shot.itemId, clipStart: shot.clipStart, clipEnd: shot.clipStart, startWordId: shot.startWordId, endWordId: shot.endWordId, shows: shot.shows }));
 }
@@ -3042,10 +3042,12 @@ async function runAutoReel(project: Project, job: AutoJob) {
     const own = await guardedParts(project, job, words, project.edl?.keepRanges, note);
     const ownNotes = own.length ? ['HER OWN VIDEOS ALREADY COVER THESE LINES. Never put a B-roll beat on any of these words; plan pictures for the other lines:', ...partLines(own, words)].join('\n') : '';
     const brollNotes = [creatorNotes, cartoon?.notes, ownNotes].filter(Boolean).join('\n\n') || undefined;
+    const share = brollShareSettings(job.options.brollShare); // "How much B-roll" (unset: about 30%)
+    if (job.options.brollShare) note(`B-roll on about ${Math.round(job.options.brollShare)}% of the reel`);
     plan = await createBrollPlan({ creatorNotes: brollNotes, textConfig: settings, workDir: project.workDir, words, keepRanges: project.edl?.keepRanges, orientation: portrait ? 'portrait' : 'landscape',
       settings: { workflowMode: 'cleaned-video', provider: job.options.imageProvider === 'chatgpt' ? 'chatgpt-browser' : 'gemini', planningProvider: stepText(settings, 'broll-plan').provider, planningModel: stepText(settings, 'broll-plan').model, planningEffort: stepText(settings, 'broll-plan').effort,
-        artDirection: pack.artDirection, nicheCategory: pack.category, minSceneDuration: 2, maxSceneDuration: 4, aspectRatio: portrait ? '9:16' : '16:9',
-        ...(cartoon ? { countMode: 'exact' as const, targetCount: cartoon.count } : { countMode: 'per-minute' as const, imagesPerMinute: 6 }) } });
+        artDirection: pack.artDirection, nicheCategory: pack.category, minSceneDuration: share.minSceneDuration, maxSceneDuration: share.maxSceneDuration, aspectRatio: portrait ? '9:16' : '16:9',
+        ...(cartoon ? { countMode: 'exact' as const, targetCount: Math.max(1, Math.round(cartoon.count * share.imagesPerMinute / 6)) } : { countMode: 'per-minute' as const, imagesPerMinute: share.imagesPerMinute }) } });
     if (directorImages(pictureNotes).length) await useDirectorPictures(project, plan, pictureNotes!, settings.ffmpegBin);
     if (cutPlan) { // no pictures that would land under a Pixar or stick cut-away
       const spans = beatSourceSpans(cutPlan, words); const before = plan.scenes.length;
@@ -4017,6 +4019,8 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
     targetDurationSec: targetDurationValue(req.body?.targetDurationSec), imageProvider: context.profile === 'in-house' ? 'chatgpt' : 'gemini', // in-house: Codex image gen first, ChatGPT in Chrome if it fails
     broll: req.body?.broll !== false, captions: req.body?.captions !== false, review: req.body?.review !== false,
     thumbnail: req.body?.thumbnail !== false, postCaption: req.body?.postCaption !== false,
+    // "How much B-roll" (percent of the reel, 10-80); unset = the usual amount (about 30%).
+    ...(Number(req.body?.brollShare) >= 10 && Number(req.body?.brollShare) <= 80 ? { brollShare: Math.round(Number(req.body.brollShare)) } : {}),
     // "Also make a PDF guide": the PDF the reel promises, made with the reel and shown in it (server/reel-guide.ts).
     // The owner's own accounts: made on its own when the talk promises one (unless switched off).
     guide: req.body?.guide === true ? true : req.body?.guide !== false && OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] ? 'auto' : false,
@@ -4295,6 +4299,8 @@ app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
   if (!job) return void res.status(404).json({ error: 'This reel has no steps to redo.' });
   const order = AUTO_STAGES.map(([id]) => id);
   if (!resetStagesFrom(job, from)) return void res.status(400).json({ error: 'This reel does not have that step.' });
+  // "New pictures" with a new "How much B-roll" (percent); 0 goes back to the usual amount.
+  if (req.body?.brollShare !== undefined) { const share = Math.round(Number(req.body.brollShare)); job.options.brollShare = share >= 10 && share <= 80 ? share : undefined; }
   if (from === 'transcribe') { // a fresh transcript (Gemini words, ElevenLabs timing); the old one is kept next to it
     await fs.rename(path.join(project.workDir, 'transcript.json'), path.join(project.workDir, `transcript.before-redo-${Date.now()}.json`)).catch(() => undefined);
     project.transcript = undefined; project.edl = undefined; await touchProject(project);

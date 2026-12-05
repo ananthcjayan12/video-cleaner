@@ -61,7 +61,9 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   montage?: boolean;
   /** "Also make a PDF guide" (2026-12-04): the reel's promised PDF, written and laid out by the app (server/reel-guide.ts).
    *  "auto" (owner's and Jithu's reels, 2026-12-05): made when the talk promises a freebie for a comment. */
-  guide?: boolean | 'auto' };
+  guide?: boolean | 'auto';
+  /** "How much B-roll" (owner, 2026-12-05): percent of the reel shown as B-roll (her clips first, then pictures), 10-80; unset = about 30%. */
+  brollShare?: number };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = {
   state: 'running' | 'ready' | 'failed'; error?: string;

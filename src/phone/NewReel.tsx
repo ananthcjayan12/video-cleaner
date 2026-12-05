@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, uploadFile, type Me, type RenderChoices } from '../api';
 import { go, picturesPreference, type PendingReel } from './PhoneApp';
 import { chooseFiles } from '../device-files';
+import { BrollShareSlider } from './BrollShare';
 
 /** Her own clips & photos (owner, 2026-12-04): a treatment, a clinic event, a screen recording… Gemini watches the videos and puts the right parts on the right words. */
 type OwnPick = { file: File; note: string; kind: 'video' | 'image' };
@@ -21,6 +22,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
   const [order, setOrder] = useState<number[]>(() => (pending?.files ?? []).map((_, i) => i));
   const [lengths, setLengths] = useState<Record<number, number>>({});
   const [guide, setGuide] = useState(false);
+  const [brollShare, setBrollShare] = useState<number | null>(null);
   const [pixar, setPixar] = useState(0); const [stick, setStick] = useState(false);
   const [own, setOwn] = useState<OwnPick[]>([]);
   const scrolledToClips = useRef(false); // "Talk + your own clips": show that section once
@@ -68,7 +70,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
       setPhase('starting');
       const project = await api.selectProject(ids, true, me?.role === 'admin' ? workspaceId : undefined, pending?.narrated);
       if (pending?.idea) await api.renameProject(project.id, pending.idea.title).catch(() => undefined);
-      await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}), ...(guide ? { guide: true } : {}),
+      await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}), ...(guide ? { guide: true } : {}), ...(brollShare !== null && !pending?.narrated ? { brollShare } : {}),
         ...(allowed && (pixar > 0 || stick) ? { cutaways: { pixar: { on: pixar > 0 && allowed.pixar.on, share: pixar || 0.4 }, stick: { on: stick && allowed.stick.on, maxScenes: allowed.stick.maxScenes } } } : {}) });
       onStarted(project.id);
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); setPhase('idle'); }
@@ -122,6 +124,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
         <div className="pr-field">Reel length<div className="pr-chips">{LENGTHS.map((option) => (
           <button key={option.label} type="button" className={`pr-chip${length === option.value ? ' on' : ''}`} onClick={() => setLength(option.value)}>{option.label}</button>
         ))}</div><small>Auto keeps every idea once and cuts the rest.</small></div>
+        {!pending.narrated && <BrollShareSlider value={brollShare} onChange={setBrollShare} />}
         {allowed?.pixar.on && <div className="pr-field">Pixar cartoon clips<div className="pr-chips">{[0, 0.2, 0.3, 0.4, 0.5].map((share) => (
           <button key={share} type="button" className={`pr-chip${pixar === share ? ' on' : ''}`} onClick={() => setPixar(share)}>{share ? `${Math.round(share * 100)}%` : 'Off'}</button>
         ))}</div><small>Animated story clips over your talk, opening with one as the hook. The % is how much of the reel they cover; your voice plays throughout. Takes about 20–40 minutes longer.</small></div>}

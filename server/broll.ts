@@ -217,6 +217,15 @@ function targetSceneCount(words: BrollWord[], ranges: BrollKeepRange[] | undefin
   if (settings.countMode === 'interval') return Math.max(1, Math.ceil(duration / settings.intervalSeconds));
   return Math.max(1, Math.min(40, Math.round(duration / 60 * Math.max(0.5, settings.imagesPerMinute || 4))));
 }
+/**
+ * "How much B-roll" (owner, 2026-12-05): the percent of the reel shown as B-roll (10-80) → picture lengths and pictures a
+ * minute. Unset: 6 a minute of 2-4 s each (about 30%). A high share gets longer pictures (3-6 s) rather than many short ones.
+ */
+export function brollShareSettings(share?: number) {
+  if (!share) return { minSceneDuration: 2, maxSceneDuration: 4, imagesPerMinute: 6 };
+  const pct = Math.max(10, Math.min(80, share)); const min = pct > 45 ? 3 : 2; const max = pct > 45 ? 6 : 4;
+  return { minSceneDuration: min, maxSceneDuration: max, imagesPerMinute: Math.round(((pct / 100) * 60 / ((min + max) / 2)) * 10) / 10 };
+}
 const BROLL_BEAT_TYPES: BrollBeatType[] = ['hook', 'problem', 'cause', 'anatomy', 'progression', 'solution', 'prevention', 'cta', 'supporting'];
 const BROLL_VISUAL_MODES: BrollVisualMode[] = ['hyperreal-clinical', 'educational-3d', 'anatomy-cutaway', 'procedure-closeup', 'symbolic-medical', 'clinic-support'];
 
