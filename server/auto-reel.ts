@@ -97,6 +97,10 @@ export function resetStagesFrom(job: AutoJob, from: AutoStageId) {
     Object.assign(item, { state: 'pending', detail: undefined, seconds: undefined });
   }
   if (from === 'review') job.options.review = true;
+  // A redo that makes the video again gives a new 1x reel: the old 1x files (speedBase) no longer match it, and the
+  // reel's speed is applied again at the end of the run (job.speed is kept). Left in place, the redo stayed at 1x and a
+  // later speed change sped up or went back to the old reel (ERPNext part 2, 2026-12-06). "Cover and caption" keeps it.
+  if (from !== 'package') Object.assign(job, { speedBase: undefined, speeding: undefined });
   Object.assign(job, { state: 'running', error: undefined, finishedAt: undefined, stopRequested: undefined, review: undefined, queuePosition: undefined, resumed: false, startedAt: Date.now() });
   return true;
 }

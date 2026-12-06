@@ -3318,7 +3318,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     await makeReelPackage(project, job, job.feedback ? `The creator's comment on the reel (follow it for the cover and caption): ${job.feedback}` : undefined);
     note(job.options.thumbnail === false ? 'Post caption ready' : 'Thumbnail and post caption ready');
   }).catch((error) => { if (job.stopRequested) throw error; });
-  await applyDefaultSpeed(project, job); // the account's speed (owner console; Ananthu 1.15x, others 1x)
+  await applyDefaultSpeed(project, job, job.speed); // the speed it had before a redo, else the account's (owner console; Ananthu 1.15x, others 1x)
 }
 
 const thumbDir = (project: Project) => path.join(project.workDir, 'auto', 'thumb');

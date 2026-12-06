@@ -34,6 +34,17 @@ test('redo: a step the reel does not have, or not offered, is refused and nothin
   assert.equal(job.state, 'completed');
 });
 
+test('redo: a remade video drops the old 1x files but keeps the speed; "Cover and caption" keeps both', () => {
+  const sped = () => Object.assign(finished(), { speed: 1.15, speedBase: { output: '/x/old-1x.mp4', seconds: 110 }, outputPath: '/x/old-x115.mp4' });
+  const remade = sped();
+  assert.equal(resetStagesFrom(remade, 'edit'), true);
+  assert.equal(remade.speedBase, undefined, 'the new 1x reel is the base, not the old one');
+  assert.equal(remade.speed, 1.15, 'applied again at the end of the run');
+  const recaptioned = sped();
+  assert.equal(resetStagesFrom(recaptioned, 'package'), true);
+  assert.deepEqual(recaptioned.speedBase, { output: '/x/old-1x.mp4', seconds: 110 }, 'same reel, same speed files');
+});
+
 test('redo scenes: only the named steps run again', () => {
   const job = newAutoJob({ cutaways: { pixar: { on: true, share: 0.4 }, stick: { on: false, maxScenes: 2 } }, broll: true, captions: true } as never);
   for (const s of job.stages) if (s.state !== 'skipped') s.state = 'done';
