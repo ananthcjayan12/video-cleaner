@@ -6,11 +6,9 @@ import { promises as fs } from 'node:fs';
  * used: its Malayalam pronunciation was very bad even with the clone. Settings are the ones the owner approved.
  */
 export const CLONE_STS_MODEL = 'eleven_multilingual_sts_v2';
-/** Firmer, deeper own voice (owner picked it 2026-12-03 over two deeper/brighter tries): about 1.4 semitones down,
- *  low-end lift, a little less boxiness, light presence and gentle compression. Applied after the Voice Changer. */
-export const FIRM_VOICE_FILTER = 'rubberband=pitch=0.92:formant=shifted:pitchq=quality,equalizer=f=110:t=q:w=0.9:g=4,'
-  + 'equalizer=f=380:t=q:w=1.2:g=-2,equalizer=f=3200:t=q:w=1:g=1.5,acompressor=threshold=-20dB:ratio=3:attack=8:release=120:makeup=2,'
-  + 'loudnorm=I=-15.7:TP=-1.5:LRA=7';
+/** Own voice after the Voice Changer: loudness levelling only (owner, 2026-12-06: back to the normal voice; the deeper,
+ *  bass-lifted version from 2026-12-03, pitch 0.92 + 110 Hz lift + compression, sounded bad). No pitch or tone change. */
+export const FIRM_VOICE_FILTER = 'loudnorm=I=-15.7:TP=-1.5:LRA=7';
 
 export async function convertToClone(options: { apiKey: string; voiceId: string; input: string; output: string; signal?: AbortSignal }) {
   if (!options.apiKey) throw new Error('No ElevenLabs API key is set (Settings → API keys), so your own voice cannot be made.');
