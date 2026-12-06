@@ -993,6 +993,15 @@ async function outputFor(req: express.Request, project: Project, defaultName: st
   }
   return pick();
 }
+/** A new export file name (timestamped; never one that exists, so two outputs in the same second do not collide). */
+async function freshExportPath(project: Project, suffix: string) {
+  await fs.mkdir(exportsDir(project), { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  for (let n = 0; ; n++) {
+    const file = path.join(exportsDir(project), `${stamp}${n ? `-${n}` : ''}-${suffix}`);
+    if (!(await fs.stat(file).catch(() => null))) return file;
+  }
+}
 function downloadUrlFor(project: Project, outputPath?: string) {
   if (!outputPath || path.dirname(outputPath) !== exportsDir(project)) return undefined;
   return `/api/projects/${project.id}/exports/${encodeURIComponent(path.basename(outputPath))}`;
@@ -1014,7 +1023,11 @@ app.get('/api/projects/:id/exports/:file', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const name = path.basename(routeParam(req.params.file));
   const file = path.join(exportsDir(project), name); const stat = await fs.stat(file).catch(() => null);
   if (!stat?.isFile()) return void res.status(404).json({ error: 'Export not found' });
-  res.setHeader('Cache-Control', 'private, max-age=604800'); // names carry a timestamp: a new version is a new file
+  // Always check with the server (ETag/Last-Modified make that a cheap 304). It was cached for 7 days, but some steps
+  // remake a file under the same name, and a stale or half-cached copy came out as a corrupted save (owner, 2026-12-06).
+  res.setHeader('Cache-Control', 'private, no-cache');
+  // The size, for the phone to check the whole file arrived (the tunnel may drop Content-Length): src/verifiedFile.ts.
+  res.setHeader('X-File-Size', String(stat.size));
   if (req.query.inline) return void res.sendFile(file); // plays in the page's video player
   res.download(file, name.replace(/^\d{8}-\d{6}-/, ''));
 }));
@@ -2459,6 +2472,8 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
   await stage('hybrid-make', async (note) => {
     plan = plan ?? await loadHybridPlan(dir); if (!plan) throw new Error('No director plan.');
     const p = plan; const lines: string[] = []; const say = (line: string) => { lines.push(line); note(lines.slice(-3).join(' · ')); };
+    // 0. The pose thumbnail (owner, 2026-12-06: made automatically with the pictures): Ananthu's and Jithu's face+voice reels.
+    if (await ownThumbReel(project) && !(await loadStickThumb(project))?.url) void writeStickThumb(project).catch((error) => console.error(`[thumb] ${project.id}:`, error));
     // 1. The AI face, every slice at once on Modal (runs while the pictures are made).
     const talking = p.segments.filter((seg) => seg.kind === 'talking');
     const faces = talking.length ? renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: await resolveTalkingHeadLook(switches.talking.look), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
@@ -3296,7 +3311,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
   await stage('package', async (note) => {
     note('Picking a cover frame and writing the caption…');
     // The owner's own AI reels also get a pose thumbnail with a Manglish headline (like Jithu's), made in the background.
-    if (job.options.thumbnail !== false && await ownThumbReel(project) && !(await loadStickThumb(project))?.url) await writeStickThumb(project).catch((error) => console.error(`[thumb] ${project.id}:`, error));
+    if ((job.options.thumbnail !== false || job.options.hybrid) && await ownThumbReel(project) && !(await loadStickThumb(project))?.url) await writeStickThumb(project).catch((error) => console.error(`[thumb] ${project.id}:`, error));
     await makeReelPackage(project, job, job.feedback ? `The creator's comment on the reel (follow it for the cover and caption): ${job.feedback}` : undefined);
     note(job.options.thumbnail === false ? 'Post caption ready' : 'Thumbnail and post caption ready');
   }).catch((error) => { if (job.stopRequested) throw error; });
@@ -3810,10 +3825,10 @@ async function writeStickThumb(project: Project, notes?: string) {
       const draft = await loadStickDraft(project);
       // Hybrid / camera reels: the spoken words; stick reels: the stick script (speaker rows for the duo).
       const script = (persona === JITHU && !await isHybridReel(project)) || !project.transcript?.words?.length ? stickScriptText(draft) : project.transcript.words.map((word) => word.text).join(' ');
-      const plan = await planStickThumbnail({ script, duo: draft.style === 'vackachan-jithu', notes, persona, writer: localSettings.steps?.['stick-thumb']?.main?.provider ? stepText(settings, 'stick-thumb') : { ...stepText(settings, 'script'), step: 'stick-thumb' }, reviewer: stepText(settings, 'stick-thumb'), config: settings,
+      const plan = await planStickThumbnail({ script, duo: draft.style === 'vackachan-jithu', notes, persona, title: project.name, writer: localSettings.steps?.['stick-thumb']?.main?.provider ? stepText(settings, 'stick-thumb') : { ...stepText(settings, 'script'), step: 'stick-thumb' }, reviewer: stepText(settings, 'stick-thumb'), config: settings,
         workDir: project.workDir, log: (line) => console.warn(`[stick-thumb] ${project.id}: ${line}`) });
       job.plan = plan;
-      await setStickThumb(project, job, { pose: plan.pose, lines: plan.options[0].lines, highlight: plan.options[0].highlight });
+      await setStickThumb(project, job, { pose: plan.pose, lines: plan.options[0].lines, highlight: plan.options[0].highlight, ...(plan.options[0].badge ? { badge: plan.options[0].badge } : {}) });
     } catch (error) {
       Object.assign(job, { state: job.url ? 'ready' : 'failed', error: `The thumbnail could not be made: ${error instanceof Error ? error.message : String(error)}` });
     } finally {
@@ -3838,9 +3853,11 @@ app.post('/api/projects/:id/stick/thumbnail/draw', stickRoute(async (req, res, p
   if (!await jithuOnly(project, res)) return;
   const thumb = await loadStickThumb(project);
   if (!thumb?.plan || thumb.state === 'writing') return void res.status(409).json({ error: 'The thumbnail is still being written.' });
-  const headline = cleanHeadline(req.body?.lines, req.body?.highlight);
+  const headline = cleanHeadline(req.body?.lines, req.body?.highlight, req.body?.badge);
   if (!headline) return void res.status(400).json({ error: 'Write the headline (1 to 3 short lines).' });
-  await setStickThumb(project, thumb, { pose: thumb.text?.pose ?? thumb.plan.pose, lines: headline.lines, highlight: headline.highlight });
+  // The label above it (series "ERPNEXT · PART 2"): sent, else the picked option's, else the current one.
+  const badge = typeof req.body?.badge === 'string' ? headline.badge : thumb.plan.options.find((o) => o.lines.join('|') === headline.lines.join('|'))?.badge ?? thumb.text?.badge;
+  await setStickThumb(project, thumb, { pose: thumb.text?.pose ?? thumb.plan.pose, lines: headline.lines, highlight: headline.highlight, ...(badge ? { badge } : {}) });
   await saveStickThumb(project, thumb);
   res.json({ thumbnail: thumb });
 }));
@@ -4625,7 +4642,9 @@ async function makeReelSpeed(project: Project, job: AutoJob, speed: number, ffmp
   job.speeding = speed; job.speedBase = base; await persistAutoJob(project, job);
   try {
     const tag = `x${Math.round(speed * 100)}`;
-    const output = base.output.replace(/-auto-reel\.mp4$/, `${tag}-auto-reel.mp4`); const part = `${output}.part.mp4`;
+    // A new name every time (it was <1x name>x115-…, made again under the same name after a sound or ending change, so
+    // phones kept a cached older copy of the faster reel). A published file never changes.
+    const output = await freshExportPath(project, `${tag}-auto-reel.mp4`); const part = `${output}.part.mp4`;
     const encode = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', '30'];
     const remixed = await (async () => {
       const speech = path.join(dir, 'speech-master.wav');
@@ -4666,6 +4685,20 @@ async function atNormalSpeed<T>(project: Project, job: AutoJob, work: () => Prom
   }
   return result;
 }
+/** A copy of a published 1x reel (and its preview) under a new name, to change its sound without touching the published file. */
+async function freshCopyOf(project: Project, reel: string) {
+  const output = await freshExportPath(project, 'auto-reel.mp4');
+  await fs.copyFile(reel, output);
+  const preview = previewPathFor(reel);
+  if ((await fs.stat(preview).catch(() => null))?.size) await fs.copyFile(preview, previewPathFor(output));
+  return output;
+}
+/** Points the job at a fresh copy of its reel (the old files go: nothing links to them any more). */
+async function moveToFreshCopy(project: Project, job: AutoJob) {
+  const old = job.outputPath!; const output = await freshCopyOf(project, old);
+  await pointReelAt(project, job, output, job.finalSeconds!);
+  for (const file of [old, previewPathFor(old)]) await fs.rm(file, { force: true });
+}
 /** A new reel (or one made again) gets the default speed. */
 async function applyDefaultSpeed(project: Project, job: AutoJob, wanted?: number) {
   const speed = wanted ?? await defaultReelSpeed(projectWorkspaceId(project));
@@ -4692,7 +4725,7 @@ app.post('/api/projects/:id/auto/sound', route(async (req, res) => {
   requireAdmin(res); const project = getProject(routeParam(req.params.id)); const job = await loadAutoJob(project);
   if (!job || job.state !== 'completed' || !job.outputPath || !job.finalSeconds) return void res.status(409).json({ error: 'The reel is not finished yet.' });
   const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found');
-  res.json(await atNormalSpeed(project, job, async () => { const done = await soundForReel(project, settings.ffmpegBin!, job.finalSeconds! + (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0), job.outputPath!); await persistAutoJob(project, job); return done; }));
+  res.json(await atNormalSpeed(project, job, async () => { await moveToFreshCopy(project, job); const done = await soundForReel(project, settings.ffmpegBin!, job.finalSeconds! + (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0), job.outputPath!); await persistAutoJob(project, job); return done; }));
 }));
 /**
  * Fix the ending of a finished reel without rendering it again (reel-ending.ts; user, 2026-11-29): her closing line runs
@@ -4731,7 +4764,10 @@ async function fixReelEnding(project: Project, job: AutoJob, log: (line: string)
   const timed = plan ? timeTheMotion(plan, words, edit.ranges, placed.scenes, duration, { watermark: Boolean(theme.avatar || theme.logo) }) : undefined;
   const mascot = { ...motion.mascot, start: timed?.mascot?.start ?? motion.mascot.start, end: duration };
   const cover = job.coverSeconds ? coverFile(project.workDir) : null;
+  // A published reel is never changed in place: phones may be downloading it. Sound-only changes go to a new file too.
   let output = job.outputPath!;
+  const soundOnly = added < 0.03; const published = job.outputPath!;
+  if (soundOnly) output = await freshCopyOf(project, published);
   if (added >= 0.03) {
     const plate = mascot.plateFrom ?? 1;
     const mascotFile = plate >= 1 ? mascot.file : `${mascot.file.replace(/\.[^.]+$/, '')}.noplate-${W}x${H}.mp4`;
@@ -4746,6 +4782,7 @@ async function fixReelEnding(project: Project, job: AutoJob, log: (line: string)
   job.outputPath = output; job.downloadUrl = downloadUrlFor(project, output); job.previewUrl = job.downloadUrl ? `${job.downloadUrl}?inline=1` : undefined;
   await addPhonePreview(project, job, ffmpegBin);
   await persistAutoJob(project, job);
+  if (soundOnly) for (const file of [published, previewPathFor(published)]) await fs.rm(file, { force: true }); // replaced by the copy
   return { added, duration, output, ...sound };
 }
 /**

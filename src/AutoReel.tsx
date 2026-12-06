@@ -4,6 +4,7 @@ import { CostLine } from './Accounts';
 import { startDeviceUpload, VIDEO_ACCEPT } from './device-files';
 import { TranscriptReview } from './TranscriptReview';
 import './auto-reel.css';
+import { useVerifiedFile } from './useVerifiedFile';
 
 const LENGTHS: Array<{ label: string; value?: number }> = [{ label: 'Auto' }, { label: '30 s', value: 30 }, { label: '45 s', value: 45 }, { label: '60 s', value: 60 }, { label: '90 s', value: 90 }];
 const STORE = 'video-cleaner:autoProjectId';
@@ -149,18 +150,9 @@ function SaveFile({ url, type, label }: { url: string; type: 'video/mp4' | 'imag
   const name = `${type === 'video/mp4' ? 'reel' : 'thumbnail'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
   const canShareFiles = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function'
     && (() => { try { return navigator.canShare({ files: [new File([], name, { type })] }); } catch { return false; } })();
-  const [file, setFile] = useState<File | null>(null);
-  const [status, setStatus] = useState('');
-  useEffect(() => {
-    if (!canShareFiles) return;
-    let cancelled = false;
-    setStatus(type === 'video/mp4' ? 'Getting the reel ready to save…' : '');
-    fetch(url, { credentials: 'same-origin' })
-      .then((response) => { if (!response.ok) throw new Error(`Download failed (${response.status})`); return response.blob(); })
-      .then((blob) => { if (!cancelled) { setFile(new File([blob], name, { type })); setStatus(''); } })
-      .catch((err) => { if (!cancelled) setStatus(err instanceof Error ? err.message : String(err)); });
-    return () => { cancelled = true; };
-  }, [url, canShareFiles, name, type]);
+  const { file, failed, retry } = useVerifiedFile(canShareFiles ? url : null, name, type);
+  const [shareProblem, setStatus] = useState('');
+  const status = failed || shareProblem || (canShareFiles && !file && type === 'video/mp4' ? 'Getting the reel ready to save…' : '');
   async function share() {
     if (!file) return;
     try { await navigator.share({ files: [file], title: label }); }
@@ -169,7 +161,8 @@ function SaveFile({ url, type, label }: { url: string; type: 'video/mp4' | 'imag
   if (!canShareFiles) return <a className="primary" href={url} download={name}>Download</a>;
   return (
     <>
-      <button type="button" className="primary" disabled={!file} onClick={() => void share()}>{file ? label : 'Preparing…'}</button>
+      {failed ? <button type="button" className="primary" onClick={retry}>Retry download</button>
+        : <button type="button" className="primary" disabled={!file} onClick={() => void share()}>{file ? label : 'Preparing…'}</button>}
       <a className="ghost" href={url} download={name} target="_blank" rel="noopener">Download file</a>
       {status && <small className="autoSaveStatus">{status}</small>}
     </>

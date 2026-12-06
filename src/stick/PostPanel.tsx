@@ -3,6 +3,7 @@ import { api, type StickCaption, type StickThumb } from '../api';
 import { ThumbCard } from './ThumbCard';
 import { GuideCard } from '../GuideCard';
 import { SaveFile } from '../phone/ReelScreen';
+import { useVerifiedFile } from '../useVerifiedFile';
 
 /**
  * Posting a finished stick reel, like clinic reels: the AI post caption + hashtags (editable), Copy caption,
@@ -18,7 +19,6 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, postedAt: i
   const [tags, setTags] = useState((initial?.hashtags ?? []).join(' '));
   const [notes, setNotes] = useState('');
   const [postedAt, setPostedAt] = useState(initialPosted);
-  const [file, setFile] = useState<File | null>(null);
   const hashtags = () => tags.split(/[\s,]+/).filter(Boolean);
   const fullText = () => [caption.trim(), hashtags().join(' '), cap?.credits ?? ''].filter(Boolean).join('\n\n');
 
@@ -38,12 +38,7 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, postedAt: i
   // Fetch the video once so the share sheet opens straight away on tap (iPhone needs the file ready).
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function'
     && (() => { try { return navigator.canShare({ files: [new File([], 'reel.mp4', { type: 'video/mp4' })] }); } catch { return false; } })();
-  useEffect(() => {
-    if (!canShare) return; let cancelled = false;
-    fetch(videoUrl, { credentials: 'same-origin' }).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
-      .then((blob) => { if (!cancelled) setFile(new File([blob], 'reel.mp4', { type: 'video/mp4' })); }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [videoUrl, canShare]);
+  const { file, failed: fileProblem, retry: refetch } = useVerifiedFile(canShare ? videoUrl : null, 'reel.mp4', 'video/mp4');
 
   const dirty = cap?.state === 'ready' && (caption !== cap.caption || hashtags().join(' ') !== cap.hashtags.join(' '));
   async function save() { if (dirty) { const { caption: next } = await api.editStickCaption(projectId, { caption, hashtags: hashtags() }); setCap(next); } }
@@ -67,7 +62,8 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, postedAt: i
       <div className="pr-row" style={{ justifyContent: 'space-between' }}><h2>Post on Instagram</h2>{postedAt && <span className="pr-pill posted">✓ Posted</span>}</div>
       <div className="pr-grid2">
         {canShare
-          ? <button type="button" className="pr-btn primary" disabled={!file} onClick={share}>{file ? 'Share to Instagram' : 'Preparing…'}</button>
+          ? fileProblem ? <button type="button" className="pr-btn primary" title={fileProblem} onClick={refetch}>Retry download</button>
+            : <button type="button" className="pr-btn primary" disabled={!file} onClick={share}>{file ? 'Share to Instagram' : 'Preparing…'}</button>
           : <SaveFile url={videoUrl} type="video/mp4" label="Download video" primary onToast={onToast} />}
         <button type="button" className="pr-btn" disabled={!cap?.caption} onClick={() => void copy()}>Copy caption</button>
       </div>

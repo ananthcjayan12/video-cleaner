@@ -8,6 +8,8 @@ import { ThumbCard } from '../stick/ThumbCard';
 import { DirectorNotes, VoiceNoteButton, directorBody, emptyDirector, type DirectorDraft } from './DirectorNotes';
 import { GuideCard } from '../GuideCard';
 import { BrollShareSlider } from './BrollShare';
+import { useVerifiedFile } from '../useVerifiedFile';
+export { useVerifiedFile };
 
 /** One reel from start to finish: progress you can leave, the review of the cut and the claims, then save and post. */
 const STEP_LABEL: Record<string, string> = {
@@ -499,15 +501,10 @@ function InstagramPanel({ id, me, beforePost, onToast, onPosted }: { id: string;
 export function SaveFile({ url, type, label, primary, fileName, onToast }: { url: string; type: 'video/mp4' | 'image/jpeg' | 'application/pdf'; label: string; primary?: boolean; fileName?: string; onToast: (text: string) => void }) {
   const name = fileName ?? `${type === 'video/mp4' ? 'reel' : 'cover'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && (() => { try { return navigator.canShare({ files: [new File([], name, { type })] }); } catch { return false; } })();
-  const [file, setFile] = useState<File | null>(null);
-  useEffect(() => {
-    if (!canShare) return; let cancelled = false;
-    fetch(url, { credentials: 'same-origin' }).then((r) => { if (!r.ok) throw new Error(`Download failed (${r.status})`); return r.blob(); })
-      .then((blob) => { if (!cancelled) setFile(new File([blob], name, { type })); }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [url, canShare, name, type]);
+  const { file, failed, retry } = useVerifiedFile(canShare ? url : null, name, type);
   const cls = `pr-btn${primary ? ' primary' : ''}`;
   if (!canShare) return <a className={cls} href={url} download={name}>{label}</a>;
+  if (failed) return <button type="button" className={cls} title={failed} onClick={() => { onToast('The download came through damaged. Getting it again…'); retry(); }}>Retry download</button>;
   return <button type="button" className={cls} disabled={!file} onClick={() => { if (file) navigator.share({ files: [file], title: label }).catch((err) => { if ((err as Error)?.name !== 'AbortError') onToast('Could not open the save menu. Try again.'); }); }}>{file ? label : 'Preparing…'}</button>;
 }
 
