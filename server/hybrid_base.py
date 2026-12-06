@@ -53,8 +53,7 @@ FLASH = ",fade=in:st=0:d=0.17:color=white"
 
 
 def segment(seg, out, w, h, dark, face=None, index=0):
-    # exact frame count from the reel's start, so 20 segments never drift away from the voice
-    frames = max(6, int(round(seg["end"] * FPS)) - int(round(seg["start"] * FPS)))
+    frames = seg_frames(seg)
     dur = frames / FPS
     kind, mode, src = seg["kind"], seg.get("mode") or "full", seg.get("file")
     if not src or not Path(src).exists():
@@ -110,6 +109,21 @@ def segment(seg, out, w, h, dark, face=None, index=0):
         run([*inputs, "-filter_complex", graph, "-map", "[v]", *encode_args(out, frames)])
 
 
+def seg_frames(seg):
+    # exact frame count from the reel's start, so 20 segments never drift away from the voice
+    return max(6, int(round(seg["end"] * FPS)) - int(round(seg["start"] * FPS)))
+
+
+def frames_in(path):
+    """Video frames actually in a file (counts packets, decodes nothing)."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                        "stream=nb_read_packets", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    try:
+        return int(r.stdout.strip().splitlines()[0].strip(","))
+    except (ValueError, IndexError):
+        return 0
+
+
 def nearest_face(segments, seg):
     faces = [s for s in segments if s["kind"] == "talking" and s.get("file") and Path(s["file"]).exists()]
     if not faces:
@@ -127,9 +141,19 @@ def main():
     for i, seg in enumerate(segments):
         out = parts / f"{seg['id']}.mp4"
         segment(seg, out, w, h, dark if dark.startswith("#") is False else "0x" + dark[1:], nearest_face(segments, seg), i)
+        # a part with missing frames (e.g. a stick beat cut from past the end of the stick drawing) would freeze the
+        # picture while the voice runs on (ERPNext part 2, 2026-12-06): stop here instead of making a broken reel
+        want, got = seg_frames(seg), frames_in(out)
+        if got < want - 1:
+            sys.exit(f"hybrid part {seg['id']} ({seg['kind']}, {seg['start']:.2f}-{seg['end']:.2f} s) has {got} of {want} frames"
+                     + (f"; the stick drawing has no picture at {seg.get('offset', seg['start']):.2f} s" if seg["kind"] == "stick" else ""))
         listing.append(f"file '{out}'")
     (parts / "list.txt").write_text("\n".join(listing) + "\n")
-    run(["-f", "concat", "-safe", "0", "-i", str(parts / "list.txt"), "-c", "copy", str(out_dir / "video.mp4")])
+    video = out_dir / "video.mp4"
+    run(["-f", "concat", "-safe", "0", "-i", str(parts / "list.txt"), "-c", "copy", str(video)])
+    want, got = sum(seg_frames(s) for s in segments), frames_in(video)
+    if abs(got - want) > 3:
+        sys.exit(f"joined hybrid video has {got} frames ({got / FPS:.1f} s), expected {want} ({want / FPS:.1f} s)")
     print(json.dumps({"segments": len(segments), "duration": sum(s["end"] - s["start"] for s in segments)}))
 
 

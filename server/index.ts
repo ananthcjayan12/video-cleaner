@@ -2491,7 +2491,11 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     const stick = p.segments.filter((seg) => seg.kind === 'stick');
     const sticks = (async () => { if (stick.length) {
       const output = path.join(dir, 'hybrid-stick.mp4');
-      if (!(await fs.stat(output).then((stat) => stat.size > 50_000, () => false))) {
+      // Reuse the drawn stick video only if it was drawn for these exact stick moments: a re-plan moves them, and the
+      // old drawing then has no picture for the new ones (ERPNext part 2, 2026-12-06: 3 empty beats, picture froze at 1:14).
+      const ranges = stickRenderRanges(p.segments);
+      const drawnFor = await fs.readFile(path.join(dir, 'hybrid-stick.json'), 'utf8').then((text) => JSON.stringify((JSON.parse(text) as { ranges?: StickRange[] }).ranges ?? null), () => 'null');
+      if (drawnFor !== JSON.stringify(ranges) || !(await fs.stat(output).then((stat) => stat.size > 50_000, () => false))) {
         say('Planning the stick scenes…');
         const account = await projectStudioAccount(project); const studio = await loadStudioSettings(account);
         const existing = await loadStickDraft(project);
@@ -2508,7 +2512,6 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
           try { await setJob.done; } finally { clearInterval(tick); }
           draft = await loadStickDraft(project);
         }
-        const ranges = stickRenderRanges(p.segments);
         say(`Drawing ${ranges.length} stick moment${ranges.length === 1 ? '' : 's'} (${stick.reduce((n, seg) => n + seg.end - seg.start, 0).toFixed(0)} s)…`);
         const accent = (await loadBrandTheme(projectWorkspaceId(project), pack)).ribbon;
         const drawn = await onChosenComputer(project, 'stick scenes', { kind: 'hybrid-stick', payload: { accent, ranges, workspace: await workspaceFor(projectWorkspaceId(project)) } }, (detail) => note(`Stick scenes · ${detail}`));
