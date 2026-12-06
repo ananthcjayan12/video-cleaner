@@ -72,6 +72,10 @@ export type ThumbPersona = {
   hi: 'blue' | 'block';
   /** Their Instagram page (the PDF guide's last page asks readers to follow it). */
   instagram?: string;
+  /** What the writer is told about the headline size (default: Jithu's huge 2-line, 2 to 4 words). */
+  size?: string;
+  /** How to write the small label above the headline (series "ERPNEXT · PART 2", or a topic tag). None: no label. */
+  badgeRule?: string;
 };
 
 export const ANANTHU_POSES: JithuPose[] = [
@@ -105,11 +109,18 @@ export const ANANTHU: ThumbPersona = {
     '- English for the words Malayalis normally say in English: AI, CLAUDE, CHATGPT, GEMINI, BUSINESS, RESEARCH, REEL, VIRAL, PROMPT, WHATSAPP, STAFF, SHOP, numbers. Written in ALL CAPS.',
     '- Malayalam script for the everyday spoken words that carry the feeling: question tags, verbs and small words such as മതിയോ?, പോരാ, ആണോ?, ഇല്ലേ?, എന്താ?, ചെയ്യല്ലേ, ചെയ്യും, കിട്ടും, വേണ്ട, ഇനി, വെറുതെ, മാത്രം, ഇങ്ങനെ. Usually 1 or 2 Malayalam words, at most 3. Spoken forms only, spelt the way people write them.',
     '- The tone: one short spoken hook a business owner would say to himself, e.g. "AI-യോട് / ഇങ്ങനെ ചോദിക്കല്ലേ", "RESEARCH / ഇനി CLAUDE ചെയ്യും".',
-    '- FEW WORDS (a clean thumbnail): 2 to 4 words in total, never more than 5, on 2 lines. Only the hook; the details are in the reel. Short words, so the letters can be huge. At most about 12 characters per line.',
+    '- INFORMATIVE + CURIOUS (owner, 2026-12-06): from the thumbnail alone a business owner must know WHAT the reel is about (name the tool, app or topic, e.g. ERPNEXT, TALLY, WHATSAPP, GST) AND feel a gap only the reel fills: a question he wants answered, a surprising number or price from the script, or a "this instead of that" contrast. e.g. "TALLY-ക്ക് പകരം / FREE ERP ഉണ്ട്!", "ERPNEXT / 30 MIN-ൽ INSTALL?", "₹67,500 / വെറുതെ കളയണോ?". Never vague ("ഇത് കണ്ടോ?") and never the whole answer.',
+    '- 3 to 6 words in total, on 2 lines (3 only if it really needs it). At most about 14 characters per line, so the letters stay big.',
     '- Start from what Ananthu actually says in the script: reuse or shorten his own phrase. Do not invent a new slogan.',
     '- Never stamp KERALA on it unless the script is about Kerala.',
     '- NEVER: colon formulas; English questions translated word for word; formal or written Malayalam (case endings like -ങ്ങളിൽ, -ആകുന്നു, ചെയ്യുക, താങ്കൾ); rare or literary words; a Malayalam word dropped in just to have one; puns; clickbait the script does not back up; emoji.',
     '- Only what the script says: no invented numbers or results, no income or growth guarantees.',
+  ].join('\n'),
+  size: 'a big 2-line headline of 3 to 6 words, with a small label above it',
+  badgeRule: [
+    'badge: the small label above the headline, ALL CAPS English, at most 22 characters.',
+    '- If the reel is part of a series (the title or script says Part 1/2/3, episode, "last part", "next part"): "<SERIES TOPIC> · PART <N>", e.g. "ERPNEXT · PART 2", "FREE SOFTWARE · EP 3". Use the part number from the title; never guess one.',
+    '- Otherwise a 1 to 3 word topic tag that adds information, e.g. "FREE TOOL", "AI TRICK", "WHATSAPP HACK". Do not repeat the headline words.',
   ].join('\n'),
 };
 
@@ -123,9 +134,9 @@ export async function availablePoses(dir = jithuPoseDir(), persona: ThumbPersona
   return persona.poses.filter((pose) => files.has(`pose-${pose.id}.png`));
 }
 
-export type StickThumbText = { lines: string[]; highlight: string[]; pose: string };
+export type StickThumbText = { lines: string[]; highlight: string[]; pose: string; badge?: string };
 /** One headline the owner can pick: 2 lines, the words shown in blue, and why it works (from the reviewer). */
-export type HeadlineOption = { lines: string[]; highlight: string[]; why?: string };
+export type HeadlineOption = { lines: string[]; highlight: string[]; why?: string; badge?: string };
 /** The pose and the headline options, best first. */
 export type ThumbPlan = { pose: string; options: HeadlineOption[] };
 
@@ -146,8 +157,8 @@ export const MANGLISH_RULES = [
 ].join('\n');
 
 const OPTION_ITEM = {
-  type: 'object', additionalProperties: false, required: ['lines', 'highlight', 'why'],
-  properties: { lines: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'string' } }, highlight: { type: 'array', maxItems: 3, items: { type: 'string' } }, why: { type: 'string' } },
+  type: 'object', additionalProperties: false, required: ['lines', 'highlight', 'why', 'badge'],
+  properties: { lines: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'string' } }, highlight: { type: 'array', maxItems: 3, items: { type: 'string' } }, why: { type: 'string' }, badge: { type: 'string' } },
 } as const;
 
 /** Pass 1 (writer): the pose and 6 headline options. */
@@ -167,56 +178,65 @@ export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_PO
 /** Where a persona's pose set lives (outside the repo: photos of a real person). */
 export const personaPoseDir = (persona: ThumbPersona) => path.join(os.homedir(), '.video-cleaner', 'stick-studio', 'poses', persona.id);
 
-export function buildThumbWriterPrompt(script: string, duo: boolean, poses: JithuPose[], notes?: string, persona: ThumbPersona = JITHU) {
+const badgeLine = (persona: ThumbPersona) => persona.badgeRule ?? 'badge: always an empty string (no label on these thumbnails).';
+const titleLine = (title?: string) => (title ? `The reel's title: "${title.slice(0, 120)}"` : '');
+
+export function buildThumbWriterPrompt(script: string, duo: boolean, poses: JithuPose[], notes?: string, persona: ThumbPersona = JITHU, title?: string) {
   return [
-    `Write the thumbnail headline for ${persona.about(duo)}. The thumbnail is ${persona.scene} with a huge 2-line headline of only 2 to 4 words over the top.`,
+    `Write the thumbnail headline for ${persona.about(duo)}. The thumbnail is ${persona.scene} with ${persona.size ?? 'a huge 2-line headline of only 2 to 4 words'} over the top.`,
+    titleLine(title),
     'The reel script:',
     `"""${script.slice(0, 5000)}"""`,
     '',
     persona.rules,
     '',
     'Return:',
-    '- options: 6 different headline options following the rules above. For each: lines (2 lines, top to bottom), highlight (the 1 or 2 words or numbers shown in electric blue, copied exactly from lines: usually the Malayalam word or the key number), why (the script phrase it comes from, in a few words).',
+    '- options: 6 different headline options following the rules above. For each: lines (2 lines, top to bottom), highlight (the 1 or 2 words or numbers shown in electric blue, copied exactly from lines: usually the Malayalam word or the key number), why (the script phrase it comes from, in a few words), and:',
+    badgeLine(persona),
     `- pose: the id of the photo of ${persona.name} that fits the topic best, one of:\n${poses.map((pose) => `  ${pose.id}: ${pose.label}`).join('\n')}`,
     notes ? `\nThe owner's notes for this thumbnail (follow them): ${notes}` : '',
   ].filter(Boolean).join('\n');
 }
 
-export function buildThumbReviewPrompt(script: string, duo: boolean, candidates: HeadlineOption[], notes?: string, persona: ThumbPersona = JITHU) {
+export function buildThumbReviewPrompt(script: string, duo: boolean, candidates: HeadlineOption[], notes?: string, persona: ThumbPersona = JITHU, title?: string) {
   return [
     `You are a senior Instagram editor from Kerala, a native Malayalam speaker who writes thumbnails for top Malayali creators. Review the headline options for the thumbnail of ${persona.about(duo)}.`,
+    titleLine(title),
     'The reel script:',
     `"""${script.slice(0, 5000)}"""`,
     '',
     persona.rules,
     '',
     'The candidates:',
-    ...candidates.map((option, i) => `${i + 1}. ${option.lines.join(' / ')}`),
+    ...candidates.map((option, i) => `${i + 1}. ${option.lines.join(' / ')}${option.badge ? `  [label: ${option.badge}]` : ''}`),
     '',
     'Read each one aloud in your head. Throw out any that a Malayali would not actually say, that sound bookish, formal, translated from English or AI-written, that have a spelling or grammar mistake, that are not clear in one second, or that the script does not back up.',
     'Fix small things in the good ones (a more natural word, correct spelling, shorter). You may write a better one from the script if none is natural enough.',
-    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why ${persona.id === 'jithu' ? 'a Malayali clinic owner' : 'a Malayali business owner'} would stop on it).`,
+    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why ${persona.id === 'jithu' ? 'a Malayali clinic owner' : 'a Malayali business owner'} would stop on it), and:`,
+    badgeLine(persona),
     notes ? `\nThe owner's notes (follow them): ${notes}` : '',
   ].filter(Boolean).join('\n');
 }
 
 const MALAYALAM_RUN = /[ഀ-ൿ‌‍]+/g;
 /** Tidy one headline: English in capitals, highlights only words that are in it (default: its Malayalam words). */
-export function cleanHeadline(rawLines: unknown, rawHighlight?: unknown): HeadlineOption | null {
+export const cleanBadge = (raw: unknown) => String(raw ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 26);
+export function cleanHeadline(rawLines: unknown, rawHighlight?: unknown, rawBadge?: unknown): HeadlineOption | null {
   const lines = (Array.isArray(rawLines) ? rawLines : String(rawLines ?? '').split('\n')).map((line) => String(line).replace(/\s+/g, ' ').trim().toUpperCase()).filter(Boolean).slice(0, 3);
   if (lines.length < 1 || lines.join('').length > 70) return null;
   const text = lines.join(' ');
   let highlight = [...new Set((Array.isArray(rawHighlight) ? rawHighlight : []).map((word) => String(word).trim().toUpperCase()))].filter((word) => word && text.includes(word)).slice(0, 3);
   if (!highlight.length) highlight = [...new Set(text.match(MALAYALAM_RUN) ?? [])].slice(0, 2);
-  return { lines, highlight };
+  const badge = cleanBadge(rawBadge);
+  return { lines, highlight, ...(badge ? { badge } : {}) };
 }
 
 export function cleanHeadlineOptions(raw: unknown, max: number): HeadlineOption[] {
   const list = Array.isArray((raw as { options?: unknown })?.options) ? (raw as { options: unknown[] }).options : [];
   const seen = new Set<string>(); const out: HeadlineOption[] = [];
   for (const item of list) {
-    const value = (item ?? {}) as { lines?: unknown; highlight?: unknown; why?: unknown };
-    const option = cleanHeadline(value.lines, value.highlight);
+    const value = (item ?? {}) as { lines?: unknown; highlight?: unknown; why?: unknown; badge?: unknown };
+    const option = cleanHeadline(value.lines, value.highlight, value.badge);
     if (!option || option.lines.length < 2 || seen.has(option.lines.join('|'))) continue;
     seen.add(option.lines.join('|'));
     const why = String(value.why ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -234,13 +254,13 @@ export function cleanThumbPlan(raw: unknown, poses: JithuPose[]): ThumbPlan {
 }
 
 /** The two AI passes: the writer's 6 options, then the reviewer's best 3 (the writer's first 3 if the review fails). */
-export async function planStickThumbnail(options: { script: string; duo: boolean; notes?: string; writer: TextModelChoice; reviewer: TextModelChoice; config: TextModelConfig; workDir: string; poses?: JithuPose[]; persona?: ThumbPersona; log?: (line: string) => void }): Promise<ThumbPlan> {
+export async function planStickThumbnail(options: { script: string; duo: boolean; notes?: string; title?: string; writer: TextModelChoice; reviewer: TextModelChoice; config: TextModelConfig; workDir: string; poses?: JithuPose[]; persona?: ThumbPersona; log?: (line: string) => void }): Promise<ThumbPlan> {
   const persona = options.persona ?? JITHU;
   const poses = options.poses ?? await availablePoses(personaPoseDir(persona), persona); if (!poses.length) throw new Error(`${persona.name} has no thumbnail poses yet.`);
   const written = cleanThumbPlan(await generateStructuredText({ choice: options.writer, config: options.config, workDir: options.workDir, outputName: 'stick-thumb-write',
-    prompt: buildThumbWriterPrompt(options.script, options.duo, poses, options.notes, persona), schema: THUMB_WRITER_SCHEMA as unknown as Record<string, unknown> }), poses);
+    prompt: buildThumbWriterPrompt(options.script, options.duo, poses, options.notes, persona, options.title), schema: THUMB_WRITER_SCHEMA as unknown as Record<string, unknown> }), poses);
   const reviewed = await generateStructuredText({ choice: options.reviewer, config: options.config, workDir: options.workDir, outputName: 'stick-thumb-review',
-    prompt: buildThumbReviewPrompt(options.script, options.duo, written.options, options.notes, persona), schema: THUMB_REVIEW_SCHEMA as unknown as Record<string, unknown> })
+    prompt: buildThumbReviewPrompt(options.script, options.duo, written.options, options.notes, persona, options.title), schema: THUMB_REVIEW_SCHEMA as unknown as Record<string, unknown> })
     .then((raw) => cleanHeadlineOptions(raw, 3)).catch((error) => { options.log?.(`review pass failed, using the writer's options: ${error instanceof Error ? error.message : String(error)}`); return [] as HeadlineOption[]; });
   return { pose: written.pose, options: reviewed.length ? reviewed : written.options.slice(0, 3) };
 }
@@ -295,10 +315,11 @@ html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
 .ml{font-family:Mal;font-weight:900;font-stretch:62.5%;letter-spacing:-.01em;font-size:1.18em;line-height:.8;display:inline-block;transform:translateY(.04em)}
 ${options.hi === 'block' ? '.hi{color:#0B0B0C;background:#fff;text-shadow:none;display:inline-block;line-height:1;padding:.06em .14em .02em;border-radius:.06em;box-shadow:0 14px 36px rgba(0,0,0,.55)} .line+.line{margin-top:.16em}' : '.hi{color:#3B7BFF;text-shadow:0 4px 0 rgba(0,0,0,.18),0 14px 36px rgba(0,0,0,.55),0 0 34px rgba(59,123,255,.35)}'}
 .person{filter:drop-shadow(0 -4px 18px rgba(0,0,0,.45))}
+.badge{align-self:center;margin-bottom:26px;font-family:Head;font-size:58px;line-height:1;letter-spacing:.06em;color:#fff;padding:14px 30px 12px;border:3px solid rgba(255,255,255,.9);border-radius:999px;background:rgba(6,10,14,.55);white-space:nowrap}
 </style></head><body>
 <img class="l bg" src="${url(options.scene)}">
 <div class="l shade"></div>
-<div id="head">${lines.map((line) => `<div class="line">${headlineLineHtml(line, options.text.highlight)}</div>`).join('')}</div>
+<div id="head">${options.text.badge ? `<div class="badge">${escapeHtml(options.text.badge)}</div>` : ''}${lines.map((line) => `<div class="line">${headlineLineHtml(line, options.text.highlight)}</div>`).join('')}</div>
 ${options.person ? `<img class="l person" src="${url(options.person)}">` : ''}
 <script>
 document.fonts.ready.then(() => {

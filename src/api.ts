@@ -307,9 +307,9 @@ export type ClaimFlag = { from: number; to: number; match: string; title: string
 export type ReelStatus = { kind?: 'stick'; state?: AutoJob['state']; step?: string; queuePosition?: number; finishedAt?: number; coverUrl?: string; previewUrl?: string };
 /** Instagram post caption of a stick reel (credits: Openverse sound credits to paste under it). */
 /** One headline option for a Jithu thumbnail. */
-export type ThumbHeadline = { lines: string[]; highlight: string[]; why?: string };
+export type ThumbHeadline = { lines: string[]; highlight: string[]; why?: string; badge?: string };
 /** A Jithu reel's thumbnail: a separate image to share with Jithu (never added to the video). Made with the render; another headline re-sets it in seconds. */
-export type StickThumb = { state: 'none' | 'writing' | 'ready' | 'failed'; plan?: { options: ThumbHeadline[]; pose: string }; text?: { lines: string[]; highlight: string[]; pose: string }; url?: string; error?: string };
+export type StickThumb = { state: 'none' | 'writing' | 'ready' | 'failed'; plan?: { options: ThumbHeadline[]; pose: string }; text?: { lines: string[]; highlight: string[]; pose: string; badge?: string }; url?: string; error?: string };
 export type StickCaption = { state: 'running' | 'ready' | 'failed'; caption: string; hashtags: string[]; credits?: string; error?: string };
 /** "Tell the director" (optional step after the voice is approved): how to plan the scenes + screenshots with a "where". */
 export type FreeGuide = {
@@ -385,7 +385,7 @@ export const api = {
   stickCaption: (id: string, notes?: string) => request<{ caption: StickCaption }>(`/api/projects/${id}/stick/caption`, { method: 'POST', body: JSON.stringify({ notes }) }),
   stickThumbnailState: (id: string) => request<{ thumbnail: StickThumb | null }>(`/api/projects/${id}/stick/thumbnail`),
   stickThumbnail: (id: string, notes?: string) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail`, { method: 'POST', body: JSON.stringify({ notes }) }),
-  drawStickThumbnail: (id: string, headline: { lines: string[]; highlight: string[] }) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail/draw`, { method: 'POST', body: JSON.stringify(headline) }),
+  drawStickThumbnail: (id: string, headline: { lines: string[]; highlight: string[]; badge?: string }) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail/draw`, { method: 'POST', body: JSON.stringify(headline) }),
   editStickCaption: (id: string, edit: { caption: string; hashtags: string[] }) => request<{ caption: StickCaption }>(`/api/projects/${id}/stick/caption`, { method: 'PUT', body: JSON.stringify(edit) }),
   makeStickPictures: (id: string) => request<{ pictures: StickPicturesState }>(`/api/projects/${id}/stick/pictures`, { method: 'POST' }),
   stickMusic: (id: string, uploadId?: string) => request<{ customMusic: boolean }>(`/api/projects/${id}/stick/music`, uploadId

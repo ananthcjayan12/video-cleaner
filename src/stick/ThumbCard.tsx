@@ -12,25 +12,27 @@ export function ThumbCard({ projectId, initial, title, hint, onToast }: { projec
   const [thumb, setThumb] = useState<StickThumb | null>(initial);
   const [thumbNotes, setThumbNotes] = useState('');
   const [headline, setHeadline] = useState('');
+  const [badge, setBadge] = useState('');
+  const [fresh, setFresh] = useState(false);
   const [picked, setPicked] = useState<ThumbHeadline | null>(null);
   const [changing, setChanging] = useState(false);
   const [setting, setSetting] = useState(false);
-  const pick = (option: ThumbHeadline) => { setPicked(option); setHeadline(option.lines.join('\n')); };
+  const pick = (option: ThumbHeadline) => { setPicked(option); setHeadline(option.lines.join('\n')); setBadge(option.badge ?? ''); };
   useEffect(() => {
     if (thumb?.state !== 'writing') return;
     const timer = window.setTimeout(() => void api.stickThumbnailState(projectId).then((d) => setThumb(d.thumbnail)).catch(() => undefined), 4000);
     return () => clearTimeout(timer);
   }, [thumb, projectId]);
   const writeOptions = () => void api.stickThumbnail(projectId, thumbNotes.trim() || undefined)
-    .then(({ thumbnail: next }) => { setThumb(next); setThumbNotes(''); setChanging(false); }).catch((e) => onToast((e as Error).message));
+    .then(({ thumbnail: next }) => { setThumb(next); setThumbNotes(''); setChanging(false); setFresh(false); }).catch((e) => onToast((e as Error).message));
   const draw = () => {
     const lines = headline.split('\n').map((l) => l.trim()).filter(Boolean);
     const same = picked && picked.lines.join('|') === lines.map((l) => l.toUpperCase()).join('|');
     setSetting(true);
-    void api.drawStickThumbnail(projectId, { lines, highlight: same ? picked.highlight : [] })
+    void api.drawStickThumbnail(projectId, { lines, highlight: same ? picked.highlight : [], badge: badge.trim() })
       .then(({ thumbnail: next }) => { setThumb(next); setChanging(false); }).catch((e) => onToast((e as Error).message)).finally(() => setSetting(false));
   };
-  const startChange = () => { const current = thumb?.plan?.options.find((o) => o.lines.join('|') === thumb.text?.lines.join('|')) ?? thumb?.plan?.options[0]; if (current) pick(current); if (thumb?.text) setHeadline(thumb.text.lines.join('\n')); setChanging(true); };
+  const startChange = () => { const current = thumb?.plan?.options.find((o) => o.lines.join('|') === thumb.text?.lines.join('|')) ?? thumb?.plan?.options[0]; if (current) pick(current); if (thumb?.text) { setHeadline(thumb.text.lines.join('\n')); setBadge(thumb.text.badge ?? ''); } setChanging(true); };
   const showOptions = Boolean(thumb?.plan && changing && thumb.state !== 'writing');
   if (!thumb) return null;
   return (
@@ -46,7 +48,17 @@ export function ThumbCard({ projectId, initial, title, hint, onToast }: { projec
             <>
               <SaveFile url={thumb.url} type="image/jpeg" label="Save thumbnail" onToast={onToast} />
               <small className="muted">{hint}</small>
-              {thumb.plan && <button type="button" className="pr-btn text" onClick={startChange}>Change the headline</button>}
+              <div className="pr-grid2">
+                {thumb.plan ? <button type="button" className="pr-btn" onClick={startChange}>Change the headline</button> : <span />}
+                <button type="button" className="pr-btn" onClick={() => setFresh((on) => !on)}>✨ New thumbnail</button>
+              </div>
+              {fresh && (
+                <>
+                  <small className="muted">New headlines, a new photo pose and the label, written again from the reel (about two minutes). Optional: tell it what you want.</small>
+                  <textarea className="pr-caption" rows={2} value={thumbNotes} onChange={(e) => setThumbNotes(e.target.value)} placeholder="e.g. Say it replaces Tally. Use the pointing photo." />
+                  <button type="button" className="pr-btn primary block" onClick={writeOptions}>Make a new thumbnail</button>
+                </>
+              )}
             </>
           )}
           {showOptions && (
@@ -56,12 +68,14 @@ export function ThumbCard({ projectId, initial, title, hint, onToast }: { projec
                 const on = picked?.lines.join('|') === option.lines.join('|');
                 return (
                   <button key={option.lines.join('|')} type="button" className={`pr-btn block${on ? ' primary' : ''}`} style={{ textAlign: 'left', whiteSpace: 'normal', height: 'auto', padding: '10px 14px' }} onClick={() => pick(option)}>
+                    {option.badge && <small style={{ display: 'block', opacity: 0.7, letterSpacing: '.05em' }}>{option.badge}</small>}
                     <strong style={{ display: 'block', fontSize: 18, lineHeight: 1.25 }}>{option.lines.map((line) => <span key={line} style={{ display: 'block' }}>{line}</span>)}</strong>
                     {option.why && <small style={{ opacity: 0.75 }}>{option.why}</small>}
                   </button>
                 );
               })}
               <textarea className="pr-caption" rows={2} value={headline} onChange={(e) => setHeadline(e.target.value)} aria-label="Headline, one line per row" />
+              <input className="pr-caption" value={badge} onChange={(e) => setBadge(e.target.value)} maxLength={26} placeholder="Label above it, e.g. ERPNEXT · PART 2 (empty = none)" aria-label="Label above the headline" />
               <div className="pr-grid2">
                 <button type="button" className="pr-btn primary" disabled={!headline.trim() || setting} onClick={draw}>{setting ? 'Making…' : 'Use this headline'}</button>
                 <button type="button" className="pr-btn" onClick={() => setChanging(false)}>Keep the current one</button>

@@ -67,3 +67,14 @@ test('Ananthu thumbnails: own poses, business-owner Manglish rules, key word as 
   const page = html({ scene: '/s.jpg', headTop: 660, text: { pose: 'point', lines: ['AI-യോട്', 'ചോദിക്കല്ലേ'], highlight: ['ചോദിക്കല്ലേ'] }, fontsDir: '/f', hi: 'block' });
   assert.match(page, /\.hi\{color:#0B0B0C;background:#fff/); assert.doesNotMatch(page, /#3B7BFF/);
 });
+
+test('series label: Ananthu writers are told to label parts; Jithu gets none; the page draws it above the headline', async () => {
+  const { ANANTHU, JITHU_POSES: poses, buildThumbWriterPrompt: write, cleanHeadline: clean, thumbnailHtml: html } = await import('./stick-thumbnail.js');
+  const writer = write('Last part-ൽ പറഞ്ഞ ERPNext', false, ANANTHU.poses.slice(0, 1), undefined, ANANTHU, 'ERPNext Part 2 · install');
+  assert.match(writer, /ERPNEXT · PART 2/); assert.match(writer, /reel's title: "ERPNext Part 2/); assert.match(writer, /3 to 6 words/);
+  assert.match(write('s', false, poses.slice(0, 1)), /badge: always an empty string/);
+  assert.equal(clean(['erpnext', '30 min-ൽ install?'], [], ' erpnext · part 2 ')!.badge, 'ERPNEXT · PART 2');
+  assert.equal(clean(['a', 'b'])!.badge, undefined);
+  const text = { pose: 'point', lines: ['ERPNEXT', 'FREE ആണോ?'], highlight: ['ആണോ?'], badge: 'ERPNEXT · PART 1' };
+  assert.match(html({ scene: '/s.jpg', headTop: 660, text, fontsDir: '/f', hi: 'block' }), /<div class="badge">ERPNEXT · PART 1<\/div><div class="line">/);
+});
