@@ -54,3 +54,15 @@ test('link mode keeps the reference topic first and treats typed text as changes
   assert.match(prompt, /SAME topic as the reference reel/);
   assert.doesNotMatch(prompt, /CONCEPT FROM THE CREATOR/);
 });
+
+test('a take Gemini cut short is made again, then read in halves; never handed back short', async () => {
+  const { speakWhole, takeIsShort } = await import('./stick-narration.js');
+  assert.equal(takeIsShort('x'.repeat(1288), 44.8), true); assert.equal(takeIsShort('x'.repeat(965), 67.8), false);
+  const rate = 1000; const loud = (seconds: number) => ({ samples: new Int16Array(Math.round(seconds * rate)).fill(8000), rate });
+  const text = ['a'.repeat(100), 'b'.repeat(100), 'c'.repeat(100), 'd'.repeat(100)].join('\n');
+  // Whole text always comes back at half length; each half reads fine.
+  const asked: string[] = [];
+  const clips = await speakWhole(text, async (t) => { asked.push(t); return loud(t === text ? t.length / 30 : t.length / 15); });
+  assert.equal(asked.filter((t) => t === text).length, 2); assert.equal(clips.length, 2);
+  await assert.rejects(speakWhole('z'.repeat(200), async (t) => loud(t.length / 40)), /kept skipping/);
+});

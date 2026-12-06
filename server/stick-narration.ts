@@ -395,7 +395,7 @@ export function pauseInstruction(lineGapMs: number) {
 }
 
 /** Group lines into requests of at most ~1800 characters (about 2 minutes of speech), keeping whole lines. */
-export function narrationChunks(lines: string[], maxChars = 1800): string[] {
+export function narrationChunks(lines: string[], maxChars = 700): string[] {
   const chunks: string[] = []; let current: string[] = [];
   for (const line of lines) {
     if (current.length && [...current, line].join('\n').length > maxChars) { chunks.push(current.join('\n')); current = []; }
@@ -406,8 +406,28 @@ export function narrationChunks(lines: string[], maxChars = 1800): string[] {
 }
 
 /**
+ * Gemini sometimes stops reading part-way and still answers OK (owner, 2026-12-06: ERPNext Part 2 came back with half its
+ * lines missing, 28.8 characters a second where a full take is 14 to 16.5). A take faster than MAX_CHARS_PER_SECOND lost
+ * words: try again, then read the halves separately; never hand back a short voice silently.
+ */
+export const MAX_CHARS_PER_SECOND = 22;
+export const takeIsShort = (text: string, seconds: number) => text.length > 60 && text.length / Math.max(seconds, 0.1) > MAX_CHARS_PER_SECOND;
+export async function speakWhole(text: string, speak: (text: string) => Promise<Pcm>, depth = 0): Promise<Pcm[]> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const pcm = await speak(text);
+    const clip = { samples: trimSilence(pcm.samples, pcm.rate), rate: pcm.rate };
+    if (!takeIsShort(text, clip.samples.length / clip.rate)) return [clip];
+  }
+  const lines = text.split('\n');
+  if (lines.length < 2 || depth > 3) throw new Error('Gemini kept skipping part of the script, so the voice was not made. Try again, or shorten the long lines.');
+  const half = Math.ceil(lines.length / 2);
+  return [...await speakWhole(lines.slice(0, half).join('\n'), speak, depth + 1), ...await speakWhole(lines.slice(half).join('\n'), speak, depth + 1)];
+}
+
+/**
  * Read the whole script in ONE Gemini request (one continuous take, natural pacing, and far fewer requests than a
- * call per line, which ran into the per-minute limit). Scripts over ~2 minutes go in a few sequential requests.
+ * call per line, which ran into the per-minute limit). Since 2026-12-06 in parts of ~700 characters (about 45 s): long
+ * single takes were cut short by Gemini.
  */
 export async function narrateScript(options: {
   lines: string[]; settings: StickStudioSettings; apiKey: string; outWav: string;
@@ -421,8 +441,7 @@ export async function narrateScript(options: {
   const clips: Pcm[] = [];
   for (const [index, chunk] of chunks.entries()) {
     options.progress?.(index, chunks.length);
-    const pcm = await ttsLine(chunk, voice, options.apiKey, options.signal);
-    clips.push({ samples: trimSilence(pcm.samples, pcm.rate), rate: pcm.rate });
+    clips.push(...await speakWhole(chunk, (text) => ttsLine(text, voice, options.apiKey, options.signal)));
   }
   options.progress?.(chunks.length, chunks.length);
   const rate = clips[0].rate;
