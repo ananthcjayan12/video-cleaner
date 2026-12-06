@@ -54,15 +54,31 @@ export function expectedSize(headers: Headers): number | null {
   return null;
 }
 
+/** How far a download is: bytes in, the full size when the server said it, and which try this is (1 to attempts). */
+export type DownloadProgress = { received: number; total: number | null; attempt: number; attempts: number };
+
+/** Reads the body chunk by chunk so progress can be shown (a 40 MB reel takes a while on a phone). */
+async function readWithProgress(response: Response, total: number | null, report: (received: number) => void): Promise<Blob> {
+  if (!response.body) { const blob = await response.blob(); report(blob.size); return blob; }
+  const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    chunks.push(value); received += value.byteLength; report(received);
+  }
+  return new Blob(chunks as BlobPart[], { type: response.headers.get('content-type') ?? '' });
+}
+
 /** Fetches url (no HTTP cache) and checks it; a bad copy is fetched again. Throws after `attempts` bad copies. */
-export async function fetchVerifiedFile(url: string, name: string, type: FileKind, options: { attempts?: number; signal?: AbortSignal; fetcher?: typeof fetch; waitMs?: number } = {}): Promise<File> {
+export async function fetchVerifiedFile(url: string, name: string, type: FileKind, options: { attempts?: number; signal?: AbortSignal; fetcher?: typeof fetch; waitMs?: number; onProgress?: (progress: DownloadProgress) => void } = {}): Promise<File> {
   const attempts = options.attempts ?? 3; const fetcher = options.fetcher ?? fetch; let problem = '';
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (options.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
+    options.onProgress?.({ received: 0, total: null, attempt, attempts });
     try {
       const response = await fetcher(url, { credentials: 'same-origin', cache: 'no-store', signal: options.signal });
       if (!response.ok) throw new Error(`Download failed (${response.status})`);
-      const blob = await response.blob(); const size = expectedSize(response.headers);
+      const size = expectedSize(response.headers);
+      const blob = await readWithProgress(response, size, (received) => options.onProgress?.({ received, total: size, attempt, attempts }));
       if (size !== null && blob.size !== size) throw new Error(`Only ${blob.size} of ${size} bytes arrived.`);
       const bad = await looksLike[type](blob); if (bad) throw new Error(bad);
       return new File([blob], name, { type });

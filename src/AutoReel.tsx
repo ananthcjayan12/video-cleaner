@@ -150,9 +150,9 @@ function SaveFile({ url, type, label }: { url: string; type: 'video/mp4' | 'imag
   const name = `${type === 'video/mp4' ? 'reel' : 'thumbnail'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
   const canShareFiles = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function'
     && (() => { try { return navigator.canShare({ files: [new File([], name, { type })] }); } catch { return false; } })();
-  const { file, failed, retry } = useVerifiedFile(canShareFiles ? url : null, name, type);
+  const { file, failed, retry, status: progress, percent } = useVerifiedFile(canShareFiles ? url : null, name, type);
   const [shareProblem, setStatus] = useState('');
-  const status = failed || shareProblem || (canShareFiles && !file && type === 'video/mp4' ? 'Getting the reel ready to save…' : '');
+  const status = failed || shareProblem || '';
   async function share() {
     if (!file) return;
     try { await navigator.share({ files: [file], title: label }); }
@@ -162,7 +162,7 @@ function SaveFile({ url, type, label }: { url: string; type: 'video/mp4' | 'imag
   return (
     <>
       {failed ? <button type="button" className="primary" onClick={retry}>Retry download</button>
-        : <button type="button" className="primary" disabled={!file} onClick={() => void share()}>{file ? label : 'Preparing…'}</button>}
+        : <button type="button" className="primary" disabled={!file} onClick={() => void share()} style={file ? undefined : { backgroundImage: `linear-gradient(90deg, rgba(255,255,255,.28) ${percent}%, transparent ${percent}%)` }}>{file ? label : progress}</button>}
       <a className="ghost" href={url} download={name} target="_blank" rel="noopener">Download file</a>
       {status && <small className="autoSaveStatus">{status}</small>}
     </>

@@ -501,7 +501,7 @@ function InstagramPanel({ id, me, beforePost, onToast, onPosted }: { id: string;
 export function SaveFile({ url, type, label, primary, fileName, onToast }: { url: string; type: 'video/mp4' | 'image/jpeg' | 'application/pdf'; label: string; primary?: boolean; fileName?: string; onToast: (text: string) => void }) {
   const name = fileName ?? `${type === 'video/mp4' ? 'reel' : 'cover'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && (() => { try { return navigator.canShare({ files: [new File([], name, { type })] }); } catch { return false; } })();
-  const { file, failed, retry } = useVerifiedFile(canShare ? url : null, name, type);
+  const { file, failed, retry, status, percent } = useVerifiedFile(canShare ? url : null, name, type);
   // When iPhone refuses the share sheet (it said only "Could not open the save menu", owner 2026-12-06), say why and
   // offer the video itself: it opens in the phone's player, whose share button has Save Video.
   const [refused, setRefused] = useState('');
@@ -520,7 +520,8 @@ export function SaveFile({ url, type, label, primary, fileName, onToast }: { url
     });
   }
   const open = type === 'video/mp4' && refused ? <a className="pr-btn" href={`${url}${url.includes('?') ? '&' : '?'}inline=1`} target="_blank" rel="noopener" title={refused}>Open video</a> : null;
-  const button = <button type="button" className={cls} disabled={!file} onClick={share}>{file ? label : 'Preparing…'}</button>;
+  // While it downloads the button fills up and says how far it is ("45% of 40 MB · ~20 s left").
+  const button = <button type="button" className={cls} disabled={!file} onClick={share} style={file ? undefined : { backgroundImage: `linear-gradient(90deg, ${primary ? 'rgba(255,255,255,.28)' : 'rgba(16,128,112,.18)'} ${percent}%, transparent ${percent}%)` }}>{file ? label : status}</button>;
   return open ? <>{button}{open}</> : button;
 }
 

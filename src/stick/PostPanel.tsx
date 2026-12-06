@@ -38,7 +38,7 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, postedAt: i
   // Fetch the video once so the share sheet opens straight away on tap (iPhone needs the file ready).
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function'
     && (() => { try { return navigator.canShare({ files: [new File([], 'reel.mp4', { type: 'video/mp4' })] }); } catch { return false; } })();
-  const { file, failed: fileProblem, retry: refetch } = useVerifiedFile(canShare ? videoUrl : null, 'reel.mp4', 'video/mp4');
+  const { file, failed: fileProblem, retry: refetch, status: progress, percent } = useVerifiedFile(canShare ? videoUrl : null, 'reel.mp4', 'video/mp4');
 
   const dirty = cap?.state === 'ready' && (caption !== cap.caption || hashtags().join(' ') !== cap.hashtags.join(' '));
   async function save() { if (dirty) { const { caption: next } = await api.editStickCaption(projectId, { caption, hashtags: hashtags() }); setCap(next); } }
@@ -63,7 +63,7 @@ export function PostPanel({ projectId, videoUrl, initial, thumbnail, postedAt: i
       <div className="pr-grid2">
         {canShare
           ? fileProblem ? <button type="button" className="pr-btn primary" title={fileProblem} onClick={refetch}>Retry download</button>
-            : <button type="button" className="pr-btn primary" disabled={!file} onClick={share}>{file ? 'Share to Instagram' : 'Preparing…'}</button>
+            : <button type="button" className="pr-btn primary" disabled={!file} onClick={share} style={file ? undefined : { backgroundImage: `linear-gradient(90deg, rgba(255,255,255,.28) ${percent}%, transparent ${percent}%)` }}>{file ? 'Share to Instagram' : progress}</button>
           : <SaveFile url={videoUrl} type="video/mp4" label="Download video" primary onToast={onToast} />}
         <button type="button" className="pr-btn" disabled={!cap?.caption} onClick={() => void copy()}>Copy caption</button>
       </div>
