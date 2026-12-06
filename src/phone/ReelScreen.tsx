@@ -502,10 +502,26 @@ export function SaveFile({ url, type, label, primary, fileName, onToast }: { url
   const name = fileName ?? `${type === 'video/mp4' ? 'reel' : 'cover'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && (() => { try { return navigator.canShare({ files: [new File([], name, { type })] }); } catch { return false; } })();
   const { file, failed, retry } = useVerifiedFile(canShare ? url : null, name, type);
+  // When iPhone refuses the share sheet (it said only "Could not open the save menu", owner 2026-12-06), say why and
+  // offer the video itself: it opens in the phone's player, whose share button has Save Video.
+  const [refused, setRefused] = useState('');
+  useEffect(() => setRefused(''), [url]);
   const cls = `pr-btn${primary ? ' primary' : ''}`;
   if (!canShare) return <a className={cls} href={url} download={name}>{label}</a>;
   if (failed) return <button type="button" className={cls} title={failed} onClick={() => { onToast('The download came through damaged. Getting it again…'); retry(); }}>Retry download</button>;
-  return <button type="button" className={cls} disabled={!file} onClick={() => { if (file) navigator.share({ files: [file], title: label }).catch((err) => { if ((err as Error)?.name !== 'AbortError') onToast('Could not open the save menu. Try again.'); }); }}>{file ? label : 'Preparing…'}</button>;
+  function share() {
+    if (!file) return;
+    navigator.share({ files: [file] }).then(() => setRefused(''), (err) => {
+      const why = `${(err as Error)?.name ?? 'Error'}: ${(err as Error)?.message ?? String(err)}`;
+      if ((err as Error)?.name === 'AbortError') return; // closed the sheet
+      console.error('[save] share refused', why, file.size);
+      setRefused(why);
+      onToast(type === 'video/mp4' ? `The phone refused the save menu (${(err as Error)?.name}). Tap ${label} again, or use Open video.` : `Could not open the save menu (${(err as Error)?.name}). Try again.`);
+    });
+  }
+  const open = type === 'video/mp4' && refused ? <a className="pr-btn" href={`${url}${url.includes('?') ? '&' : '?'}inline=1`} target="_blank" rel="noopener" title={refused}>Open video</a> : null;
+  const button = <button type="button" className={cls} disabled={!file} onClick={share}>{file ? label : 'Preparing…'}</button>;
+  return open ? <>{button}{open}</> : button;
 }
 
 /** Cover editor: pick the photo from the reel, edit the lines and label, or ask the AI for a new cover. */
