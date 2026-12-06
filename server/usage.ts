@@ -91,7 +91,8 @@ export function priceUsage(input: UsageInput, apiTextModel = DEFAULT_API_TEXT_MO
   if (input.kind === 'render') return { costUsd: 0, apiUsd: (input.renderSeconds ?? 0) * RENDER_USD_PER_SECOND };
   if (input.kind === 'image') {
     const apiUsd = (input.images ?? 0) * IMAGE_PRICE_USD;
-    return { costUsd: SUBSCRIPTION_IMAGE_PROVIDERS.has(input.provider) ? 0 : apiUsd, apiUsd };
+    // Codex $imagegen runs on the ChatGPT plan (no per-picture bill): 0 really paid, like the other subscription engines.
+    return { costUsd: SUBSCRIPTION_IMAGE_PROVIDERS.has(input.provider) || input.provider === 'codex-imagegen' ? 0 : apiUsd, apiUsd };
   }
   if (input.kind === 'voice') { const cost = (input.audioSeconds ?? 0) * VOICE_ISOLATION_USD_PER_SECOND; return { costUsd: cost, apiUsd: cost }; }
   if (input.kind === 'tts') { const cost = (input.audioSeconds ?? 0) * TTS_USD_PER_SECOND; return { costUsd: cost, apiUsd: cost }; }
