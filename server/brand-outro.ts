@@ -6,6 +6,7 @@
  * Every auto reel of that clinic then ends with it (compose appends it after the talk, before the cover), and the edit
  * drops her follow line from new recordings so it is not said twice.
  */
+import { screenshotHtml } from './chrome-pdf.js';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -71,8 +72,8 @@ export async function makeBrandOutro(options: { workspaceId: string; projectDir:
     '-af', `afade=t=in:d=0.01,afade=t=out:st=${(voiceSeconds - 0.01).toFixed(3)}:d=0.01`, '-ar', '48000', '-ac', '2', path.join(dir, 'voice.wav')]);
   // Name plate: a transparent page shot by Chrome.
   const html = path.join(dir, 'plate.html'); await fs.writeFile(html, outroPlateHtml(plate, options.accent));
-  await exec(chromeBin, ['--headless=new', '--disable-gpu', '--allow-file-access-from-files', '--hide-scrollbars', '--default-background-color=00000000',
-    '--window-size=1080,1920', `--screenshot=${path.join(dir, 'plate.png')}`, `file://${html}`], { timeout: 60_000 });
+  // DevTools screenshot, not `--screenshot` (hangs since Chrome 158).
+  await screenshotHtml(chromeBin, html, path.join(dir, 'plate.png'), { width: 1080, height: 1920, transparent: true, timeoutMs: 60_000 });
   // Caricature (name plate of the clip already blacked out: the .noplate copy auto_composite.py makes) + our plate.
   const mascotFile = options.mascotFile ?? `${motion.mascot.file.replace(/\.[^.]+$/, '')}.noplate-1080x1920.mp4`;
   await exec(ffmpegBin, ['-v', 'error', '-y', '-stream_loop', '-1', '-t', seconds.toFixed(3), '-i', mascotFile, '-i', path.join(dir, 'plate.png'),

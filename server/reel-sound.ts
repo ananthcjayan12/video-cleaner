@@ -21,7 +21,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 export const REEL_MUSIC = path.join(repoRoot, 'assets', 'stick-reel', 'tech-bed.mp3');
 const exec = promisify(execFile);
 
-export type ReelSoundCue = { at: number; sfx: string; gainScale: number };
+/** sfxQuery: an Openverse foley search (cached in assets/sfx-cache), tried before the library sound `sfx`. */
+export type ReelSoundCue = { at: number; sfx: string; sfxQuery?: string; gainScale: number };
 const WHOOSHES = ['whoosh-transitions-swoosh-quick-low', 'whoosh-transitions-simple-whoosh-1', 'whoosh-transitions-swoosh-fast-1'];
 
 /** Where the effects go, on the edited timeline. Same restraint as stick reels: at least 0.45 s apart, at most 48. */
@@ -58,7 +59,7 @@ export function reelSoundCues(broll: Array<{ start: number; end: number }>, phra
  */
 // The music bed is quiet (tech-bed ~-23 LUFS at full gain): 5.5 x musicGain puts it ~12 dB under her boosted voice.
 export const OUTRO_VOICE_DB = 3; export const OUTRO_MUSIC = 5.5; const OUTRO_FADE = 0.7;
-export async function mixReelSound(options: { ffmpegBin: string; speech: string; cues: ReelSoundCue[]; duration: number; output: string; music?: string; musicGain?: number; sfxGain?: number; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number }; voiceTempo?: number }) {
+export async function mixReelSound(options: { /** Online foley (Openverse); default on. */ onlineSounds?: boolean; ffmpegBin: string; speech: string; cues: ReelSoundCue[]; duration: number; output: string; music?: string; musicGain?: number; sfxGain?: number; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number }; voiceTempo?: number }) {
   const { ffmpegBin, speech, duration } = options;
   // voiceTempo: a faster reel (scaleSoundPlan) speeds up only the voices; music and effects play as they are.
   const tempo = options.voiceTempo && Math.abs(options.voiceTempo - 1) > 0.001 ? `atempo=${options.voiceTempo.toFixed(4)},` : '';
@@ -68,7 +69,8 @@ export async function mixReelSound(options: { ffmpegBin: string; speech: string;
   const resolved: ResolvedSfxCue[] = [];
   const runFfmpeg = (args: string[]) => exec(ffmpegBin, args, { maxBuffer: 16 * 1024 * 1024 });
   for (const cue of options.cues) {
-    const sound = await resolveSingleSfx(cue, { useOpenverse: false, runFfmpeg });
+    // Online foley (Openverse) for cues that ask for it, unless switched off in Settings; else the local library sound.
+    const sound = await resolveSingleSfx(cue, { useOpenverse: options.onlineSounds !== false && Boolean(cue.sfxQuery), runFfmpeg });
     if (sound) resolved.push(sound);
   }
   const files = [...new Set(resolved.map((cue) => cue.filePath))];
@@ -118,13 +120,15 @@ export async function replaceSound(ffmpegBin: string, video: string, audio: stri
 
 /** Everything a reel's sound mix is made from (saved as auto/sound-plan.json, so a faster copy can be mixed again). */
 export type ReelSoundPlan = { cues: ReelSoundCue[]; duration: number; outro: { start: number; end: number } | null; extraVoice?: { file: string; at: number } };
-export type ReelSoundInputs = { autoDir: string; phrases: CaptionPhrase[]; duration: number; cues?: ReelSoundCue[]; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number } };
+export type ReelSoundInputs = { autoDir: string; phrases: CaptionPhrase[]; duration: number; cues?: ReelSoundCue[]; /** Added on top of cues (a hybrid reel's stick-scene sounds); a planned cue within 0.45 s of one gives way. */ extraCues?: ReelSoundCue[]; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number } };
 export const soundPlanPath = (autoDir: string) => path.join(autoDir, 'sound-plan.json');
 
 export async function reelSoundPlan(options: ReelSoundInputs): Promise<ReelSoundPlan> {
   const placed = JSON.parse(await fs.readFile(path.join(options.autoDir, 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')) as { scenes: Array<{ start: number; end: number }> };
   // Planned sounds (reel-motion.ts) when there is a motion plan; otherwise the simple fixed set below.
-  const cues = options.cues ?? reelSoundCues(placed.scenes ?? [], options.phrases, options.duration);
+  const base = options.cues ?? reelSoundCues(placed.scenes ?? [], options.phrases, options.duration);
+  const extra = (options.extraCues ?? []).filter((cue) => cue.at < options.duration - 0.2);
+  const cues = [...base.filter((cue) => !extra.some((x) => Math.abs(x.at - cue.at) < 0.45)), ...extra].sort((a, b) => a.at - b.at);
   return { cues, duration: options.duration, outro: options.outro ?? null, ...(options.extraVoice ? { extraVoice: options.extraVoice } : {}) };
 }
 
@@ -142,11 +146,11 @@ export function scaleSoundPlan(plan: ReelSoundPlan, speed: number): ReelSoundPla
 }
 
 /** Music and effects for a reel made by the auto pipeline (its auto/ folder), on the final reel and its phone preview. */
-export async function addReelSound(options: ReelSoundInputs & { ffmpegBin: string; videos: string[] }) {
+export async function addReelSound(options: ReelSoundInputs & { ffmpegBin: string; videos: string[]; onlineSounds?: boolean }) {
   const plan = await reelSoundPlan(options);
   await fs.writeFile(soundPlanPath(options.autoDir), JSON.stringify(plan));
   const audio = path.join(options.autoDir, 'sound-mix.m4a');
-  const result = await mixReelSound({ ffmpegBin: options.ffmpegBin, speech: path.join(options.autoDir, 'speech-master.wav'), ...plan, output: audio });
+  const result = await mixReelSound({ ffmpegBin: options.ffmpegBin, speech: path.join(options.autoDir, 'speech-master.wav'), ...plan, output: audio, onlineSounds: options.onlineSounds });
   for (const video of options.videos) if (await fs.access(video).then(() => true, () => false)) await replaceSound(options.ffmpegBin, video, audio);
   return result;
 }

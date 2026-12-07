@@ -48,3 +48,36 @@ test('provider values fall back safely and the prompt keeps English in English l
   assert.match(GEMINI_STT_PROMPT, /English letters/);
   assert.match(GEMINI_STT_PROMPT, /Doctors-നും/);
 });
+
+test('a busy Gemini chunk waits, then moves to the fallback model', async () => {
+  const { geminiChunk, geminiRetry, FALLBACK_GEMINI_STT_MODEL } = await import('./stt.js');
+  const fs = await import('node:fs/promises'); const os = await import('node:os'); const path = await import('node:path');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stt-busy-')); const file = path.join(dir, 'c.mp3'); await fs.writeFile(file, 'x');
+  const saved = { waits: geminiRetry.busyWaitsMs, fetch: globalThis.fetch };
+  geminiRetry.busyWaitsMs = [1, 1, 1, 1];
+  const calls: string[] = [];
+  const ok = { candidates: [{ content: { parts: [{ text: JSON.stringify({ words: [{ text: 'hi', start: 0, end: 0.5 }] }) }] } }] };
+  try {
+    // Main model busy twice, fallback busy once, then fine.
+    let n = 0;
+    globalThis.fetch = (async (url: string) => { calls.push(String(url)); n += 1; return n <= 3 ? new Response('{"error":{"code":503}}', { status: 503 }) : Response.json(ok); }) as typeof fetch;
+    const result = await geminiChunk('key', 'gemini-3.8-flash', file);
+    assert.equal(result.words[0].text, 'hi');
+    assert.equal(calls.length, 4);
+    assert.ok(calls[0].includes('gemini-3.8-flash') && calls[1].includes('gemini-3.8-flash'));
+    assert.ok(calls[2].includes(FALLBACK_GEMINI_STT_MODEL) && calls[3].includes(FALLBACK_GEMINI_STT_MODEL));
+    // Always busy: gives up after 5 tries with the last error.
+    calls.length = 0;
+    globalThis.fetch = (async (url: string) => { calls.push(String(url)); return new Response('busy', { status: 503 }); }) as typeof fetch;
+    await assert.rejects(geminiChunk('key', 'gemini-3.8-flash', file), /503/);
+    assert.equal(calls.length, 5);
+    // A bad key is not busy: no waiting ladder, three quick tries on the chosen model only.
+    calls.length = 0;
+    globalThis.fetch = (async (url: string) => { calls.push(String(url)); return new Response('bad key', { status: 400 }); }) as typeof fetch;
+    await assert.rejects(geminiChunk('key', 'gemini-3.8-flash', file), /400/);
+    assert.equal(calls.length, 3);
+    assert.ok(calls.every((url) => url.includes('gemini-3.8-flash')));
+  } finally {
+    geminiRetry.busyWaitsMs = saved.waits; globalThis.fetch = saved.fetch; await fs.rm(dir, { recursive: true, force: true });
+  }
+});

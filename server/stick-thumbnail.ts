@@ -8,6 +8,7 @@
  *     what a Malayali would really say) and pick the pose; Chrome sets it (Anton + Noto Sans Malayalam Black, the key
  *     word in blue) between the photo and the cut-out Jithu. No AI drawing per reel, so every thumbnail looks the same.
  */
+import { screenshotHtml } from './chrome-pdf.js';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -381,8 +382,8 @@ export async function composeStickThumbnail(options: { chromeBin: string; ffmpeg
   try {
     const page = path.join(work, 'thumbnail.html'); const png = path.join(work, 'thumbnail.png');
     await fs.writeFile(page, thumbnailHtml({ ...pose, text: options.text, fontsDir: options.fontsDir ?? FONTS_DIR, hi: persona.hi }));
-    await exec(options.chromeBin, ['--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files', `--user-data-dir=${path.join(work, 'chrome')}`,
-      '--window-size=1080,1920', '--virtual-time-budget=4000', `--screenshot=${png}`, `file://${encodeURI(page)}`], { timeout: 120_000 });
+    // DevTools screenshot, not `--screenshot` (hangs since Chrome 158).
+    await screenshotHtml(options.chromeBin, page, png, { width: 1080, height: 1920, settleMs: 500, timeoutMs: 120_000 });
     await exec(options.ffmpegBin, ['-v', 'error', '-y', '-i', png, '-q:v', '2', options.output], { timeout: 60_000 });
   } finally { await fs.rm(work, { recursive: true, force: true }); }
 }

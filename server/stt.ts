@@ -95,25 +95,42 @@ async function audioDuration(ffmpegBin: string, file: string) {
   return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
 }
 
-async function geminiChunk(apiKey: string, model: string, file: string, seconds = 0) {
-  const body = {
+/** Second model for a chunk when the chosen one keeps saying it is busy (503/429/500): a different capacity pool. */
+export const FALLBACK_GEMINI_STT_MODEL = 'gemini-3.7-flash';
+/** Waits before each retry of one chunk (ms). Busy errors wait; other errors (bad JSON, no words) retry at once. Tests shrink these. */
+export const geminiRetry = { busyWaitsMs: [2_000, 5_000, 15_000, 30_000] };
+const isBusy = (status: number) => status === 503 || status === 429 || status === 500 || status === 502 || status === 504;
+
+export async function geminiChunk(apiKey: string, model: string, file: string, seconds = 0) {
+  const body = JSON.stringify({
     contents: [{ parts: [{ inline_data: { mime_type: 'audio/mpeg', data: (await fs.readFile(file)).toString('base64') } }, { text: GEMINI_STT_PROMPT }] }],
     generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-  };
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  });
+  const fallback = model === FALLBACK_GEMINI_STT_MODEL ? undefined : FALLBACK_GEMINI_STT_MODEL;
+  // Busy spikes (2026-12-07: one 503 sank a whole reel after three instant retries) get waits, then the fallback model.
+  const waits = geminiRetry.busyWaitsMs;
+  let lastError: unknown; let busyCount = 0; let otherCount = 0;
+  while (busyCount <= waits.length && otherCount < 3) {
+    const useModel = fallback && busyCount >= 2 ? fallback : model;
+    let busy = false;
     try {
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body: JSON.stringify(body),
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(useModel)}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, body,
       });
-      if (!response.ok) throw new Error(`Gemini transcription failed: ${response.status} ${(await response.text()).slice(0, 400)}`);
+      if (!response.ok) { busy = isBusy(response.status); throw new Error(`Gemini transcription failed (${useModel}): ${response.status} ${(await response.text()).slice(0, 400)}`); }
       const data: any = await response.json();
       const text = data?.candidates?.[0]?.content?.parts?.map((part: any) => part.text ?? '').join('') ?? '';
       const parsed = JSON.parse(text);
       if (!Array.isArray(parsed?.words)) throw new Error('Gemini returned no words array');
-      await recordUsage({ kind: 'stt', provider: 'gemini', model, audioSeconds: seconds, inputTokens: data?.usageMetadata?.promptTokenCount, outputTokens: (data?.usageMetadata?.candidatesTokenCount ?? 0) + (data?.usageMetadata?.thoughtsTokenCount ?? 0) });
+      await recordUsage({ kind: 'stt', provider: 'gemini', model: useModel, audioSeconds: seconds, inputTokens: data?.usageMetadata?.promptTokenCount, outputTokens: (data?.usageMetadata?.candidatesTokenCount ?? 0) + (data?.usageMetadata?.thoughtsTokenCount ?? 0) });
       return parsed as { language?: string; words: RawWord[] };
-    } catch (error) { lastError = error; }
+    } catch (error) {
+      lastError = error;
+      if (!busy) { otherCount += 1; continue; }
+      if (busyCount >= waits.length) break;
+      await new Promise((resolve) => setTimeout(resolve, waits[busyCount]));
+      busyCount += 1;
+    }
   }
   throw lastError;
 }

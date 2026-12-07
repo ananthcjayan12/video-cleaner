@@ -603,6 +603,8 @@ function EnginesPage({ data, status, onStatus, act }: { data: ConsoleData; statu
               <small className="oc-muted">Drives ChatGPT in Chrome. Gemini pictures are picked per reel in the phone app.</small></dd>
             <dt>Speech to text</dt><dd>{status.transcription ? `${status.transcription.provider === 'gemini' ? 'Gemini' : 'ElevenLabs'} · ${status.transcription.model}` : '—'}</dd>
             <dt>Stick voice</dt><dd>Gemini TTS · voice and model in the stick app's Settings</dd>
+            <dt>Sound effects</dt><dd><label className="oc-inline"><input type="checkbox" checked={status.onlineSounds !== false} onChange={(e) => void save({ onlineSounds: e.target.checked ? 'on' : 'off' }, e.target.checked ? 'Online sound effects on.' : 'Online sound effects off.')} /> Online sound effects</label>
+              <small className="oc-muted">Real sounds that match the words (door slam, cash register, phone ringing…) from Openverse, saved after the first use. Off: only the built-in pack.</small></dd>
           </dl>
           <small className="oc-muted">These are shared defaults: a step set on its own in 🧭 Pipelines uses that instead. Effort = how long the model thinks. Higher is slower and better. API providers use the keys on the right (OpenAI key in the <a href="/?advanced=1">advanced settings</a>).</small>
         </section>

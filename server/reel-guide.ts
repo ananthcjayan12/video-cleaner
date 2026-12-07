@@ -1,3 +1,4 @@
+import { printHtmlToPdf } from './chrome-pdf.js';
 import { FREEBIE_KEYWORD } from './freebie.js';
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
@@ -282,10 +283,9 @@ export async function printReelGuide(guide: ReelGuide, options: { workDir: strin
   const dir = guideDir(options.workDir); await fs.mkdir(dir, { recursive: true });
   const html = path.join(dir, 'guide.html'); const pdf = guidePdf(options.workDir); const part = `${pdf}.part.pdf`;
   await fs.writeFile(html, guideHtml(guide, { author: options.author, fontsDir: options.fontsDir ?? FONTS_DIR, instagram: options.instagram }));
-  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'reel-guide-'));
-  try {
-    await run(options.chromeBin, ['--headless=new', '--disable-gpu', '--no-first-run', '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--no-pdf-header-footer', '--virtual-time-budget=15000', `--print-to-pdf=${part}`, `file://${html}`], 120_000);
-  } finally { await fs.rm(profile, { recursive: true, force: true }); }
+  await fs.rm(part, { force: true });
+  // DevTools print, not `--print-to-pdf` (hangs since Chrome 158). Waits for FIT_SCRIPT's split-and-number pass.
+  await printHtmlToPdf(options.chromeBin, html, part, { readyWhen: "document.documentElement.dataset.fitted === '1'", readyTimeoutMs: 15_000, timeoutMs: 120_000 });
   const stat = await fs.stat(part).catch(() => null); if (!stat || stat.size < 2000) throw new Error('Chrome did not write the PDF.');
   await fs.rename(part, pdf);
   return pdf;

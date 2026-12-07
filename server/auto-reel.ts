@@ -338,7 +338,15 @@ export function carouselPages(pageCount: number, continued: number[] = []) {
   return { shown, teaser };
 }
 
-export async function renderPdfScroll(options: { freebie: Freebie; theme: BrandTheme; chromeBin?: string | null; workDir: string; seconds?: number }) {
+// One render per clip at a time: the early render (right after the PDF is made) and compose share it.
+const pdfScrollRuns = new Map<string, Promise<string | null>>();
+export function renderPdfScroll(options: { freebie: Freebie; theme: BrandTheme; chromeBin?: string | null; workDir: string; seconds?: number }) {
+  const key = `${options.freebie.file}|${options.freebie.keyword}|${options.seconds ?? 10}`;
+  let run = pdfScrollRuns.get(key);
+  if (!run) { run = renderPdfScrollNow(options).finally(() => pdfScrollRuns.delete(key)); pdfScrollRuns.set(key, run); }
+  return run;
+}
+async function renderPdfScrollNow(options: { freebie: Freebie; theme: BrandTheme; chromeBin?: string | null; workDir: string; seconds?: number }) {
   const { freebie } = options; const seconds = options.seconds ?? 10;
   const output = path.join(path.dirname(freebie.file), `${freebie.keyword}-carousel.mp4`); // (v2 look: big swiped pages)
   const [pdf, made] = await Promise.all([fs.stat(freebie.file), fs.stat(output).catch(() => null)]);

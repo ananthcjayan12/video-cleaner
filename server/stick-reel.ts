@@ -597,6 +597,35 @@ export type ResolvedSfxCue = {
 const LEGACY_LOCAL_SFX = new Set(['sweep', 'pop', 'chime']);
 const MOTION_SFX_MAP = new Map(MOTION_SOUNDS.map(entry => [entry.id, entry]));
 
+/**
+ * A hybrid reel's sounds from its stick plan (2026-12-07: they were dropped, the mix came only from the motion planner):
+ * - foley searches (scene sfxQuery, e.g. "cash register bell") wherever they fall: each one matches its spoken line;
+ * - the library hits of scenes and beats only inside `windows` (the stick parts on screen), so pictures keep the motion
+ *   planner's sounds.
+ */
+export function stickBeatCues(draft: Pick<StickDraft, 'scenes'>, windows: Array<{ start: number; end: number }>) {
+  const cues: Array<{ at: number; sfx: string; sfxQuery?: string; gainScale: number }> = [];
+  const shown = (at: number) => windows.some((w) => at >= w.start - 0.05 && at < w.end);
+  for (const scene of draft.scenes as Array<{ at: number; sfx?: string; sfxQuery?: string; beats?: StickBeat[] }>) {
+    if (scene.sfxQuery) cues.push({ at: scene.at, sfx: scene.sfx ?? '', sfxQuery: scene.sfxQuery, gainScale: 0.9 });
+    else if (scene.sfx && shown(scene.at)) cues.push({ at: scene.at, sfx: scene.sfx, gainScale: 0.9 });
+    for (const beat of scene.beats ?? []) {
+      if (!beat.sfx && !beat.sfxQuery) continue;
+      if (!beat.sfxQuery && !shown(beat.at)) continue;
+      cues.push({ at: beat.at, sfx: beat.sfx ?? '', ...(beat.sfxQuery ? { sfxQuery: beat.sfxQuery } : {}), gainScale: beat.punch ? 1.15 : 0.95 });
+    }
+  }
+  cues.sort((a, b) => a.at - b.at);
+  // Never two within 0.45 s of each other (the foley one wins).
+  const kept: typeof cues = [];
+  for (const cue of cues) {
+    const prev = kept.at(-1);
+    if (prev && cue.at - prev.at < 0.45) { if (cue.sfxQuery && !prev.sfxQuery) kept[kept.length - 1] = cue; continue; }
+    kept.push(cue);
+  }
+  return kept;
+}
+
 export async function resolveSingleSfx(
   cue: { at: number; sfx?: string; sfxQuery?: string; gainScale: number },
   options: { useOpenverse: boolean; runFfmpeg: (args: string[]) => Promise<{ stdout: string; stderr: string }> },

@@ -1,3 +1,4 @@
+import { printHtmlToPdf } from './chrome-pdf.js';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -321,10 +322,8 @@ function run(bin: string, args: string[], options: { cwd?: string; timeoutMs: nu
 export async function printGuidePdf(content: GuideContent, outPdf: string, chromeBin: string) {
   if (!chromeBin) throw new Error('Chrome was not found, so the PDF could not be made.');
   const html = path.join(path.dirname(outPdf), 'print.html'); await fs.writeFile(html, guidePrintHtml(content));
-  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'guide-pdf-'));
-  try {
-    await run(chromeBin, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, '--no-pdf-header-footer', `--print-to-pdf=${outPdf}`, `file://${html}`], { timeoutMs: 120_000 });
-  } finally { await fs.rm(profile, { recursive: true, force: true }); }
+  // DevTools print, not `--print-to-pdf` (hangs since Chrome 158).
+  await printHtmlToPdf(chromeBin, html, outPdf, { timeoutMs: 120_000 });
   const stat = await fs.stat(outPdf).catch(() => null); if (!stat || stat.size < 2000) throw new Error('Chrome did not write the PDF.');
 }
 

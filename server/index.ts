@@ -1,6 +1,6 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { ANANTHU, cleanHeadline, composeStickThumbnail, JITHU, planStickThumbnail, stickScriptText, type StickThumbText, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
-import { listStickFacePacks, loadStickDraft, makeStickDraft, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
+import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, healthState, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
@@ -150,6 +150,8 @@ type LocalSettings = {
   steps?: Record<string, StepSetting>;
   /** Clean every auto reel's voice with DeepFilterNet (free, local). On unless set to false. */
   voiceIsolation?: boolean;
+  /** Online sound effects (Openverse foley like "cash register bell", cached in assets/sfx-cache) in every reel's mix. On unless set to false. */
+  onlineSounds?: boolean;
   elevenLabsApiKey?: string; openAiApiKey?: string; geminiApiKey?: string; imageProvider?: ImageProvider;
   // PostPilot (our scheduler) for posting finished reels to each account's Instagram channel.
   postpilotUrl?: string; postpilotApiKey?: string;
@@ -371,6 +373,7 @@ async function resolvedSettings() {
   return {
     elevenLabsApiKey: localSettings.elevenLabsApiKey || process.env.ELEVENLABS_API_KEY || '',
     voiceIsolation: localSettings.voiceIsolation !== false,
+    onlineSounds: localSettings.onlineSounds !== false,
     postpilotUrl: localSettings.postpilotUrl || process.env.POSTPILOT_URL || '',
     postpilotApiKey: localSettings.postpilotApiKey || process.env.POSTPILOT_API_KEY || '',
     openAiApiKey: localSettings.openAiApiKey || process.env.OPENAI_API_KEY || '',
@@ -505,7 +508,7 @@ async function systemStatus() {
     grok: { installed: grokInstalled, path: settings.grokBin || null, model: settings.grokModel || 'CLI default', videoModel: settings.grokVideoModel },
     gflow: { installed: gflowInstalled, authenticated: gflowAuthenticated, path: settings.gflowBin || null, model: settings.gflowVideoModel, profile: settings.gflowProfile || 'default' },
     ffmpeg: { installed: ffmpegInstalled, path: settings.ffmpegBin || null, capabilities }, ffprobe: { installed: ffprobeInstalled, path: settings.ffprobeBin || null },
-    elevenLabs: { configured: Boolean(settings.elevenLabsApiKey) }, imageProvider: settings.imageProvider,
+    elevenLabs: { configured: Boolean(settings.elevenLabsApiKey) }, imageProvider: settings.imageProvider, onlineSounds: settings.onlineSounds,
     postpilot: { configured: Boolean(settings.postpilotUrl && settings.postpilotApiKey), url: settings.postpilotUrl || null, keySaved: Boolean(settings.postpilotApiKey) },
     apiEngines: { anthropic: { configured: Boolean(settings.anthropicApiKey), model: settings.apiTextModel, effort: settings.apiEffort }, gemini: { configured: Boolean(settings.geminiApiKey), imageModel: settings.geminiImageModel }, allowedProfiles: allowedProfiles() },
     transcription: { provider: settings.sttProvider, model: settings.sttProvider === 'gemini' ? settings.geminiSttModel : 'scribe_v2', configured: Boolean(settings.sttProvider === 'gemini' ? settings.geminiApiKey : settings.elevenLabsApiKey) },
@@ -1245,6 +1248,7 @@ app.get('/api/settings', route(async (_req, res) => { const status = await syste
 app.put('/api/settings', route(async (req, res) => {
   const body = req.body ?? {}; const previousProjectsDir = (await resolvedSettings()).projectsDir;
   if (typeof body.elevenLabsApiKey === 'string' && body.elevenLabsApiKey.trim()) localSettings.elevenLabsApiKey = body.elevenLabsApiKey.trim(); if (typeof body.openAiApiKey === 'string' && body.openAiApiKey.trim()) localSettings.openAiApiKey = body.openAiApiKey.trim(); if (typeof body.geminiApiKey === 'string' && body.geminiApiKey.trim()) localSettings.geminiApiKey = body.geminiApiKey.trim(); if (typeof body.magnificApiKey === 'string' && body.magnificApiKey.trim()) localSettings.magnificApiKey = body.magnificApiKey.trim(); if (typeof body.anthropicApiKey === 'string' && body.anthropicApiKey.trim()) localSettings.anthropicApiKey = body.anthropicApiKey.trim();
+  if (body.onlineSounds !== undefined) localSettings.onlineSounds = body.onlineSounds === false || body.onlineSounds === 'off' ? false : undefined; // on is the default
   if (typeof body.postpilotUrl === 'string') localSettings.postpilotUrl = postPilotOrigin(body.postpilotUrl) || undefined;
   if (typeof body.postpilotApiKey === 'string' && body.postpilotApiKey.trim()) localSettings.postpilotApiKey = body.postpilotApiKey.trim();
   if (typeof body.apiEffort === 'string') localSettings.apiEffort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(body.apiEffort) ? body.apiEffort : undefined; if (typeof body.imageProvider === 'string') localSettings.imageProvider = providerValue(body.imageProvider);
@@ -2536,7 +2540,7 @@ async function drawHybridStick(project: Project, draft: StickDraft, accent: stri
       ffmpeg: (args) => run(ffmpegBin, args, undefined, 600_000), progress });
     return;
   }
-  await renderStickReel({ project, draft, visual: path.join(dir, 'hybrid-stick-visual.mp4'), output: path.join(dir, 'hybrid-stick.mp4'), chromeBin: await detectChromeBin(), assetBase: stickAssetBase(project.id), bare: true, accent, signal,
+  await renderStickReel({ project, draft: { ...draft, useOpenverse: draft.useOpenverse && (await resolvedSettings()).onlineSounds }, visual: path.join(dir, 'hybrid-stick-visual.mp4'), output: path.join(dir, 'hybrid-stick.mp4'), chromeBin: await detectChromeBin(), assetBase: stickAssetBase(project.id), bare: true, accent, signal,
     ffmpeg: (args) => run(ffmpegBin, args, undefined, 600_000), progress });
 }
 
@@ -2829,7 +2833,7 @@ async function buildHybridBase(project: Project, dir: string, python: string, ff
   return { duration };
 }
 async function soundForReel(project: Project, ffmpegBin: string, duration: number, output: string, cues?: ReelSoundCue[], outro?: { start: number; end: number } | null) {
-  return addReelSound({ ffmpegBin, ...await soundInputsForReel(project, duration, cues, outro), videos: [output, previewPathFor(output)] });
+  return addReelSound({ ffmpegBin, ...await soundInputsForReel(project, duration, cues, outro), videos: [output, previewPathFor(output)], onlineSounds: (await resolvedSettings()).onlineSounds });
 }
 async function soundInputsForReel(project: Project, duration: number, cues?: ReelSoundCue[], outro?: { start: number; end: number } | null) {
   const dir = path.join(project.workDir, 'auto');
@@ -2839,7 +2843,15 @@ async function soundInputsForReel(project: Project, duration: number, cues?: Ree
   const saved = JSON.parse(await fs.readFile(path.join(dir, 'motion.json'), 'utf8').catch(() => '{}')) as { mascot?: { start: number; end: number } | null; outro?: { voice: string; start: number; seconds: number } | null };
   const ending = saved.outro ? { start: saved.outro.start, end: saved.outro.start + saved.outro.seconds } : outro !== undefined ? outro : saved.mascot ?? null;
   const extraVoice = saved.outro ? { file: saved.outro.voice, at: saved.outro.start } : undefined;
-  return { autoDir: dir, phrases: buildCaptionPhrases(editedWords, Math.min(duration, saved.outro?.start ?? duration)), duration, cues, outro: ending, extraVoice };
+  return { autoDir: dir, phrases: buildCaptionPhrases(editedWords, Math.min(duration, saved.outro?.start ?? duration)), duration, cues, extraCues: await hybridStickSounds(project), outro: ending, extraVoice };
+}
+/** A hybrid reel's stick scenes keep their own planned sounds (foley like "cash register bell", hits, chimes) in the mix. */
+async function hybridStickSounds(project: Project): Promise<ReelSoundCue[]> {
+  const plan = await loadHybridPlan(path.join(project.workDir, 'auto')).catch(() => null);
+  const windows = (plan?.segments ?? []).filter((seg) => seg.kind === 'stick').map(({ start, end }) => ({ start, end }));
+  if (!windows.length) return [];
+  const draft = await loadStickDraft(project).catch(() => null);
+  return draft ? stickBeatCues(draft, windows) : [];
 }
 const reelSize = (project: Project) => ((project.media.height || 1920) >= (project.media.width || 1080) ? [1080, 1920] : [1920, 1080]) as [number, number];
 type BrollSceneIn = { id: string; startWordId: string; endWordId?: string; sourceStart: number; sourceEnd: number; image?: string; title?: string; video?: string; seconds?: number };
@@ -2925,6 +2937,13 @@ async function reelCoverReady(project: Project, job: AutoJob, note?: (line: stri
  * The final step of an auto reel: B-roll (with its planned transitions), captions, the motion layer and camera moves,
  * then music and sound effects. Used by the pipeline and by "redo the effects" on a finished reel.
  */
+/** As soon as the reel's own PDF exists, draw its phone-scroll clip in the background; compose finds it ready (or joins it). */
+async function prewarmGuideCarousel(project: Project) {
+  const own = await reelGuideFreebie(project.workDir).catch(() => null); if (!own) return;
+  const theme = await loadBrandTheme(projectWorkspaceId(project), await projectPack(project));
+  void renderPdfScroll({ freebie: own, theme, chromeBin: await detectChromeBin(), workDir: path.join(project.workDir, 'auto') })
+    .catch((error) => console.error(`PDF scroll for ${project.id} (early) failed; compose tries again:`, error));
+}
 /** The PDFs a reel can show: its own PDF guide first (when it made one), then the clinic's saved freebies. */
 async function projectFreebies(project: Project) {
   const [own, saved] = await Promise.all([reelGuideFreebie(project.workDir), loadFreebies(projectWorkspaceId(project))]);
@@ -3101,6 +3120,31 @@ async function runAutoReel(project: Project, job: AutoJob) {
   await stage('audio', async (note) => { await ensureAnalysisAudio(project); note(`${Math.round(project.media.duration)} s of audio`); });
   await stage('transcribe', async (note) => { const t = await transcribeProject(project); note(`${t.words.length} words`); });
   await stage('clean', async (note) => { const r = await cleanProject(project, 'aggressive', job.options.targetDurationSec); job.sourceSeconds = r.sourceSeconds; note(`${r.sourceSeconds} s → ${r.keptSeconds} s`); });
+  // "Also make a PDF guide": the PDF the reel promises, written from the kept talk and laid out as a field manual
+  // (server/reel-guide.ts). Saved as the reel's freebie: the motion plan finds where she talks about it and the reel
+  // shows it scrolling on a phone there; the app offers it to download and share.
+  // Only the motion plan and compose read it, so it is made in the background (hybrid reels: from the transcript, while
+  // the director, pictures and cut run; camera reels: after the review, while B-roll and the cut run) and waited for
+  // before the motion plan. 2026-12-07: run in line it held every reel up ~3 min.
+  let guideRun: Promise<unknown> = Promise.resolve();
+  const startReelGuide = (talkWords: Word[]) => {
+    if (!job.options.guide) return;
+    guideRun = stage('guide', async (note) => {
+    const kept = project.edl?.keepRanges ? keptWords(talkWords, project.edl.keepRanges).list : talkWords;
+    // "auto": only when the talk asks for a comment to get something (owner's and Jithu's reels).
+    if (job.options.guide === 'auto' && !promisesFreebie(kept.map((w) => w.text).join(' '))) { note('The talk does not promise a PDF for a comment, so none was made.'); return; }
+    note('Writing the complete steps for your PDF (checking the app menus on the web)…');
+    const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found, so the PDF could not be made.');
+    const { author, instagram } = await guideSigner(project);
+    const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined;
+    const made = await withTask('pdf guide', () => makeReelGuide({ textConfig: settings, choice: stepText(settings, 'reel-guide'), workDir: project.workDir, chromeBin,
+      talk: kept.map((w) => w.text).join(' '), title: project.name, author, directorNotes, instagram }));
+    job.guideUrl = `/api/projects/${encodeURIComponent(project.id)}/guide.pdf?v=${Date.now()}`;
+    note(`"${made.guide.title}" · ${made.guide.steps.length} steps${made.guide.prompt.text ? ' + prompt' : ''} · comment "${made.guide.keyword}"`);
+  }).then(() => prewarmGuideCarousel(project));
+    guideRun.catch(() => undefined); // a failure is thrown where the run waits for it (before the motion plan)
+  };
+  if (job.options.hybrid) startReelGuide(project.transcript!.words);
   if (job.options.hybrid) await hybridStages(project, job, stage, dir);
   let words = project.transcript!.words;
   await stage('review', async (note) => {
@@ -3158,22 +3202,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     const matches = placed.filter((s) => s.strength === 'match').length;
     note(`${placed.length} shots from ${new Set(placed.map((s) => s.itemId)).size} clips · ${matches} show exactly what you say`);
   });
-  // "Also make a PDF guide": the PDF the reel promises, written from the kept talk and laid out as a field manual
-  // (server/reel-guide.ts). Saved as the reel's freebie: the motion plan finds where she talks about it and the reel
-  // shows it scrolling on a phone there; the app offers it to download and share.
-  if (job.options.guide) await stage('guide', async (note) => {
-    const kept = project.edl?.keepRanges ? keptWords(words, project.edl.keepRanges).list : words;
-    // "auto": only when the talk asks for a comment to get something (owner's and Jithu's reels).
-    if (job.options.guide === 'auto' && !promisesFreebie(kept.map((w) => w.text).join(' '))) { note('The talk does not promise a PDF for a comment, so none was made.'); return; }
-    note('Writing the complete steps for your PDF (checking the app menus on the web)…');
-    const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found, so the PDF could not be made.');
-    const { author, instagram } = await guideSigner(project);
-    const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined;
-    const made = await withTask('pdf guide', () => makeReelGuide({ textConfig: settings, choice: stepText(settings, 'reel-guide'), workDir: project.workDir, chromeBin,
-      talk: kept.map((w) => w.text).join(' '), title: project.name, author, directorNotes, instagram }));
-    job.guideUrl = `/api/projects/${encodeURIComponent(project.id)}/guide.pdf?v=${Date.now()}`;
-    note(`"${made.guide.title}" · ${made.guide.steps.length} steps${made.guide.prompt.text ? ' + prompt' : ''} · comment "${made.guide.keyword}"`);
-  });
+  if (!job.options.hybrid) startReelGuide(words);
   // Cartoon cut-aways (camera reels, accounts with the switch on): the director picks the moments on the kept talk,
   // then the Pixar clips are made in the background while B-roll and the cut happen (server/cutaways.ts).
   let cutPlan: CutawayPlan | null = null;
@@ -3295,6 +3324,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     await stage('cutaways', async (note) => { note(await finishCutaways(project, job, duration, W, H, note)); })
       .catch((error) => { if (job.stopRequested) throw error; console.error(`Cut-aways for ${project.id} failed (reel made without them):`, error); });
   }
+  await guideRun; // the motion plan shows the PDF where she talks about it
   await stage('motion', async (note) => {
     note('Planning titles, punch boxes, camera moves and sounds…');
     const motion = await planMotionForReel(project, job, brollScenesIn(plan), duration);
@@ -4123,7 +4153,7 @@ async function startStickRender(project: Project, input?: unknown, options: { he
           }
         }
         const result = await renderStickReel({
-          project, draft, visual: temporary, output, creditsPath, chromeBin: await detectChromeBin(), signal: abort.signal, assetBase: stickAssetBase(project.id),
+          project, draft: { ...draft, useOpenverse: draft.useOpenverse && (await resolvedSettings()).onlineSounds }, visual: temporary, output, creditsPath, chromeBin: await detectChromeBin(), signal: abort.signal, assetBase: stickAssetBase(project.id),
           ffmpeg: args => run(ffmpegBin, args, undefined, 600_000),
           progress: (value, stage) => { job.progress = value; if (stage) job.stage = stage; },
         });
@@ -4659,7 +4689,7 @@ async function makeReelSpeed(project: Project, job: AutoJob, speed: number, ffmp
         await fs.writeFile(soundPlanPath(dir), JSON.stringify(plan));
       }
       const mix = path.join(dir, `sound-mix-${tag}.m4a`);
-      await mixReelSound({ ffmpegBin, speech, ...scaleSoundPlan(plan, speed), output: mix, voiceTempo: speed });
+      await mixReelSound({ ffmpegBin, speech, ...scaleSoundPlan(plan, speed), output: mix, voiceTempo: speed, onlineSounds: (await resolvedSettings()).onlineSounds });
       await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', base.output, '-i', mix, '-filter_complex', `[0:v]setpts=PTS/${speed}[v]`, '-map', '[v]', '-map', '1:a',
         ...encode, '-c:a', 'copy', '-movflags', '+faststart', part], undefined, 900_000);
       await fs.rm(mix, { force: true });

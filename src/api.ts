@@ -66,6 +66,8 @@ export type Project = {
 };
 
 export type SystemStatus = {
+  /** Online sound effects (Openverse foley) in reels; on unless switched off. */
+  onlineSounds?: boolean;
   codex: { installed: boolean; authenticated: boolean; path: string | null };
   claude: { installed: boolean; authenticated: boolean; path: string | null };
   grok: { installed: boolean; path: string | null; model: string; videoModel?: string };
