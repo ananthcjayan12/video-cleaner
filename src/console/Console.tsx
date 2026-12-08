@@ -337,7 +337,7 @@ function CustomerPage({ data, id, initialTab, act }: { data: ConsoleData; id: st
         <ReelSpeedCard workspace={workspace} act={act} />
         <RenderComputerCard workspace={workspace} act={act} />
         <UsageCard workspace={workspace} />
-        {workspace.id !== 'personal' && <LoginsCard workspace={workspace} act={act} />}
+        {(workspace.id !== 'personal' || workspace.members.length > 0) && <LoginsCard workspace={workspace} act={act} />}
       </div>}
       {tab === 'reels' && <section className="oc-card"><ReelTable reels={reels} workspaces={data.workspaces} hideCustomer /></section>}
       {tab === 'brand' && <section className="oc-card">
@@ -347,7 +347,9 @@ function CustomerPage({ data, id, initialTab, act }: { data: ConsoleData; id: st
         <p className="oc-muted">The field sets this week's ideas, caption and cover font and colours, the picture style, and which promises the review screen warns about.</p>
       </section>}
       {tab === 'brand' && <BrandSetup workspaceId={workspace.id} toast={(text) => void act(async () => text)} />}
-      {tab === 'logins' && (workspace.id === 'personal' ? <p className="oc-empty">Your own account uses your owner login.</p> : <LoginsCard workspace={workspace} act={act} />)}
+      {/* Personal: the owner signs in with the owner login, but logins added here (e.g. jithu) are listed too (owner, 2026-12-08). */}
+      {tab === 'logins' && workspace.id === 'personal' && <p className="oc-muted">Your own account uses your owner login.{workspace.members.length ? ' Other logins for this account:' : ''}</p>}
+      {tab === 'logins' && (workspace.id !== 'personal' || workspace.members.length > 0) && <LoginsCard workspace={workspace} act={act} />}
     </>
   );
 }
