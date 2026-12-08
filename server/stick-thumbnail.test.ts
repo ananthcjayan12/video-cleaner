@@ -78,3 +78,39 @@ test('series label: Ananthu writers are told to label parts; Jithu gets none; th
   const text = { pose: 'point', lines: ['ERPNEXT', 'FREE ആണോ?'], highlight: ['ആണോ?'], badge: 'ERPNEXT · PART 1' };
   assert.match(html({ scene: '/s.jpg', headTop: 660, text, fontsDir: '/f', hi: 'block' }), /<div class="badge">ERPNEXT · PART 1<\/div><div class="line">/);
 });
+
+test('thumbnail variety: recent photos are skipped, the look rotates, photos carry their own place and clothes', async () => {
+  const { ANANTHU, ANANTHU_POSES, freshPoses, jithuPosePrompt: posePrompt, nextThumbLook, thumbnailHtml: html } = await import('./stick-thumbnail.js');
+  const poses = ANANTHU_POSES.slice(0, 6);
+  // The last thumbnails used phone and shocked: neither is offered.
+  assert.deepEqual(freshPoses(poses, ['phone', 'shocked']).map((p) => p.id), ['desk-explain', 'point', 'thinking', 'count']);
+  // Too few left: the oldest recent photo comes back first, never fewer than 4 to choose from.
+  assert.equal(freshPoses(poses, ['phone', 'shocked', 'count', 'thinking', 'point']).length, 4);
+  assert.ok(!freshPoses(poses, ['phone', 'shocked', 'count', 'thinking', 'point']).some((p) => p.id === 'phone'));
+  assert.equal(freshPoses(poses, []).length, 6);
+  // Looks: never the same as the latest two.
+  assert.equal(nextThumbLook([]), 'block');
+  assert.equal(nextThumbLook([undefined]), 'tilt'); // older thumbnails (no look saved) were block
+  assert.equal(nextThumbLook(['tilt', undefined]), 'yellow');
+  assert.equal(nextThumbLook(['yellow', 'tilt']), 'block');
+  // A photo with its own place and clothes; the old ones keep the studio and the black t-shirt.
+  const cafe = posePrompt(ANANTHU_POSES.find((p) => p.id === 'cafe')!, ANANTHU);
+  assert.match(cafe, /He wears a light grey hoodie\./); assert.doesNotMatch(cafe, /black crew-neck/);
+  assert.match(cafe, /Kochi cafe/); assert.match(cafe, /top 38%/); assert.doesNotMatch(cafe, /home tech studio/);
+  assert.match(posePrompt(ANANTHU_POSES[0], ANANTHU), /black crew-neck t-shirt[\s\S]*home tech studio/);
+  assert.equal(new Set(ANANTHU_POSES.map((p) => p.id)).size, ANANTHU_POSES.length);
+  const text = { pose: 'point', lines: ['FB LEAD', 'ആരും വിളിച്ചില്ല'], highlight: ['ആരും'] };
+  assert.match(html({ scene: '/s.jpg', headTop: 700, text: { ...text, look: 'tilt' }, fontsDir: '/f', hi: 'block' }), /rotate\(-3deg\)[\s\S]*\.hi\{color:#E11D2E\}/);
+  assert.match(html({ scene: '/s.jpg', headTop: 700, text: { ...text, look: 'yellow' }, fontsDir: '/f', hi: 'block' }), /\.hi\{color:#FFD60A/);
+  assert.match(html({ scene: '/s.jpg', headTop: 700, text, fontsDir: '/f', hi: 'block' }), /\.hi\{color:#0B0B0C;background:#fff/);
+  // Jithu: blue by default (older thumbnails), and his tilted stickers keep a blue key word.
+  assert.match(html({ scene: '/s.jpg', headTop: 700, text, fontsDir: '/f', hi: 'blue' }), /\.hi\{color:#3B7BFF/);
+  assert.match(html({ scene: '/s.jpg', headTop: 700, text: { ...text, look: 'tilt' }, fontsDir: '/f', hi: 'blue' }), /\.hi\{color:#1F5BFF\}/);
+  const { JITHU, JITHU_POSES, personaLooks } = await import('./stick-thumbnail.js');
+  assert.deepEqual(personaLooks(JITHU), ['blue', 'tilt', 'yellow']);
+  assert.equal(nextThumbLook([undefined], personaLooks(JITHU)), 'tilt'); // his older thumbnails were blue
+  const call = posePrompt(JITHU_POSES.find((p) => p.id === 'phone-call')!, JITHU);
+  assert.match(call, /orange-tinted lenses/); assert.match(call, /navy blue t-shirt/); assert.match(call, /reception of a bright/); assert.doesNotMatch(call, /operatory lamp/);
+  assert.match(posePrompt(JITHU_POSES[0], JITHU), /after hours/); // the clinic set keeps its own light
+  assert.equal(new Set(JITHU_POSES.map((p) => p.id)).size, JITHU_POSES.length);
+});

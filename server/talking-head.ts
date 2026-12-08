@@ -122,7 +122,9 @@ export async function generateTalkingHead(options: {
       child.stderr.on('data', (chunk) => emitLines(chunk, true));
       child.on('error', (error) => {
         options.signal?.removeEventListener('abort', onAbort);
-        reject(new Error(`Failed to launch ${modalBin}: ${error.message}`));
+        reject(new Error((error as NodeJS.ErrnoException).code === 'ENOENT'
+          ? 'Modal is not installed on this computer, so the AI face cannot be made. Install it and log in once: python3 -m venv ~/.local/modal-venv && ~/.local/modal-venv/bin/pip install modal && ln -s ~/.local/modal-venv/bin/modal ~/.local/bin/modal && modal token new'
+          : `Failed to launch ${modalBin}: ${error.message}`));
       });
       child.on('close', (code) => {
         options.signal?.removeEventListener('abort', onAbort);
@@ -151,7 +153,7 @@ export async function generateTalkingHead(options: {
 /** The modal CLI: MODAL_BIN, else on PATH, else the story-reels virtualenv (the app service has no modal on PATH). */
 export async function findModalBin() {
   if (process.env.MODAL_BIN) return process.env.MODAL_BIN;
-  for (const candidate of [path.join(os.homedir(), '.local', 'bin', 'modal'), path.join(os.homedir(), 'story-reels', '.venv', 'bin', 'modal')]) {
+  for (const candidate of [path.join(os.homedir(), '.local', 'bin', 'modal'), path.join(os.homedir(), '.local', 'modal-venv', 'bin', 'modal'), path.join(os.homedir(), 'story-reels', '.venv', 'bin', 'modal')]) {
     if (await fs.access(candidate).then(() => true, () => false)) return candidate;
   }
   return 'modal';
@@ -193,6 +195,8 @@ export async function renderTalkingSlices(options: {
       return { ...slice, file: outPath };
     } catch (error) {
       options.onLine?.(`${slice.id} failed: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
+      // Kept in the server log too: the step note is overwritten, and 4/4 faces failed silently (2026-12-07, no Modal on the hub).
+      console.error(`[talking head] ${slice.id} failed:`, error instanceof Error ? error.message : error);
       return { ...slice, file: undefined as string | undefined };
     }
   }));

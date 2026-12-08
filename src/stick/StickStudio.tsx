@@ -238,13 +238,14 @@ export function StickStudio() {
   function openReady(item: { id: string; title: string; lines: string[]; myFace?: string }) {
     const seconds_ = flow.seconds; newReel();
     setFlow({ seconds: seconds_, mode: 'idea', concept: item.title, script: { title: item.title, lines: item.lines }, ...(item.myFace ? { myFace: item.myFace } : {}) });
-    void api.removeReadyScript(item.id).catch(() => undefined); show('script');
+    // Kept in the list until a reel with this title exists (server: readyScripts), so going back loses nothing.
+    show('script');
   }
   // Opened from the phone Home "Ready script" card (?ready=<id>).
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('ready'); if (!id) return;
     window.history.replaceState(null, '', '/?mode=stick-reel');
-    void api.readyScripts().then((r) => { const item = r.scripts.find((s_) => s_.id === id); if (item) openReady(item); else setError('That ready script was already opened.'); }).catch((err) => setError(message(err)));
+    void api.readyScripts().then((r) => { const item = r.scripts.find((s_) => s_.id === id); if (item) openReady(item); else setError('That script already has a reel (see My reels), or it was removed.'); }).catch((err) => setError(message(err)));
   }, []);
   function newReel() {
     stopFlowJobs();

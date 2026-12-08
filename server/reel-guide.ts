@@ -17,12 +17,14 @@ import type { Freebie } from './brand-theme.js';
  * speaker talks about it (renderPdfScroll), and the app offers it to download and share.
  */
 export type GuideScreen = { app: string; header: string; rows: string[]; highlight: number; callout: string };
-export type GuideStep = { title: string; text: string; path: string[]; tips: string[]; screen: GuideScreen };
+export type GuideStep = { title: string; text: string; path: string[]; commands: string[]; tips: string[]; screen: GuideScreen };
+/** The easy way (owner, 2026-12-08): the same result by asking an AI (Claude Code / Codex for computer work); its ready prompt is guide.prompt. */
+export type GuideAiWay = { title: string; tool: string; intro: string; setup: string[]; commands: string[]; check: string[] };
 export type GuideSection = { heading: string; intro: string; kind: 'list' | 'checklist' | 'table' | 'qa'; items: string[]; table: { headers: string[]; rows: string[][] } };
 export type ReelGuide = {
   keyword: string; label: string; title: string; subtitle: string; coverLine: string;
   stat: { value: string; text: string }; intro: string; needs: string[]; steps: GuideStep[];
-  prompt: { title: string; text: string }; sections: GuideSection[]; note: string; endTitle: string; endText: string;
+  prompt: { title: string; text: string }; aiWay: GuideAiWay; sections: GuideSection[]; note: string; endTitle: string; endText: string;
 };
 
 const S = { type: 'string' } as const;
@@ -31,8 +33,9 @@ const obj = (properties: Record<string, unknown>) => ({ type: 'object', addition
 export const GUIDE_SCHEMA = obj({
   keyword: S, label: S, title: S, subtitle: S, coverLine: S,
   stat: obj({ value: S, text: S }), intro: S, needs: LIST,
-  steps: { type: 'array', items: obj({ title: S, text: S, path: LIST, tips: LIST, screen: obj({ app: S, header: S, rows: LIST, highlight: { type: 'integer' }, callout: S }) }) },
+  steps: { type: 'array', items: obj({ title: S, text: S, path: LIST, commands: LIST, tips: LIST, screen: obj({ app: S, header: S, rows: LIST, highlight: { type: 'integer' }, callout: S }) }) },
   prompt: obj({ title: S, text: S }),
+  aiWay: obj({ title: S, tool: S, intro: S, setup: LIST, commands: LIST, check: LIST }),
   sections: { type: 'array', items: obj({ heading: S, intro: S, kind: { type: 'string', enum: ['list', 'checklist', 'table', 'qa'] }, items: LIST, table: obj({ headers: LIST, rows: { type: 'array', items: LIST } }) }) },
   note: S, endTitle: S, endText: S,
 });
@@ -42,18 +45,22 @@ export function guidePrompt(options: { talk: string; title: string; author: stri
     `A creator (${options.author}) made an Instagram reel titled "${options.title}" and promised viewers a free PDF guide. Write that PDF.`,
     options.source ? 'The creator ALREADY WROTE this PDF (its text is below, under THE CREATOR\'S PDF). Your job is to lay it out in our design: use ALL of its content (every step, table row, checklist item, number, example and tip) and keep its facts and numbers exactly. Do not invent new facts, numbers or claims; only add the small how-to detail a beginner needs to follow it. Its main steps or sections become "steps" (no phone sketch needed for steps without an app: rows [] and highlight -1); its tables, checklists and examples become "sections".' : '',
     'It must be the most useful, COMPLETE and CORRECT version of what the reel teaches, so someone who never saw the reel can follow it alone on their phone and succeed.',
+    'Every PDF has TWO WAYS to do it: (1) THE MANUAL WAY: "steps", very easy to follow, with the exact commands; (2) THE EASY WAY WITH AI: "aiWay" plus the ready-to-paste prompt in "prompt", so anyone can get the same result by asking an AI.',
     'RULES:',
+    '- VERY EASY TO FOLLOW: write for someone who has never done this. One action per line, numbered ("1. Open …\\n2. Tap …"). Say what they should SEE after each action ("You will see a green Connected message"). Explain any technical word in a few words the first time (e.g. "Terminal (the black window where you type commands)"). No step may assume knowledge the guide did not give.',
+    '- "commands" (per step): every command, code, formula, web address or exact text the reader must type or paste in that step, one per item, EXACTLY as typed (e.g. "npm install -g @openai/codex", "https://crm.example.com/app"), with [square brackets] for what they replace. Say in "text" where to type it (Terminal, browser address bar, a settings box). [] when the step has nothing to type.',
+    '- "aiWay": the easy way with AI. "tool": for work on a computer, files, data import, websites, servers or connecting apps, "Claude Code or Codex"; for writing or thinking work (replies, captions, plans), "Claude or ChatGPT". "title" like "The easy way: let Claude Code do it". "intro": 1-2 sentences on what the AI will do for them and what they still do themselves (e.g. log in, approve). "setup": numbered, beginner-simple steps to get the tool ready ONCE (which paid plan, install, sign in, open the right folder or chat, paste the prompt), one action per item. "commands": the exact install/start commands for that setup (Claude Code: "curl -fsSL https://claude.ai/install.sh | bash" on Mac/Linux, "irm https://claude.ai/install.ps1 | iex" in Windows PowerShell, then "claude"; Codex: "npm install -g @openai/codex", then "codex"; or say the desktop app if easier); [] for the chat apps. "check": 2-4 ways to check the AI did it right.',
+    '- "prompt": ALWAYS the full ready-to-paste prompt for the easy way (if the reel mentions its own prompt, that one, made complete): it tells the AI the goal, the reader\'s situation in [square brackets], every manual step for it to do in order, to explain each step in simple words, to ask before deleting or changing anything important and before spending money, to stop and tell the reader exactly what to click when only they can do it (logins, payments, permissions), and to finish with a short check that it worked. Detailed and numbered, with the exact output wanted.',
     '- "steps": the reel\'s MAIN steps (usually 3-5, the same count and order the reel uses). Never split them into 1a/1b: put the detail inside the step ("text" may use line breaks for numbered sub-steps; "tips" for extra notes). Titles WITHOUT "Step 1:" (the number is drawn).',
     '- Every step the reel mentions, in order, nothing skipped, plus any small step the reel skipped that a beginner needs (where an exported file goes, how to attach files in Claude or ChatGPT, limits, what to do if a menu is missing).',
     '- Exact, current (2026) menu names and tap paths as they appear in the apps. Where Android and iPhone differ, give both (e.g. "Android: ⋮ → More → Export chat · iPhone: tap the contact name → Export Chat"). If you are not sure a menu name is exact, describe it plainly instead of inventing one.',
     '- "path": the taps of that step as short labels in order (e.g. ["Chat", "⋮", "More", "Export chat", "Without media"]); [] when the step has no taps.',
     '- "screen": a simple sketch of the phone screen for that step: the app name, the screen\'s header text, 3-6 row labels as they appear on that screen, the index (0-based) of the row to tap (-1 for none) and a 1-4 word callout (e.g. "Tap here").',
-    '- If the reel mentions a prompt for an AI, write the FULL ready-to-paste prompt in "prompt.text": detailed, numbered instructions, the exact output format wanted (tables, counts, ready replies, shortcuts...), placeholders in [square brackets]. Otherwise leave prompt.title and prompt.text "".',
     '- 2-4 extra "sections" that make the PDF worth saving: worked examples (e.g. a table of typical questions with a ready reply and shortcut), mistakes to avoid, a checklist, a bonus tip the reel mentions. kind "table" uses table.headers/rows (items []); other kinds use items (table {headers:[],rows:[]}); "qa" items are "Question — Answer".',
     `- "stat": a striking number FROM THE TALK${options.source ? ' OR THE CREATOR\'S PDF' : ''} only (value like "62%", text the rest of the sentence in at most 90 characters); value "" if there is none. Never invent numbers or facts.`,
     '- Clear, simple English a small-business or clinic owner in Kerala understands; short sentences. "coverLine": one short line in Malayalam script taken from the talk (the punch line), or "".',
     `- "keyword": the word viewers comment to get the PDF: "${options.keyword || FREEBIE_KEYWORD}" exactly (every reel uses one word, so one comment automation answers them all).`,
-    '- "label": like "FREE GUIDE · 3 STEPS + PROMPT". "title": the cover headline (max 60 characters). "subtitle": one line (max 90). "intro": 2-3 sentences on what this solves. "needs": what to have ready before starting.',
+    '- "label": like "FREE GUIDE · MANUAL STEPS + AI PROMPT". "title": the cover headline (max 60 characters). "subtitle": one line (max 90). "intro": 2-3 sentences on what this solves. "needs": what to have ready before starting.',
     '- "note": one line saying menus can differ slightly by app version and what to do then. "endTitle"/"endText": a short friendly ending inviting them to follow the creator for more (no links).',
     '- No customer names, phone numbers or private data. No real brand logos needed.',
     options.directorNotes ? `The creator's notes (follow them):\n${options.directorNotes}` : '',
@@ -69,13 +76,15 @@ const str = (v: unknown, max: number) => {
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:–—-]+$/, '')}…`;
 };
 const strs = (v: unknown, n: number, max: number) => (Array.isArray(v) ? v.map((x) => str(x, max)).filter(Boolean).slice(0, n) : []);
+/** Commands are copied as typed: never shortened with "…" (a long one is dropped instead). */
+const cmds = (v: unknown, n: number) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x.trim() : '')).filter((x) => x && x.length <= 400).slice(0, n) : []);
 
 /** The AI's answer → a guide the template can lay out (bad parts dropped, lengths capped). */
 export function cleanGuide(raw: any, fallbackTitle: string): ReelGuide {
   const steps: GuideStep[] = (Array.isArray(raw?.steps) ? raw.steps : []).slice(0, 8).map((s: any) => {
     const rows = strs(s?.screen?.rows, 6, 40);
     const hi = Number.isInteger(s?.screen?.highlight) && s.screen.highlight >= 0 && s.screen.highlight < rows.length ? s.screen.highlight : -1;
-    return { title: str(s?.title, 80).replace(/^step\s*\d+[a-z]?\s*[:.\-–]\s*/i, ''), text: str(s?.text, 1400), path: strs(s?.path, 8, 30), tips: strs(s?.tips, 4, 220),
+    return { title: str(s?.title, 80).replace(/^step\s*\d+[a-z]?\s*[:.\-–]\s*/i, ''), text: str(s?.text, 3000), path: strs(s?.path, 8, 30), commands: cmds(s?.commands, 8), tips: strs(s?.tips, 5, 300),
       screen: { app: str(s?.screen?.app, 30), header: str(s?.screen?.header, 32), rows, highlight: hi, callout: str(s?.screen?.callout, 24) } };
   }).filter((s: GuideStep) => s.title && s.text);
   const sections: GuideSection[] = (Array.isArray(raw?.sections) ? raw.sections : []).slice(0, 5).map((s: any) => {
@@ -87,8 +96,9 @@ export function cleanGuide(raw: any, fallbackTitle: string): ReelGuide {
   const keyword = (str(raw?.keyword, 16).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'PDF');
   return {
     keyword, label: str(raw?.label, 48) || 'FREE GUIDE', title: str(raw?.title, 80) || fallbackTitle, subtitle: str(raw?.subtitle, 120), coverLine: str(raw?.coverLine, 90),
-    stat: { value: str(raw?.stat?.value, 8), text: str(raw?.stat?.text, 110) }, intro: str(raw?.intro, 600), needs: strs(raw?.needs, 6, 160), steps,
-    prompt: { title: str(raw?.prompt?.title, 60), text: str(raw?.prompt?.text, 3500) }, sections, note: str(raw?.note, 240),
+    stat: { value: str(raw?.stat?.value, 8), text: str(raw?.stat?.text, 110) }, intro: str(raw?.intro, 600), needs: strs(raw?.needs, 6, 260), steps,
+    prompt: { title: str(raw?.prompt?.title, 80), text: str(raw?.prompt?.text, 6000) },
+    aiWay: { title: str(raw?.aiWay?.title, 70), tool: str(raw?.aiWay?.tool, 40), intro: str(raw?.aiWay?.intro, 500), setup: strs(raw?.aiWay?.setup, 12, 320), commands: cmds(raw?.aiWay?.commands, 6), check: strs(raw?.aiWay?.check, 5, 260) }, sections, note: str(raw?.note, 240),
     endTitle: str(raw?.endTitle, 70), endText: str(raw?.endText, 240),
   };
 }
@@ -123,6 +133,9 @@ export function instagramHandle(text?: string) {
 }
 
 const foot = (author: string) => `<div class="foot"><span>${esc(author)}</span><span class="pn"></span></div>`;
+/** Exact commands to type or paste, each in its own black box (one flow block each, so a long step can continue on the next page). */
+const commandBoxes = (commands?: string[]) => (commands ?? []).map((c) => `<div class="cmd"><span>TYPE / PASTE</span><code>${esc(c)}</code></div>`).join('');
+const hasAiWay = (guide: ReelGuide) => Boolean(guide.aiWay && (guide.aiWay.setup?.length || guide.aiWay.intro));
 const paras = (text: string) => text.split(/\n+/).map((t) => t.trim()).filter(Boolean).map((t) => `<p>${esc(t)}</p>`).join('');
 
 function sectionPage(section: GuideSection, colour: string, author: string) {
@@ -146,7 +159,8 @@ for(var s=1;s>=MIN-1e-6;s-=0.04){f.style.fontSize=(base*s)+'px';if(!over(f))retu
 if(page.dataset.split==='no'||f.children.length<2)return;f.style.fontSize=(base*0.9)+'px';
 var c=page.cloneNode(true);c.classList.add('cont');c.querySelectorAll('.once').forEach(function(e){e.remove()});
 var cf=c.querySelector('.flow');cf.innerHTML='';var chip=c.querySelector('.chip');if(chip&&!/CONTINUED$/.test(chip.textContent))chip.textContent+=' · CONTINUED';
-while(over(f)&&f.children.length>1)cf.insertBefore(f.lastElementChild,cf.firstChild);page.after(c);fit(c)}
+while(over(f)&&f.children.length>1)cf.insertBefore(f.lastElementChild,cf.firstChild);
+while(f.children.length>1&&f.lastElementChild.classList.contains('lbl'))cf.insertBefore(f.lastElementChild,cf.firstChild);page.after(c);fit(c)}
 function go(){document.querySelectorAll('.page').forEach(fit);var all=document.querySelectorAll('.page');
 all.forEach(function(p,i){var n=p.querySelector('.pn');if(n)n.textContent=String(i+1).padStart(2,'0')+' / '+String(all.length).padStart(2,'0')});document.documentElement.dataset.fitted='1'}
 (document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(go)})();`;
@@ -158,6 +172,7 @@ export function guideHtml(guide: ReelGuide, options: { author: string; fontsDir:
   const author = options.author;
   const n = guide.steps.length;
   const inside = [...guide.steps.map((s, i) => `<div class="idx"><b>${i + 1}</b><span>${esc(s.title)}</span></div>`),
+    ...(hasAiWay(guide) ? [`<div class="idx"><b>AI</b><span>${esc(guide.aiWay.title || 'The easy way with AI')}</span></div>`] : []),
     ...(guide.prompt.text ? [`<div class="idx"><b>✦</b><span>${esc(guide.prompt.title || 'The prompt')}</span></div>`] : []),
     ...guide.sections.map((s) => `<div class="idx"><b>+</b><span>${esc(s.heading)}</span></div>`)].join('');
   const cover = `<div class="page cover" data-split="no" style="--bg:#25d366"><div class="in">
@@ -173,12 +188,19 @@ export function guideHtml(guide: ReelGuide, options: { author: string; fontsDir:
     const phone = phoneSketch(s.screen);
     return `<div class="page step${phone ? ' has-side' : ''}" style="--bg:${STEP_COLOURS[i % STEP_COLOURS.length]}"><div class="in"><span class="chip">STEP ${i + 1} OF ${n}</span>
     <div class="cols"><div class="main"><div class="huge once">${i + 1}</div><h2 class="h">${esc(s.title)}</h2>
-      <div class="flow">${s.path.length ? `<div class="path">${s.path.map((p) => `<span class="tag">${esc(p)}</span>`).join('<i>→</i>')}</div>` : ''}${paras(s.text)}
+      <div class="flow">${s.path.length ? `<div class="path">${s.path.map((p) => `<span class="tag">${esc(p)}</span>`).join('<i>→</i>')}</div>` : ''}${paras(s.text)}${commandBoxes(s.commands)}
         ${s.tips.map((t) => `<div class="tip">${esc(t)}</div>`).join('')}</div></div>${phone}</div>${foot(author)}</div></div>`;
   }).join('');
   const lines = guide.prompt.text.split('\n').map((l) => `<div class="ln">${l.trim() ? esc(l) : '&nbsp;'}</div>`).join('');
   const prompt = guide.prompt.text ? `<div class="page prompt" style="--bg:#c9b8ff"><div class="in"><span class="chip">${esc(guide.prompt.title || 'COPY THIS PROMPT')}</span><h2 class="h once">Copy it. Paste it. Done.</h2>
     <div class="box"><div class="bar"><span>THE PROMPT</span><span>tap · hold · copy</span></div><div class="flow">${lines}</div></div>${foot(author)}</div></div>` : '';
+  const ai = guide.aiWay;
+  const aiWay = hasAiWay(guide) ? `<div class="page aiway" style="--bg:#9ff0c2"><div class="in"><span class="chip">THE EASY WAY · WITH AI</span><h2 class="h once">${esc(ai.title || `Let ${ai.tool || 'AI'} do it for you`)}</h2>
+    <div class="flow">${ai.intro ? `<p class="lead">${esc(ai.intro)}</p>` : ''}
+      ${ai.setup?.length ? `<div class="lbl">GET IT READY (ONCE)</div>${ai.setup.map((x, i) => `<div class="li num"><b>${i + 1}</b><span>${esc(x.replace(/^\d+[.)]\s*/, ''))}</span></div>`).join('')}` : ''}
+      ${commandBoxes(ai.commands)}
+      ${guide.prompt.text ? `<div class="lbl">THEN</div><div class="li num"><b>→</b><span>Copy the ready prompt that follows, paste it in, and do what it asks.</span></div>` : ''}
+      ${ai.check?.length ? `<div class="lbl">CHECK IT WORKED</div>${ai.check.map((x) => `<div class="chk"><i></i><span>${esc(x)}</span></div>`).join('')}` : ''}</div>${foot(author)}</div></div>` : '';
   const sections = guide.sections.map((s, i) => sectionPage(s, SECTION_COLOURS[i % SECTION_COLOURS.length], author)).join('');
   const end = `<div class="page end" data-split="no" style="--bg:#111"><div class="in"><span class="chip">THAT'S IT</span>
     <div class="flow" style="font-size:44px"><h2>${esc(guide.endTitle || `Made by ${author}`)}</h2>${guide.endText ? `<p>${esc(guide.endText)}</p>` : ''}</div>
@@ -235,6 +257,11 @@ body{color:#111;font-family:G,ML,sans-serif;background:#2b2b2b}
 .stk{position:absolute;right:-14px;top:calc(100% + 4px);transform:rotate(6deg);background:#ff4d8d;color:#fff;font:800 11px G;font-style:normal;padding:4px 9px;border-radius:9px;border:2.5px solid #111;white-space:nowrap;z-index:2}
 .ap{position:absolute;left:0;right:0;bottom:8px;text-align:center;font:800 8px G;letter-spacing:.12em;color:#999;text-transform:uppercase}
 .cont .huge{display:none}
+/* commands + the easy way */
+.cmd{margin-top:.6em;background:#111;color:#fff;border-radius:12px;padding:.5em .75em .6em;box-shadow:3px 3px 0 rgba(0,0,0,.35)}
+.cmd span{display:block;font:800 .62em G;letter-spacing:.12em;color:var(--bg);margin-bottom:.25em}
+.cmd code{display:block;font:500 .86em/1.45 'DejaVu Sans Mono','Liberation Mono',monospace;white-space:pre-wrap;word-break:break-all}
+.li.num{align-items:center}.li.num b{flex:none;min-width:1.7em;height:1.7em;border-radius:50%;background:#111;color:var(--bg);display:grid;place-items:center;font:800 .8em G}
 /* prompt */
 .box{flex:1;min-height:0;display:flex;flex-direction:column;background:#fff;border:3px solid #111;border-radius:24px;box-shadow:6px 6px 0 #111;overflow:hidden;margin-top:4px}
 .cont .box{margin-top:14px}
@@ -256,7 +283,7 @@ body{color:#111;font-family:G,ML,sans-serif;background:#2b2b2b}
 .end .stamp strong{display:block;font:800 26px/1.1 G;letter-spacing:-.02em;margin:2px 0 4px}
 .note{flex:none;margin-top:16px;font:600 11.5px/1.45 G;color:#9a9a9a}
 </style></head><body>
-${cover}${before}${steps}${prompt}${sections}${end}
+${cover}${before}${steps}${aiWay}${prompt}${sections}${end}
 <script>${FIT_SCRIPT}</script>
 </body></html>`;
 }
@@ -298,7 +325,8 @@ export async function printReelGuide(guide: ReelGuide, options: { workDir: strin
  * friend") are not. Used to make the PDF on its own for the owner's and Jithu's reels.
  */
 export function promisesFreebie(text: string) {
-  const t = text.replace(/\s+/g, ' ');
+  // One spelling of Malayalam: no ZWJ/ZWNJ, chillu ൻ as ന്, no doubled virama ("കമൻ്റ്" → "കമന്റ്"; Part 2 got no PDF, 2026-12-07).
+  const t = text.normalize('NFC').replace(/[‌‍]/g, '').replace(/ൻ/g, 'ന്').replace(/്+/g, '്').replace(/\s+/g, ' ');
   const ask = /comment|കമന്റ്|കമെന്റ്/gi; const promise = /pdf|guide|checklist|check list|plan|template|steps|list|topics|ideas|prompt|free|send|dm|inbox|വേണമെങ്കിൽ|വേണോ|തരാം|അയച്ചു|അയക്കാം|അയച്ച് തരാം/i;
   for (const m of t.matchAll(ask)) if (promise.test(t.slice(Math.max(0, m.index! - 90), m.index! + 90))) return true;
   return false;

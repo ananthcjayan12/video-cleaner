@@ -1,5 +1,5 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
-import { ANANTHU, cleanHeadline, composeStickThumbnail, JITHU, planStickThumbnail, stickScriptText, type StickThumbText, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
+import { ANANTHU, availablePoses, cleanHeadline, composeStickThumbnail, JITHU, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, healthState, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
@@ -110,7 +110,7 @@ import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, rea
 import { cutOwnVideoPart, planOwnVideos, type OwnVideoPart } from './own-videos.js';
 import { narrationPlaceholder, placeShots, planMontage, renderMontage, type MontageItem, type PlacedShot } from './montage.js';
 import { guideDir as reelGuideDir, guideFileName, guidePdf, makeReelGuide, promisesFreebie, reelGuideFreebie } from './reel-guide.js';
-import { FREEBIE_KEYWORD } from './freebie.js';
+import { FREEBIE_KEYWORD, pdfCommentAsk, pdfCommentScript } from './freebie.js';
 import { guideContent, originalGuidePdf, publishReelGuide, publishedGuide, readOriginalGuide, saveOriginalGuide, useOriginalAsGuide, whoSlug } from './catalogue.js';
 import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedbackNote } from './reel-feedback.js';
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
@@ -3442,9 +3442,13 @@ const scriptFromBody = (value: unknown): StickScript | undefined => {
 const readyScriptsDir = () => path.join(studioDir(), 'ready-scripts');
 type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string };
 async function readyScripts(res: express.Response) {
-  const user = userOf(res); const names = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
+  await hydrateProjects(); const user = userOf(res); const names = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
   const all = (await Promise.all(names.filter((name) => /^[\w-]{1,64}\.json$/.test(name)).map((name) => fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null))))
-    .filter((item): item is ReadyScript => Boolean(item && typeof item.title === 'string' && Array.isArray(item.lines)));
+    .filter((item): item is ReadyScript => Boolean(item && typeof item.title === 'string' && Array.isArray(item.lines)))
+    .map((item) => ({ ...item, lines: item.lines.map(pdfCommentAsk) })) // shown with the PDF ask the voice will say
+    // Opening one no longer removes it (owner, 2026-12-07: open, go back, and it was gone from every screen); it leaves
+    // the list once a reel with its title exists.
+    .filter((item) => { const made = [...projects.values()].some((project) => project.name.trim() === item.title.trim()); if (made) void fs.rm(path.join(readyScriptsDir(), `${item.id}.json`), { force: true }).catch(() => undefined); return !made; });
   return all.filter((item) => user.role === 'admin' || item.myFace === user.workspaceId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 app.get('/api/stick/ready-scripts', studioRoute(async (_req, res) => { res.json({ scripts: await readyScripts(res) }); }));
@@ -3589,7 +3593,8 @@ app.get('/api/stick/voice-preview/:file', studioRoute(async (req, res, ctx) => {
   res.sendFile(path.join(ctx.dir, 'previews', name));
 }));
 app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
-  const script = scriptFromBody(req.body?.script); if (!script) throw new Error('Approve a script first.');
+  const parsed = scriptFromBody(req.body?.script); if (!parsed) throw new Error('Approve a script first.');
+  const script = pdfCommentScript(parsed); // the comment ask is always the one word (PDF)
   if ([...narrationJobs.values()].some((job) => job.state === 'running')) return void res.status(409).json({ error: 'A voice is already being made. Wait for it to finish.' });
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
   if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
@@ -3845,6 +3850,17 @@ async function setStickThumb(project: Project, thumb: StickThumb, text: StickThu
   // A PDF already on the catalogue shows the reel's new cover.
   if (await publishedGuide(project.workDir)) { const log = (line: string) => console.log(`[guide ${project.id}] ${line}`); void publishGuideFor(project, log, undefined, output).catch((error) => log(`cover not updated on the catalogue: ${error}`)); }
 }
+/** The photo and look of the account's latest 6 other thumbnails, newest first (no repeats in the grid). */
+async function recentThumbs(project: Project, count = 6) {
+  await hydrateProjects();
+  const workspace = projectWorkspaceId(project);
+  const used = await Promise.all([...projects.values()].filter((other) => other.id !== project.id && projectWorkspaceId(other) === workspace).map(async (other) => {
+    const file = stickThumbFile(other); const stat = await fs.stat(file).catch(() => null); if (!stat) return null;
+    const saved = await fs.readFile(file, 'utf8').then((text) => JSON.parse(text) as StickThumb, () => null);
+    return saved?.url && saved.text?.pose ? { pose: saved.text.pose, look: saved.text.look, at: stat.mtimeMs } : null;
+  }));
+  return used.filter((item): item is { pose: string; look: ThumbLook | undefined; at: number } => Boolean(item)).sort((a, b) => b.at - a.at).slice(0, count);
+}
 /** The two AI passes, then the best headline set on the picked pose. Keeps the current image until a new one is made. */
 async function writeStickThumb(project: Project, notes?: string) {
   const previous = await loadStickThumb(project);
@@ -3858,10 +3874,13 @@ async function writeStickThumb(project: Project, notes?: string) {
       const draft = await loadStickDraft(project);
       // Hybrid / camera reels: the spoken words; stick reels: the stick script (speaker rows for the duo).
       const script = (persona === JITHU && !await isHybridReel(project)) || !project.transcript?.words?.length ? stickScriptText(draft) : project.transcript.words.map((word) => word.text).join(' ');
-      const plan = await planStickThumbnail({ script, duo: draft.style === 'vackachan-jithu', notes, persona, title: project.name, writer: localSettings.steps?.['stick-thumb']?.main?.provider ? stepText(settings, 'stick-thumb') : { ...stepText(settings, 'script'), step: 'stick-thumb' }, reviewer: stepText(settings, 'stick-thumb'), config: settings,
+      const recent = await recentThumbs(project);
+      const plan = await planStickThumbnail({ script, duo: draft.style === 'vackachan-jithu', notes, persona, title: project.name, recent: recent.map((item) => item.pose), writer: localSettings.steps?.['stick-thumb']?.main?.provider ? stepText(settings, 'stick-thumb') : { ...stepText(settings, 'script'), step: 'stick-thumb' }, reviewer: stepText(settings, 'stick-thumb'), config: settings,
         workDir: project.workDir, log: (line) => console.warn(`[stick-thumb] ${project.id}: ${line}`) });
       job.plan = plan;
-      await setStickThumb(project, job, { pose: plan.pose, lines: plan.options[0].lines, highlight: plan.options[0].highlight, ...(plan.options[0].badge ? { badge: plan.options[0].badge } : {}) });
+      // The headline look rotates too: Ananthu block/tilt/yellow, Jithu blue/tilt/yellow.
+      const look = nextThumbLook(recent.map((item) => item.look), personaLooks(persona));
+      await setStickThumb(project, job, { pose: plan.pose, lines: plan.options[0].lines, highlight: plan.options[0].highlight, ...(plan.options[0].badge ? { badge: plan.options[0].badge } : {}), ...(look ? { look } : {}) });
     } catch (error) {
       Object.assign(job, { state: job.url ? 'ready' : 'failed', error: `The thumbnail could not be made: ${error instanceof Error ? error.message : String(error)}` });
     } finally {
@@ -3890,7 +3909,12 @@ app.post('/api/projects/:id/stick/thumbnail/draw', stickRoute(async (req, res, p
   if (!headline) return void res.status(400).json({ error: 'Write the headline (1 to 3 short lines).' });
   // The label above it (series "ERPNEXT · PART 2"): sent, else the picked option's, else the current one.
   const badge = typeof req.body?.badge === 'string' ? headline.badge : thumb.plan.options.find((o) => o.lines.join('|') === headline.lines.join('|'))?.badge ?? thumb.text?.badge;
-  await setStickThumb(project, thumb, { pose: thumb.text?.pose ?? thumb.plan.pose, lines: headline.lines, highlight: headline.highlight, ...(badge ? { badge } : {}) });
+  // Another photo (body.pose), when that photo exists; else the current one.
+  const asked = typeof req.body?.pose === 'string' ? req.body.pose.trim() : '';
+  const persona = await thumbPersonaFor(project);
+  const pose = asked && persona && (await availablePoses(personaPoseDir(persona), persona)).some((p) => p.id === asked) ? asked : thumb.text?.pose ?? thumb.plan.pose;
+  const look = THUMB_LOOKS.find((l) => l === req.body?.look) ?? thumb.text?.look;
+  await setStickThumb(project, thumb, { pose, ...(look ? { look } : {}), lines: headline.lines, highlight: headline.highlight, ...(badge ? { badge } : {}) });
   await saveStickThumb(project, thumb);
   res.json({ thumbnail: thumb });
 }));
@@ -4758,7 +4782,13 @@ app.post('/api/projects/:id/auto/sound', route(async (req, res) => {
   requireAdmin(res); const project = getProject(routeParam(req.params.id)); const job = await loadAutoJob(project);
   if (!job || job.state !== 'completed' || !job.outputPath || !job.finalSeconds) return void res.status(409).json({ error: 'The reel is not finished yet.' });
   const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found');
-  res.json(await atNormalSpeed(project, job, async () => { await moveToFreshCopy(project, job); const done = await soundForReel(project, settings.ffmpegBin!, job.finalSeconds! + (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0), job.outputPath!); await persistAutoJob(project, job); return done; }));
+  res.json(await atNormalSpeed(project, job, async () => {
+    await moveToFreshCopy(project, job);
+    // The reel's planned sounds (saved plan, else the motion plan), not the simple fixed set; stick sounds are added on top.
+    const saved = JSON.parse(await fs.readFile(soundPlanPath(path.join(project.workDir, 'auto')), 'utf8').catch(() => 'null')) as ReelSoundPlan | null;
+    const cues = saved?.cues ?? await timedSoundsFor(project, job, job.finalSeconds!);
+    const done = await soundForReel(project, settings.ffmpegBin!, job.finalSeconds! + (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0), job.outputPath!, cues); await persistAutoJob(project, job); return done;
+  }));
 }));
 /**
  * Fix the ending of a finished reel without rendering it again (reel-ending.ts; user, 2026-11-29): her closing line runs

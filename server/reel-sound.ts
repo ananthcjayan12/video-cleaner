@@ -58,6 +58,8 @@ export function reelSoundCues(broll: Array<{ start: number; end: number }>, phra
  * only over the last OUTRO_FADE seconds instead of the usual long fade.
  */
 // The music bed is quiet (tech-bed ~-23 LUFS at full gain): 5.5 x musicGain puts it ~12 dB under her boosted voice.
+/** How the sound effects duck under the voice (sidechain): fast in so a word is never covered, quick back in the gaps. */
+export const FX_DUCK = { threshold: 0.04, ratio: 3.5, attack: 5, release: 220 }; // ~7 dB under soft speech, ~11 dB under loud
 export const OUTRO_VOICE_DB = 3; export const OUTRO_MUSIC = 5.5; const OUTRO_FADE = 0.7;
 export async function mixReelSound(options: { /** Online foley (Openverse); default on. */ onlineSounds?: boolean; ffmpegBin: string; speech: string; cues: ReelSoundCue[]; duration: number; output: string; music?: string; musicGain?: number; sfxGain?: number; outro?: { start: number; end: number } | null; extraVoice?: { file: string; at: number }; voiceTempo?: number }) {
   const { ffmpegBin, speech, duration } = options;
@@ -84,7 +86,10 @@ export async function mixReelSound(options: { /** Online foley (Openverse); defa
   const extra = options.extraVoice
     ? `[${extraIn}:a]${tempo}aformat=sample_rates=48000:channel_layouts=stereo,adelay=${Math.round(options.extraVoice.at * 1000)}:all=1[xv];[0:a]${tempo}aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}[sp];[sp][xv]amix=inputs=2:duration=first:normalize=0`
     : `[0:a]${tempo}aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${d}`;
-  const filter = [`${extra}${hasMusic ? `,asplit=2[vraw][key];[vraw]anull${louder}[voice]` : `${louder}[voice]`}`];
+  // Keys from the voice (before the outro boost): [key] ducks the music, [fxkey] the sound effects.
+  const ducked = resolved.length > 0;
+  const keys = [...(hasMusic ? ['[key]'] : []), ...(ducked ? ['[fxkey]'] : [])];
+  const filter = [`${extra}${keys.length ? `,asplit=${keys.length + 1}[vraw]${keys.join('')};[vraw]anull${louder}[voice]` : `${louder}[voice]`}`];
   const fadeOut = `afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)}`;
   if (hasMusic) filter.push(
     `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${musicGain},atrim=duration=${d},afade=t=in:d=${(Math.min(1.4, duration / 4) / 3).toFixed(3)},${fadeOut}${outro ? ',asplit=2[bed][lift0]' : '[bed]'}`,
@@ -102,7 +107,11 @@ export async function mixReelSound(options: { /** Online foley (Openverse); defa
         + `adelay=${Math.max(0, Math.round((cue.at - cue.lead) * 1000))}:all=1[e${i}]`);
     }
   });
-  const mix = ['[voice]', ...(hasMusic ? ['[music]'] : []), ...(hasMusic && outro ? ['[lift]'] : []), ...resolved.map((_, i) => `[e${i}]`)];
+  // Sound effects duck under the voice (owner, 2026-12-07: a hit on a spoken word must never hide the word): they are
+  // mixed to one bus that the voice pushes down ~7-11 dB while she talks, and comes back within a quarter second in gaps.
+  if (ducked) filter.push(`${resolved.map((_, i) => `[e${i}]`).join('')}amix=inputs=${resolved.length}:duration=longest:normalize=0[fxbus]`,
+    `[fxbus][fxkey]sidechaincompress=threshold=${FX_DUCK.threshold}:ratio=${FX_DUCK.ratio}:attack=${FX_DUCK.attack}:release=${FX_DUCK.release}[fx]`);
+  const mix = ['[voice]', ...(hasMusic ? ['[music]'] : []), ...(hasMusic && outro ? ['[lift]'] : []), ...(ducked ? ['[fx]'] : [])];
   filter.push(`${mix.join('')}amix=inputs=${mix.length}:duration=first:normalize=0,loudnorm=I=-13:TP=-1:LRA=11,aresample=48000,alimiter=limit=.95:level=0:latency=1,atrim=duration=${d}[a]`);
   await exec(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', ...inputs, '-filter_complex', filter.join(';'), '-map', '[a]', '-c:a', 'aac', '-b:a', '192k', options.output], { maxBuffer: 16 * 1024 * 1024 });
   return { effects: resolved.length, music: hasMusic };

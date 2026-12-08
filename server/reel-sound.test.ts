@@ -40,3 +40,19 @@ test('extra cues join the planned ones and push out a planned cue right next to 
     assert.deepEqual(plan.cues.map((cue) => [cue.at, cue.sfxQuery ?? cue.sfx]), [[2, 'ui-pop-sound'], [8, 'cash register bell']]);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+test('every comment ask becomes the one freebie word', async () => {
+  const { pdfCommentAsk, FREEBIE_KEYWORD: k } = await import('./freebie.js');
+  assert.equal(pdfCommentAsk('step by step PDF-ലുണ്ട്. CRM എന്ന് comment ചെയ്യ്.'), `step by step PDF-ലുണ്ട്. ${k} എന്ന് comment ചെയ്യ്.`);
+  assert.equal(pdfCommentAsk('"DM" എന്ന് comment ചെയ്യൂ'), `${k} എന്ന് comment ചെയ്യൂ`);
+  assert.equal(pdfCommentAsk('PDF-ൽ ഉണ്ട് CRM-ന് comment ചെയ്യ്'), `PDF-ൽ ഉണ്ട് ${k} എന്ന് comment ചെയ്യ്`);
+  assert.equal(pdfCommentAsk('Comment FOLLOW below.'), `Comment ${k} below.`);
+  assert.equal(pdfCommentAsk('comment below and tell me'), 'comment below and tell me');
+  assert.equal(pdfCommentAsk('PDF എന്ന് comment ചെയ്യ്'), `${k} എന്ന് comment ചെയ്യ്`);
+});
+
+test('sound effects are ducked under the voice', async () => {
+  const fs = await import('node:fs/promises');
+  const source = await fs.readFile(new URL('./reel-sound.ts', import.meta.url), 'utf8');
+  assert.match(source, /\[fxbus\]\[fxkey\]sidechaincompress/);
+});

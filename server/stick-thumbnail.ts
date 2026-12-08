@@ -22,12 +22,31 @@ const REPO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 /** Anton + Noto Sans Malayalam live with the stick-reel fonts. */
 const FONTS_DIR = path.join(REPO_DIR, 'remotion', 'stick-reel', 'local', 'fonts');
 
-export type JithuPose = { id: string; label: string; pose: string };
+/**
+ * One photo of the persona. setting/outfit (owner, 2026-12-08: "they will easily identify i am using similar face"):
+ * a photo in another place or other clothes, instead of the persona's one room and black t-shirt.
+ */
+export type JithuPose = { id: string; label: string; pose: string; setting?: string; outfit?: string };
 
 /**
  * The pose set (owner, 2026-12-02): Jithu in a dark, after-hours clinic, lit like a portrait. The clinic itself says
  * "this is about clinics" (labels, a neon cross and icon clusters were tried and rejected).
  */
+/** Camera and framing for every Jithu photo with its own place (the top stays clear for the headline). */
+const JITHU_FRAME = [
+  'Shot on a full-frame cinema camera, 50mm, f/2, shallow depth of field, tack-sharp on his eyes, natural skin texture. Photorealistic, not CGI, not a stock photo.',
+  'Vertical 2:3. Jithu is the clear subject, roughly centred, framed from the chest up (or the waist up when standing or walking), the top of his head at about 40% from the top of the image; the top 38% is calm, out-of-focus background with no faces or bright objects, left clear for a white headline. No text, no logos, no watermark.',
+].join('\n');
+const jplace = (where: string, light: string) => `SETTING AND LIGHT: ${where} ${light} Background soft and out of focus, a little darker than his face; colour natural with warm skin, rich blacks, no blown highlights, no haze, no neon colours.`;
+const J_CLINIC_DARK = jplace('a modern Indian dental clinic after hours, overhead lights off (the operatory lamp, cabinet LED strips and an X-ray light box glow softly behind him).', 'Low-key: a soft key light camera-left, a cool teal rim light behind him.');
+const J_RECEPTION = jplace('the reception of a bright, modern Kerala clinic in the morning (reception desk, a plant, waiting chairs blurred behind him).', 'Soft daylight from big windows, clean and fresh.');
+const J_CONSULT_DAY = jplace('a clinic consultation room in daylight (a desk, a monitor, a dental chair soft in the background).', 'Soft window light from camera-left.');
+const J_AGENCY = jplace('his small marketing agency office in Kochi in the evening (a big monitor with soft graphs, a planner wall, a plant).', 'A soft key light camera-left, warm practical lamps behind.');
+const J_ENTRANCE = jplace('outside the glass entrance of a Kerala clinic in soft late-afternoon light (the clinic door and a blurred signboard without readable text).', 'Warm, natural light.');
+const J_STREET = jplace('a Kerala town street at dusk (shop boards and autorickshaws blurred behind him, street lights coming on).', 'Last blue light with warm shop light on his face.');
+const J_CAFE = jplace('a cosy Kochi cafe in the evening (warm pendant bulbs, brick wall, a glass of chai on the table).', 'Warm and soft.');
+const J_MEETING = jplace('a bright meeting room (a whiteboard with blurred boxes and arrows).', 'Soft daylight from a big window camera-left.');
+
 export const JITHU_POSES: JithuPose[] = [
   { id: 'consult', label: 'across the desk from a doctor, explaining (default: tips and advice)', pose: 'OVER-THE-SHOULDER consultation: in the foreground at the lower left a doctor seen from behind, out of focus, in a white coat that catches the rim light, stethoscope around the neck (face not visible). Across the consultation desk, facing the camera, Jithu explains with one open hand, confident, a knowing half smile' },
   { id: 'consult-point', label: 'across the desk, pointing at the viewer (you are making this mistake)', pose: 'OVER-THE-SHOULDER consultation as above (doctor out of focus in the foreground lower left). Jithu leans in over the desk and points his index finger straight at the camera, eyebrows raised, a "listen to this" look' },
@@ -38,6 +57,21 @@ export const JITHU_POSES: JithuPose[] = [
   { id: 'reception', label: 'at the reception counter, concerned (no patients, missed calls, Google listing)', pose: 'standing at the reception counter, one forearm resting on it, calm and slightly concerned; behind him in deep shadow a row of empty waiting-room chairs' },
   { id: 'waiting', label: 'sitting alone in the empty waiting area (empty clinic, no bookings)', pose: 'sitting alone on one of the empty waiting-room chairs, leaning forward with his elbows on his knees, looking into the camera with a "see?" look; the other chairs empty around him' },
   { id: 'chair-arms', label: 'arms crossed beside the dental chair, confident (secrets, case studies)', pose: 'standing beside the dental chair with his arms crossed, a confident smirk' },
+  // More expressions, places and clothes (owner, 2026-12-08: "similar thumbnails for jithu too"), so the grid does not repeat one photo.
+  { id: 'laugh', label: 'laughing out loud (funny clinic marketing mistakes, relatable)', pose: 'laughing out loud, head tilted slightly back, eyes crinkled, one hand on his chest', setting: J_AGENCY, outfit: 'a dark olive overshirt open over a plain black t-shirt' },
+  { id: 'facepalm', label: 'facepalm, peeking through his fingers (silly mistakes clinics make)', pose: 'one hand over his forehead and eyes in a facepalm, peeking at the camera through his fingers, an embarrassed half grin', setting: J_RECEPTION, outfit: 'a plain navy blue t-shirt' },
+  { id: 'whisper', label: 'whispering a secret (a trick other clinics do not know, free hack)', pose: 'leaning in close to the camera with one hand raised beside his mouth as if whispering a secret, eyebrows raised, a sly smile', setting: J_CLINIC_DARK },
+  { id: 'wait-what', label: '"wait, what?" one eyebrow up (myths, "really?", agency claims)', pose: 'head pulled back slightly, one eyebrow raised high, eyes narrowed, a confused "wait, what?" look, one palm turned up', setting: J_CONSULT_DAY, outfit: 'a plain maroon t-shirt' },
+  { id: 'thumbs-down', label: 'thumbs down, unimpressed (bad ads, wasted budget, wrong way)', pose: 'giving a firm thumbs down toward the camera, lips pressed, unimpressed', setting: J_AGENCY },
+  { id: 'thumbs-up', label: 'big smile, thumbs up (it works, more patients, results)', pose: 'a big warm smile and a thumbs up toward the camera, relaxed and happy', setting: J_ENTRANCE, outfit: 'a light blue linen shirt with the sleeves rolled up' },
+  { id: 'laptop-ads', label: 'turning his laptop toward the viewer (ads dashboards, Google, Meta ads, reports)', pose: 'turning an open laptop toward the camera with one hand and pointing at the glowing screen with the other (screen content soft and unreadable), a "see this?" look', setting: J_AGENCY, outfit: 'a black collared shirt with the top button open' },
+  { id: 'phone-reviews', label: 'holding his phone out, pointing at it (Google reviews, Maps listing, Instagram, WhatsApp)', pose: 'holding his phone out toward the camera with the screen glowing (content soft and unreadable) and pointing at it with the other hand, an excited grin', setting: J_RECEPTION, outfit: 'a light grey hoodie' },
+  { id: 'phone-call', label: 'phone at his ear, worried (missed patient calls, nobody picks up, bookings lost)', pose: 'holding a phone to his ear, brows knitted, looking into the camera with a worried "nobody picked up?" look', setting: J_RECEPTION, outfit: 'a plain navy blue t-shirt' },
+  { id: 'calculator', label: 'looking up from a calculator, surprised (ad budget, cost per patient, fees)', pose: 'holding a calculator and looking up from it at the camera with eyebrows raised in surprise, mouth slightly open', setting: J_AGENCY, outfit: 'a plain maroon t-shirt' },
+  { id: 'walk', label: 'walking toward the camera, confident (new series, big announcement)', pose: 'walking toward the camera with a confident, determined look, one hand holding a phone at his side, mid-stride', setting: J_STREET, outfit: 'a dark denim overshirt over a black t-shirt' },
+  { id: 'cafe', label: 'relaxed at a cafe with a laptop and chai (easy tips, quick wins, 10 minutes)', pose: 'sitting at the cafe table with an open laptop, holding a glass of chai, a relaxed easy grin at the camera', setting: J_CAFE, outfit: 'a light grey hoodie' },
+  { id: 'shocked-phone', label: 'shocked at his phone (bad review, zero bookings, losses)', pose: 'staring at his phone in disbelief and then up at the camera, mouth open, one hand on his cheek', setting: J_CONSULT_DAY },
+  { id: 'whiteboard', label: 'at a whiteboard explaining (marketing plan, steps, funnel)', pose: 'standing beside a whiteboard holding a marker, turned to the camera mid-explanation, one hand gesturing to the board, confident', setting: J_MEETING, outfit: 'a plain white t-shirt under an open dark grey shirt' },
 ];
 
 /** The light and camera shared by every pose (low-key, after-hours clinic). */
@@ -54,7 +88,9 @@ export const POSE_LIGHT = [
 const IDENTITY = 'The man facing the camera is the man in the attached reference photos (Jithu, a young Malayali marketing consultant). Keep his face exactly: same face shape, thick curly black hair, full black beard and moustache, skin tone, small earring, and his black rectangular glasses with orange-tinted lenses. Do not beautify, slim, age or change him; it must be clearly the same person. He wears a plain black crew-neck t-shirt.';
 
 export function jithuPosePrompt(pose: JithuPose, persona: ThumbPersona = JITHU) {
-  return [`A photorealistic cinematic photo. Pose: ${pose.pose}.`, persona.identity, persona.light].join('\n');
+  const identity = pose.outfit ? persona.identity.replace(/He wears [^.]*\./, `He wears ${pose.outfit}.`) : persona.identity;
+  const light = pose.setting ? [pose.setting, persona.frame ?? ''].filter(Boolean).join('\n') : persona.light;
+  return [`A photorealistic cinematic photo. Pose: ${pose.pose}.`, identity, light].join('\n');
 }
 
 /**
@@ -64,6 +100,8 @@ export function jithuPosePrompt(pose: JithuPose, persona: ThumbPersona = JITHU) 
  */
 export type ThumbPersona = {
   id: string; name: string; poses: JithuPose[]; identity: string; light: string;
+  /** Camera and framing shared by every photo (used with a pose's own setting, so the headline still has room). */
+  frame?: string;
   /** One sentence for the AI: what the reel is and who it is for. */
   about: (duo: boolean) => string;
   /** How the thumbnail photo looks, for the headline writer. */
@@ -79,6 +117,20 @@ export type ThumbPersona = {
   badgeRule?: string;
 };
 
+/** Camera and framing for every Ananthu photo: the top of the picture stays clear for the headline. */
+const ANANTHU_FRAME = [
+  'Shot on a full-frame cinema camera, 50mm, f/2, shallow depth of field, tack-sharp on his eyes, natural skin texture. Photorealistic, not CGI, not a stock photo.',
+  'Vertical 2:3. He is the clear subject, roughly centred, framed from the chest up (or the waist up when standing or walking), the top of his head at about 40% from the top of the image; the top 38% is calm, out-of-focus background with no faces or bright objects, left clear for a white headline. No text, no logos, no watermark.',
+].join('\n');
+const place = (where: string, light: string) => `SETTING AND LIGHT: ${where} ${light} Background soft and out of focus, a little darker than his face; colour natural with warm skin, rich blacks, no blown highlights, no haze, no neon colours.`;
+const STUDIO = place('his home tech studio in a Kerala house at night (laptop and monitor glow, a warm desk lamp, a wooden window with shutters).', 'Low-key: a soft key light camera-left, a cool rim light behind him.');
+const OFFICE = place('a small modern office in Kochi in the late afternoon (glass partition, a plant, desks and a monitor behind him).', 'Soft window light from camera-left, gentle and natural, a slightly darker background.');
+const SHOP = place('behind the counter of a busy Kerala retail shop in the evening (shelves of boxes and packets, a billing computer, warm tube lights).', 'Warm practical light, a soft key on his face.');
+const VERANDA = place('on the veranda of a traditional Kerala house in soft daylight (red oxide floor, wooden pillars, green coconut trees beyond).', 'Soft open shade, natural and bright but not washed out.');
+const CAFE = place('at a small table in a cosy Kochi cafe in the evening (warm pendant bulbs, brick wall, a glass of chai on the table).', 'Warm, soft and inviting.');
+const STREET = place('on a Kerala town street at dusk (shop boards and autorickshaws blurred behind him, street lights coming on).', 'The last blue light of the evening with warm shop light on his face.');
+const MEETING = place('in a bright meeting room (a whiteboard with blurred boxes and arrows, a wall screen).', 'Soft daylight from a big window camera-left.');
+
 export const ANANTHU_POSES: JithuPose[] = [
   { id: 'desk-explain', label: 'at his desk with the laptop, explaining (default: tips, how-to, workflows)', pose: 'seated at a dark wooden desk with an open laptop beside him, turned to the camera, explaining with one open hand, confident, a knowing half smile' },
   { id: 'point', label: 'leaning in, pointing at the viewer (you are doing this wrong)', pose: 'leaning in toward the camera over the desk and pointing his index finger straight at the viewer, eyebrows raised, a "listen to this" look' },
@@ -88,11 +140,28 @@ export const ANANTHU_POSES: JithuPose[] = [
   { id: 'phone', label: 'holding up his phone toward the viewer (apps, WhatsApp, Instagram, reels)', pose: 'holding his smartphone up beside his face with the screen turned toward the camera (the screen glows, its content is soft and unreadable), a "look at this" grin' },
   { id: 'stop', label: 'palm up saying stop (stop doing this, never do this)', pose: 'one palm raised flat toward the camera in a firm "stop" gesture, serious, slightly frowning' },
   { id: 'arms', label: 'arms crossed, confident (results, secrets, case studies)', pose: 'standing beside the desk with his arms crossed, a confident smirk' },
+  // More expressions, places and clothes (owner, 2026-12-08), so the grid does not repeat one photo.
+  { id: 'laugh', label: 'laughing out loud (funny mistakes, "we all did this", relatable)', pose: 'laughing out loud, head tilted slightly back, eyes crinkled, one hand on his chest, a big genuine laugh', setting: STUDIO, outfit: 'a dark olive overshirt open over a plain black t-shirt' },
+  { id: 'facepalm', label: 'facepalm, peeking through his fingers (silly mistakes, staff errors, "why did I do this")', pose: 'one hand over his forehead and eyes in a facepalm, peeking at the camera through his fingers, an embarrassed half grin', setting: OFFICE, outfit: 'a plain navy blue t-shirt' },
+  { id: 'whisper', label: 'whispering a secret to the viewer (hidden trick, nobody tells you, free hack)', pose: 'leaning in close to the camera with one hand raised beside his mouth as if whispering a secret, eyebrows raised, a sly smile', setting: STUDIO },
+  { id: 'wait-what', label: '"wait, what?" one eyebrow up, confused (myths, "really?", strange prices)', pose: 'head pulled back slightly, one eyebrow raised high, eyes narrowed, a confused "wait, what?" look, one palm turned up', setting: SHOP, outfit: 'a plain maroon t-shirt' },
+  { id: 'thumbs-down', label: 'thumbs down, unimpressed (expensive software, bad tools, wrong way)', pose: 'giving a firm thumbs down toward the camera, lips pressed, unimpressed and shaking his head slightly', setting: OFFICE },
+  { id: 'thumbs-up', label: 'big smile, thumbs up (it works, free tool, results, done)', pose: 'a big warm smile and a thumbs up toward the camera, relaxed and happy', setting: VERANDA, outfit: 'a light blue linen shirt with the sleeves rolled up' },
+  { id: 'laptop-show', label: 'turning his laptop toward the viewer, pointing at the screen (software demo, CRM, ERP, dashboards)', pose: 'turning an open laptop toward the camera with one hand and pointing at the glowing screen with the other (the screen content is soft and unreadable), a "see this?" look', setting: STUDIO, outfit: 'a black collared shirt with the top button open' },
+  { id: 'diary', label: 'holding up an old paper diary, sceptical (diary, register, Excel, paper records)', pose: 'holding up a worn paper diary/register toward the camera with one hand, the other hand open, a sceptical "still using this?" look', setting: SHOP },
+  { id: 'whiteboard', label: 'at a whiteboard with a marker, explaining (steps, plan, setup, how it works)', pose: 'standing beside a whiteboard holding a marker, turned to the camera mid-explanation, one hand gesturing to the board, confident', setting: MEETING, outfit: 'a plain white t-shirt under an open dark grey shirt' },
+  { id: 'phone-call', label: 'phone at his ear, worried (missed calls, leads not called, customer follow-up)', pose: 'holding a phone to his ear, brows knitted, looking into the camera with a worried "nobody picked up?" look', setting: OFFICE, outfit: 'a plain navy blue t-shirt' },
+  { id: 'calculator', label: 'looking up from a calculator, surprised (costs, prices, savings, how much it really is)', pose: 'holding a calculator in one hand and looking up from it at the camera with eyebrows raised in surprise, mouth slightly open', setting: SHOP, outfit: 'a plain maroon t-shirt' },
+  { id: 'walk', label: 'walking toward the camera, confident (new series, journey, big announcement)', pose: 'walking toward the camera with a confident, determined look, one hand holding a phone at his side, mid-stride', setting: STREET, outfit: 'a dark denim overshirt over a black t-shirt' },
+  { id: 'cafe', label: 'relaxed at a cafe table with a laptop and chai (easy, quick, work from anywhere, 10 minutes)', pose: 'sitting at the cafe table with an open laptop, holding a glass of chai, a relaxed easy grin at the camera', setting: CAFE, outfit: 'a light grey hoodie' },
+  { id: 'shocked-phone', label: 'shocked at his phone screen (messages, viral numbers, losses, bad reviews)', pose: 'staring at his phone in disbelief and then up at the camera, mouth open, one hand on his cheek', setting: SHOP },
+  { id: 'thinking-screen', label: 'standing, hand on chin, comparing on a screen (which tool?, compare, decide)', pose: 'standing with one arm folded and the other hand on his chin, glancing sideways at a wall screen, weighing it up', setting: MEETING, outfit: 'a black collared shirt with the top button open' },
+  { id: 'phone-excited', label: 'holding his phone out, excited, pointing at it (apps, WhatsApp, new feature)', pose: 'holding his phone out toward the camera with the screen glowing (content soft and unreadable) and pointing at it with the other hand, excited open-mouth smile', setting: VERANDA, outfit: 'a light grey hoodie' },
 ];
 
 export const ANANTHU: ThumbPersona = {
   instagram: '@ananthu.automate',
-  id: 'ananthu', name: 'Ananthu', poses: ANANTHU_POSES, hi: 'block',
+  id: 'ananthu', name: 'Ananthu', poses: ANANTHU_POSES, hi: 'block', frame: ANANTHU_FRAME,
   identity: 'The man facing the camera is the man in the attached reference photos (Ananthu, a Malayali AI engineer and founder in his early thirties). Keep his face exactly: same face shape, short thick wavy black hair, short black beard and moustache, skin tone, and his black rectangular glasses with clear lenses. Do not beautify, slim, age or change him; it must be clearly the same person. He wears a plain black crew-neck t-shirt.',
   light: [
     'LIGHTING (low-key, cinematic, a modern home tech studio in a Kerala house at night; the room lights are OFF):',
@@ -135,7 +204,22 @@ export async function availablePoses(dir = jithuPoseDir(), persona: ThumbPersona
   return persona.poses.filter((pose) => files.has(`pose-${pose.id}.png`));
 }
 
-export type StickThumbText = { lines: string[]; highlight: string[]; pose: string; badge?: string };
+/**
+ * look: how the headline is set (owner, 2026-12-08: the grid all looked the same). block = key word on a white block
+ * (Ananthu's default), tilt = each line a white sticker, slightly tilted, key word red, yellow = key word in yellow.
+ * Unset: the persona's own look (Jithu blue, Ananthu block).
+ */
+export type ThumbLook = 'block' | 'blue' | 'tilt' | 'yellow';
+export const THUMB_LOOKS: ThumbLook[] = ['block', 'blue', 'tilt', 'yellow'];
+/** The looks a persona rotates through, its own first (Ananthu: white block; Jithu: his electric blue). */
+export const personaLooks = (persona: Pick<ThumbPersona, 'hi'>): ThumbLook[] => (persona.hi === 'blue' ? ['blue', 'tilt', 'yellow'] : ['block', 'tilt', 'yellow']);
+export type StickThumbText = { lines: string[]; highlight: string[]; pose: string; badge?: string; look?: ThumbLook };
+/** The look for a new thumbnail: not one of the account's latest two (older thumbnails, with no look saved, had the persona's own). */
+export function nextThumbLook(recent: Array<ThumbLook | undefined>, looks: ThumbLook[] = personaLooks({ hi: 'block' })) {
+  const last = recent[0] ?? looks[0];
+  const unused = looks.filter((look) => !recent.slice(0, looks.length - 1).map((x) => x ?? looks[0]).includes(look));
+  return unused[0] ?? looks[(looks.indexOf(last) + 1) % looks.length];
+}
 /** One headline the owner can pick: 2 lines, the words shown in blue, and why it works (from the reviewer). */
 export type HeadlineOption = { lines: string[]; highlight: string[]; why?: string; badge?: string };
 /** The pose and the headline options, best first. */
@@ -175,7 +259,7 @@ export const THUMB_REVIEW_SCHEMA = {
 } as const;
 
 const about = (duo: boolean) => `this Instagram Reel${duo ? ', a Malayalam comedy sketch where Jithu explains a marketing tip to a clinic owner and loud Vackachan (an old-school achayan) argues back' : ''}. Jithu is a young Malayali marketing consultant who helps clinic owners (doctors, dentists) get more patients`;
-export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_POSES, identity: IDENTITY, light: POSE_LIGHT, about, scene: 'a dark, cinematic photo of Jithu in a clinic', rules: MANGLISH_RULES, hi: 'blue', instagram: 'https://www.instagram.com/jithin_the_designer' };
+export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_POSES, identity: IDENTITY, light: POSE_LIGHT, frame: JITHU_FRAME, about, scene: 'a dark, cinematic photo of Jithu in a clinic', rules: MANGLISH_RULES, hi: 'blue', instagram: 'https://www.instagram.com/jithin_the_designer' };
 /** Where a persona's pose set lives (outside the repo: photos of a real person). */
 export const personaPoseDir = (persona: ThumbPersona) => path.join(os.homedir(), '.video-cleaner', 'stick-studio', 'poses', persona.id);
 
@@ -254,10 +338,25 @@ export function cleanThumbPlan(raw: unknown, poses: JithuPose[]): ThumbPlan {
   return { pose, options };
 }
 
+/**
+ * No repeats (owner, 2026-12-08: the grid showed the same phone photo 3 times): photos used by the account's latest
+ * thumbnails are not offered, as long as at least 4 others are left (the oldest of them come back first).
+ */
+export function freshPoses(poses: JithuPose[], recent: string[], keep = 4) {
+  const used = [...recent];
+  while (used.length) {
+    const blocked = new Set(used); const left = poses.filter((pose) => !blocked.has(pose.id));
+    if (left.length >= Math.min(keep, poses.length)) return left;
+    used.pop(); // the oldest one is allowed again
+  }
+  return poses;
+}
+
 /** The two AI passes: the writer's 6 options, then the reviewer's best 3 (the writer's first 3 if the review fails). */
-export async function planStickThumbnail(options: { script: string; duo: boolean; notes?: string; title?: string; writer: TextModelChoice; reviewer: TextModelChoice; config: TextModelConfig; workDir: string; poses?: JithuPose[]; persona?: ThumbPersona; log?: (line: string) => void }): Promise<ThumbPlan> {
+export async function planStickThumbnail(options: { script: string; duo: boolean; notes?: string; title?: string; writer: TextModelChoice; reviewer: TextModelChoice; config: TextModelConfig; workDir: string; poses?: JithuPose[]; persona?: ThumbPersona; recent?: string[]; log?: (line: string) => void }): Promise<ThumbPlan> {
   const persona = options.persona ?? JITHU;
-  const poses = options.poses ?? await availablePoses(personaPoseDir(persona), persona); if (!poses.length) throw new Error(`${persona.name} has no thumbnail poses yet.`);
+  const all = options.poses ?? await availablePoses(personaPoseDir(persona), persona); if (!all.length) throw new Error(`${persona.name} has no thumbnail poses yet.`);
+  const poses = freshPoses(all, options.recent ?? []);
   const written = cleanThumbPlan(await generateStructuredText({ choice: options.writer, config: options.config, workDir: options.workDir, outputName: 'stick-thumb-write',
     prompt: buildThumbWriterPrompt(options.script, options.duo, poses, options.notes, persona, options.title), schema: THUMB_WRITER_SCHEMA as unknown as Record<string, unknown> }), poses);
   const reviewed = await generateStructuredText({ choice: options.reviewer, config: options.config, workDir: options.workDir, outputName: 'stick-thumb-review',
@@ -299,6 +398,8 @@ export function layoutLines(lines: string[], maxChars = 20) {
  * the last line (less when that line is Malayalam). Without a cutout the headline ends just above his head.
  */
 export function thumbnailHtml(options: { scene: string; person?: string; headTop: number; text: StickThumbText; fontsDir: string; hi?: 'blue' | 'block' }) {
+  const look = options.text.look ?? (options.hi === 'blue' ? 'blue' : 'block');
+  const tiltKey = options.hi === 'blue' ? '#1F5BFF' : '#E11D2E'; // Jithu's tilted stickers keep his blue key word
   const url = (file: string) => `file://${encodeURI(file)}`;
   const font = (name: string) => url(path.join(options.fontsDir, name)).replace(/\[/g, '%5B').replace(/\]/g, '%5D');
   const lines = layoutLines(options.text.lines);
@@ -314,7 +415,12 @@ html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
 #head{position:absolute;left:0;width:1080px;display:flex;flex-direction:column;align-items:center}
 .line{font-family:Head;color:#fff;line-height:.9;white-space:nowrap;letter-spacing:-.005em;text-shadow:0 4px 0 rgba(0,0,0,.18),0 14px 36px rgba(0,0,0,.55)}
 .ml{font-family:Mal;font-weight:900;font-stretch:62.5%;letter-spacing:-.01em;font-size:1.18em;line-height:.8;display:inline-block;transform:translateY(.04em)}
-${options.hi === 'block' ? '.hi{color:#0B0B0C;background:#fff;text-shadow:none;display:inline-block;line-height:1;padding:.06em .14em .02em;border-radius:.06em;box-shadow:0 14px 36px rgba(0,0,0,.55)} .line+.line{margin-top:.16em}' : '.hi{color:#3B7BFF;text-shadow:0 4px 0 rgba(0,0,0,.18),0 14px 36px rgba(0,0,0,.55),0 0 34px rgba(59,123,255,.35)}'}
+${{
+  block: '.hi{color:#0B0B0C;background:#fff;text-shadow:none;display:inline-block;line-height:1;padding:.06em .14em .02em;border-radius:.06em;box-shadow:0 14px 36px rgba(0,0,0,.55)} .line+.line{margin-top:.16em}',
+  tilt: `#head{transform:rotate(-3deg)} .line{background:#fff;color:#0B0B0C;line-height:1;padding:.07em .16em .02em;border-radius:.05em;text-shadow:none;box-shadow:0 14px 36px rgba(0,0,0,.6)} .line+.line{margin-top:.12em} .line:nth-of-type(even){transform:rotate(2deg) translateX(.2em)} .hi{color:${tiltKey}}`,
+  yellow: '.hi{color:#FFD60A;text-shadow:0 4px 0 rgba(0,0,0,.22),0 14px 36px rgba(0,0,0,.6)} .line+.line{margin-top:.06em}',
+  blue: '.hi{color:#3B7BFF;text-shadow:0 4px 0 rgba(0,0,0,.18),0 14px 36px rgba(0,0,0,.55),0 0 34px rgba(59,123,255,.35)}',
+}[look]}
 .person{filter:drop-shadow(0 -4px 18px rgba(0,0,0,.45))}
 .badge{align-self:center;margin-bottom:26px;font-family:Head;font-size:58px;line-height:1;letter-spacing:.06em;color:#fff;padding:14px 30px 12px;border:3px solid rgba(255,255,255,.9);border-radius:999px;background:rgba(6,10,14,.55);white-space:nowrap}
 </style></head><body>

@@ -74,8 +74,42 @@ test('guide: which reels promise a freebie for a comment', () => {
   assert.ok(promisesFreebie('Full checklist വേണമെങ്കിൽ "Reel" എന്ന് comment ചെയ്യൂ'));
   assert.ok(promisesFreebie('ഈ നാല് steps plan വേണമെങ്കിൽ comment-ൽ "Plan" എന്ന് ഇടൂ.'));
   assert.ok(promisesFreebie("Comment PDF and I'll send it to you"));
+  assert.ok(promisesFreebie('റെഡി പ്രോംപ്റ്റും PDF-ലുണ്ട്. PDF എന്ന് കമൻ്റ് ചെയ്യ്.')); // chillu ൻ + virama (Part 2's words)
+  assert.ok(promisesFreebie('PDF എന്ന് കമന്‍റ് ചെയ്യൂ')); // ZWJ spelling
   assert.ok(!promisesFreebie('Comment your number below.'));
   assert.ok(!promisesFreebie('No ask in this one, just follow for more.'));
   assert.match(guidePrompt({ talk: '', title: 'T', author: 'A', source: 'Step 1 Focus' }), /THE CREATOR'S PDF \(its text\):\nStep 1 Focus/);
   assert.doesNotMatch(guidePrompt({ talk: 'x', title: 'T', author: 'A' }), /CREATOR'S PDF/);
+});
+
+test('guide: manual steps carry exact commands; the easy way with AI gets its own page before the prompt', async () => {
+  const long = `curl ${'x'.repeat(420)}`;
+  const g = cleanGuide({ ...raw,
+    steps: [{ ...raw.steps[0], commands: ['  npm install -g @openai/codex  ', '', long, 'bench new-site [your-site] <b>'] }],
+    aiWay: { title: 'The easy way: let Claude Code do it', tool: 'Claude Code or Codex', intro: 'It sets it up; you log in.', setup: ['1. Get Claude Pro', 'Open Terminal'], commands: ['curl -fsSL https://claude.ai/install.sh | bash', 'claude'], check: ['You see the CRM login page'] } }, 'x');
+  assert.deepEqual(g.steps[0].commands, ['npm install -g @openai/codex', 'bench new-site [your-site] <b>']); // trimmed, never cut with "…": a too-long one is dropped
+  const html = guideHtml(g, { author: 'A', fontsDir: '/f' });
+  assert.match(html, /<div class="cmd"><span>TYPE \/ PASTE<\/span><code>npm install -g @openai\/codex<\/code><\/div>/);
+  assert.match(html, /<code>bench new-site \[your-site\] &lt;b&gt;<\/code>/);
+  assert.match(html, /THE EASY WAY · WITH AI<\/span><h2 class="h once">The easy way: let Claude Code do it/);
+  assert.match(html, /<b>1<\/b><span>Get Claude Pro<\/span>/); // the AI's own "1." is not doubled
+  assert.ok(html.indexOf('THE EASY WAY · WITH AI') < html.indexOf('Copy it. Paste it. Done.'));
+  assert.ok(html.indexOf('STEP 1 OF 1') < html.indexOf('THE EASY WAY · WITH AI'));
+  // Older saved guides (no commands, no aiWay) still print.
+  const old = cleanGuide(raw, 'x') as any; delete old.aiWay; old.steps.forEach((s: any) => delete s.commands);
+  assert.doesNotMatch(guideHtml(old, { author: 'A', fontsDir: '/f' }), /THE EASY WAY|class="cmd"/);
+  const prompt = guidePrompt({ talk: 'x', title: 'T', author: 'A' });
+  assert.match(prompt, /THE MANUAL WAY/); assert.match(prompt, /THE EASY WAY WITH AI/); assert.match(prompt, /Claude Code or Codex/); assert.match(prompt, /"prompt": ALWAYS/);
+});
+
+test('chrome: waits for the first tab, else opens one ("Chrome opened no page")', async () => {
+  const { firstPage } = await import('./chrome-pdf.js');
+  let lists = 0;
+  const late = async (url: string) => (url.includes('/json/list') ? (++lists < 3 ? [] : [{ type: 'page', webSocketDebuggerUrl: 'ws://late' }]) : null);
+  assert.equal((await firstPage('1', 3_000, late)).webSocketDebuggerUrl, 'ws://late');
+  const calls: string[] = [];
+  const never = async (url: string, init?: RequestInit) => { calls.push(`${init?.method ?? 'GET'} ${url}`); return url.includes('/json/new') ? { type: 'page', webSocketDebuggerUrl: 'ws://new' } : []; };
+  assert.equal((await firstPage('9', 200, never)).webSocketDebuggerUrl, 'ws://new');
+  assert.ok(calls.includes('PUT http://127.0.0.1:9/json/new?about:blank'));
+  await assert.rejects(firstPage('9', 0, async () => []), /Chrome opened no page/);
 });

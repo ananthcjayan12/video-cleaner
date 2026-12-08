@@ -26,6 +26,26 @@ export type PrintPdfOptions = PageOptions;
 export type ScreenshotOptions = PageOptions & { width: number; height: number; /** Transparent background (PNG with alpha). */ transparent?: boolean };
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
+type Target = { type: string; webSocketDebuggerUrl: string };
+
+/**
+ * Chrome's first tab. Chrome prints "DevTools listening" before its about:blank tab exists, so on a busy hub (several
+ * reels at once) the list can still be empty: Part 3's thumbnail failed with "Chrome opened no page" (2026-12-08).
+ * Wait for it a little, then open a tab ourselves.
+ */
+export async function firstPage(port: string, waitMs = 3_000, fetchJson: (url: string, init?: RequestInit) => Promise<unknown> = async (url, init) => (await fetch(url, init)).json()): Promise<Target> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    const targets = await fetchJson(`http://127.0.0.1:${port}/json/list`).catch(() => []) as Target[];
+    const page = Array.isArray(targets) ? targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl) : undefined;
+    if (page) return page;
+    if (Date.now() >= until) break;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  const opened = await fetchJson(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).catch(() => null) as Target | null;
+  if (opened?.webSocketDebuggerUrl) return opened;
+  throw new Error('Chrome opened no page.');
+}
 
 /** Start headless Chrome, open `htmlFile` (after `before`), wait until it is ready, run `then`, close Chrome. */
 async function withChromePage(chromeBin: string, htmlFile: string, options: PageOptions, what: string, before: (send: Send) => Promise<void>, then: (send: Send) => Promise<void>) {
@@ -49,9 +69,7 @@ async function withChromePage(chromeBin: string, htmlFile: string, options: Page
         child.on('close', (code) => reject(new Error(`Chrome closed (${code}) before it was ready: ${stderr.slice(-400)}`)));
       });
       const port = new URL(browserUrl).port;
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as Array<{ type: string; webSocketDebuggerUrl: string }>;
-      const page = targets.find((target) => target.type === 'page');
-      if (!page) throw new Error('Chrome opened no page.');
+      const page = await firstPage(port);
       socket = new WebSocket(page.webSocketDebuggerUrl);
       await new Promise<void>((resolve, reject) => { socket!.onopen = () => resolve(); socket!.onerror = () => reject(new Error('Could not connect to Chrome.')); });
       let nextId = 0;

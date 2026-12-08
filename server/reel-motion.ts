@@ -221,7 +221,10 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
     return kind === 'split' ? { sceneId, kind, title } : { sceneId, kind };
   });
   const hookLine = cleanText(raw?.hook?.line, 30);
-  const keyword = cleanText(raw?.cta?.keyword, 16);
+  // A comment ask always shows the one freebie word (owner, 2026-12-07: a CRM reel showed "Comment CRM"); a follow, save
+  // or share ask keeps its own word.
+  const asked = cleanText(raw?.cta?.keyword, 16);
+  const keyword = !asked ? '' : /^(FOLLOW|SAVE|SHARE)$/i.test(asked) ? asked.toUpperCase() : FREEBIE_KEYWORD;
   const mascotIds = (extras.mascots ?? []).map((m) => m.id);
   const pdfKeyword = cleanText(raw?.pdf?.keyword, 16).toUpperCase();
   const pdf = (extras.freebies ?? []).some((f) => f.keyword === pdfKeyword) && wordIds.has(raw?.pdf?.wordId) && wordIds.has(raw?.pdf?.endWordId)
