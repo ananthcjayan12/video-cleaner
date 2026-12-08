@@ -485,11 +485,17 @@ function UsageCard({ workspace }: { workspace: AdminWorkspace }) {
 
 function LoginsCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
   const [username, setUsername] = useState(''); const [password, setPassword] = useState(''); const [confirm, setConfirm] = useState('');
+  const [shown, setShown] = useState(''); const [copied, setCopied] = useState('');
+  const copy = (name: string, text: string) => { void navigator.clipboard?.writeText(text).then(() => { setCopied(name); window.setTimeout(() => setCopied(''), 1500); }, () => setShown(name)); };
   return (
     <section className="oc-card">
       <div className="oc-card-head"><h2>Logins</h2></div>
       {workspace.members.length ? <ul className="oc-logins">{workspace.members.map((m) => (
-        <li key={m.username}><span>👤 <strong>{m.username}</strong> <small className="oc-muted">since {date(Date.parse(m.createdAt))}</small></span>
+        <li key={m.username}><span>👤 <strong>{m.username}</strong> <small className="oc-muted">since {date(Date.parse(m.createdAt))}</small>
+          {/* The password an admin set (owner, 2026-12-08), hidden until asked for; older logins have none saved. */}
+          <br /><small className="oc-muted">Password: {m.password
+            ? <><code>{shown === m.username ? m.password : '••••••••••'}</code> <button type="button" className="oc-link" onClick={() => setShown(shown === m.username ? '' : m.username)}>{shown === m.username ? 'Hide' : 'Show'}</button> <button type="button" className="oc-link" onClick={() => copy(m.username, `Username: ${m.username}\nPassword: ${m.password}`)}>{copied === m.username ? 'Copied' : 'Copy login'}</button></>
+            : 'not saved (set a new one below to see it here)'}</small></span>
           {confirm === m.username
             ? <span><button type="button" className="oc-link danger" onClick={() => { setConfirm(''); void act(async () => { await api.removeMember(m.username); return `Removed ${m.username}.`; }); }}>Remove</button> <button type="button" className="oc-link" onClick={() => setConfirm('')}>Cancel</button></span>
             : <button type="button" className="oc-link" onClick={() => setConfirm(m.username)}>Remove…</button>}

@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { hashPassword, type AuthFile } from './auth.js';
+import { sealPassword } from './member-passwords.js';
 import { ENGINE_PROFILES, type EngineProfile } from './usage.js';
 import { nicheValue, type Niche } from './ideas.js';
 import { cutawaySwitchesFrom } from './cutaway-switches.js';
@@ -48,7 +49,9 @@ export function addExtraReels(data: WorkspaceFile, id: string, reels: unknown, n
 }
 export type Member = { username: string; salt: string; hash: string; sessionSecret: string; workspaceId: string; createdAt: string;
   /** Signs in with the owner's full rights (owner, 2026-12-03: "add ananthu as admin role"). */
-  admin?: boolean };
+  admin?: boolean;
+  /** The password an admin set, encrypted (member-passwords.ts), so the console can show it again. Not used to sign in. */
+  sealedPassword?: string };
 export type WorkspaceFile = { workspaces: Workspace[]; members: Member[] };
 export type SessionUser = { username: string; role: 'admin' | 'member'; workspaceId?: string };
 
@@ -130,7 +133,7 @@ export async function addMember(data: WorkspaceFile, input: { username: unknown;
   const { salt, hash } = await hashPassword(password);
   const existing = data.members.find((m) => m.username === username);
   // A new secret logs out the member's other devices when the password changes.
-  const member: Member = { username, salt, hash, sessionSecret: randomBytes(32).toString('base64url'), workspaceId: input.workspaceId, createdAt: existing?.createdAt ?? new Date().toISOString(), ...(existing?.admin ? { admin: true } : {}) };
+  const member: Member = { username, salt, hash, sessionSecret: randomBytes(32).toString('base64url'), workspaceId: input.workspaceId, createdAt: existing?.createdAt ?? new Date().toISOString(), ...(existing?.admin ? { admin: true } : {}), sealedPassword: await sealPassword(password) };
   if (existing && existing.workspaceId !== input.workspaceId) throw new Error('That username belongs to another account.');
   data.members = [...data.members.filter((m) => m.username !== username), member];
   return member;

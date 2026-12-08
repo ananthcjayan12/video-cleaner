@@ -102,6 +102,7 @@ import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
 import { hashtagLine, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
+import { openPassword } from './member-passwords.js';
 import { addExtraReels, limitThisMonth, addMember, allowedProfiles, createWorkspace, effectiveProfile, loadWorkspaces, memberAuth, memberRoute, normalizeUsername, PERSONAL_WORKSPACE, reelsThisMonth, removeMember, REEL_SPEEDS, reelSpeedValue, workspaceReelSpeed, saveWorkspaces, sessionUsername, updateWorkspace, type SessionUser, type Workspace } from './workspaces.js';
 import { verifyAccessJwt } from './access.js';
 import { generateImagesCodexFirst } from './codex-first-images.js';
@@ -1935,7 +1936,7 @@ app.get('/api/admin/console', route(async (_req, res) => {
       coverUrl: status?.coverUrl, previewUrl: status?.previewUrl, cost };
   }));
   const workspaces = await Promise.all(data.workspaces.map(async (workspace) => ({
-    ...await workspaceView(workspace), members: data.members.filter((m) => m.workspaceId === workspace.id).map((m) => ({ username: m.username, createdAt: m.createdAt })),
+    ...await workspaceView(workspace), members: await consoleMembers(data.members, workspace.id),
     costThisMonth: await workspaceCostThisMonth(workspace.id),
   })));
   const packs = Object.values(NICHE_PACKS).map((pack) => ({ id: pack.id, ...packPreview(pack), artDirection: pack.artDirection, hashtags: pack.hashtagHints }));
@@ -1975,10 +1976,14 @@ app.post('/api/admin/engines/test', route(async (_req, res) => {
   ]);
   res.json({ anthropic, gemini });
 }));
+/** A workspace's logins for the admin console, with the password an admin last set (member-passwords.ts) when there is one. */
+async function consoleMembers(members: Array<{ username: string; createdAt: string; workspaceId: string; sealedPassword?: string }>, workspaceId: string) {
+  return Promise.all(members.filter((m) => m.workspaceId === workspaceId).map(async (m) => ({ username: m.username, createdAt: m.createdAt, password: await openPassword(m.sealedPassword) })));
+}
 app.get('/api/admin/workspaces', route(async (_req, res) => {
   requireAdmin(res); await hydrateProjects(); const data = await loadWorkspaces();
   res.json({ allowedProfiles: allowedProfiles(), workspaces: await Promise.all(data.workspaces.map(async (workspace) => ({
-    ...await workspaceView(workspace), members: data.members.filter((m) => m.workspaceId === workspace.id).map((m) => ({ username: m.username, createdAt: m.createdAt })),
+    ...await workspaceView(workspace), members: await consoleMembers(data.members, workspace.id),
     costThisMonth: await workspaceCostThisMonth(workspace.id),
   }))) });
 }));
