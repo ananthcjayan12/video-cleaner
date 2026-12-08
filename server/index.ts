@@ -5,7 +5,7 @@ import { FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, healthStat
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
-import { cleanDuoLines, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
+import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs } from './stick-source.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, MALE_VOICES, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
@@ -3434,10 +3434,10 @@ async function saveAccountDraft(project: Project, input: unknown) {
   return saveStickDraft(project, account && input && typeof input === 'object' ? { ...(input as object), faces: accountFacePack(account.id) } : input);
 }
 const scriptFromBody = (value: unknown): StickScript | undefined => {
-  const input = value as { title?: unknown; lines?: unknown } | undefined;
+  const input = value as { cinema?: unknown; title?: unknown; lines?: unknown } | undefined;
   if (!input || !Array.isArray(input.lines)) return undefined;
   const duo = cleanDuoLines((input as { duo?: unknown }).duo);
-  if (duo.length) return { title: String(input.title ?? '').slice(0, 80), lines: duo.map((l) => l.text), duo };
+  if (duo.length) return { ...(input.cinema === true ? { cinema: true } : {}), title: String(input.title ?? '').slice(0, 80), lines: duo.map((l) => l.text), duo };
   const lines = input.lines.map((line) => String(line ?? '').trim()).filter(Boolean).slice(0, 30).map((line) => line.slice(0, 300));
   return lines.length ? { title: String(input.title ?? '').slice(0, 80), lines } : undefined;
 };
@@ -3466,7 +3466,7 @@ app.get('/api/stick/studio', studioRoute(async (_req, res, ctx) => {
   res.json({
     settings: await loadStudioSettings(ctx.account), niches: NICHES, businessStyle: BUSINESS_AI_STYLE, voices: MALE_VOICES, themes: STICK_THEMES, facePacks: (await listStickFacePacks()).filter((pack) => !ctx.account || pack === accountFacePack(ctx.account.id)), account: ctx.account ? { id: ctx.workspace.id, name: ctx.workspace.name, niche: ctx.workspace.niche } : undefined,
     scriptEngine: { provider: script.provider, model: script.model || 'default', effort: script.effort || 'default' }, geminiReady: Boolean(settings.geminiApiKey),
-    faceVoiceAccounts: await faceVoiceAccounts(res), elevenLabsReady: Boolean(settings.elevenLabsApiKey),
+    cinemaCastReady: Boolean(await loadCinemaCast(ctx.workspace.id)), faceVoiceAccounts: await faceVoiceAccounts(res), elevenLabsReady: Boolean(settings.elevenLabsApiKey),
   });
 }));
 /**
@@ -3573,8 +3573,10 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
   const concept = typeof req.body?.concept === 'string' ? req.body.concept.slice(0, 3000) : '';
   const previous = scriptFromBody(req.body?.previous);
   const sourceText = (() => { const source = sourceFromBody(req.body?.source); return source ? sourceBrief(source) : undefined; })();
+  const cinema = req.body?.duo === true && req.body?.cinema === true;
+  const cinemaClinic = cinema ? JSON.stringify(await loadClinic(ctx.workspace.id)) : undefined;
   const script = req.body?.duo === true
-    ? writeDuoScript({ concept, seconds: Math.max(20, Math.min(90, Number(req.body?.seconds) || studio.scriptSeconds)), settings: studio, sourceText,
+    ? writeDuoScript({ concept, cinemaClinic, seconds: Math.max(20, Math.min(90, Number(req.body?.seconds) || studio.scriptSeconds)), settings: studio, sourceText,
       previous: previous?.duo ? { title: previous.title, duo: previous.duo as never } : undefined, feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
       textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal })
     : writeStickScript({
@@ -3585,7 +3587,7 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
     jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal,
   });
   res.status(202).json({ job: { ...job, abort: undefined } });
-  void script.then((value) => { if (job.state === 'running') Object.assign(job, { state: 'ready', script: value }); }, (error) => { if (job.state === 'running') Object.assign(job, { state: 'failed', error: job.abort?.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : String(error) }); });
+  void script.then((value) => { if (job.state === 'running') Object.assign(job, { state: 'ready', script: cinema ? { ...value, cinema: true } : value }); }, (error) => { if (job.state === 'running') Object.assign(job, { state: 'failed', error: job.abort?.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : String(error) }); });
 }));
 app.post('/api/stick/voice-preview', studioRoute(async (req, res, ctx) => {
   const settings = await resolvedSettings(); const studio = { ...await loadStudioSettings(ctx.account), ...(typeof req.body?.voice === 'string' && /^[A-Za-z]{2,30}$/.test(req.body.voice) ? { voice: req.body.voice } : {}), ...(typeof req.body?.voiceStyle === 'string' && req.body.voiceStyle.trim() ? { voiceStyle: req.body.voiceStyle.trim().slice(0, 1200) } : {}) };
@@ -3618,7 +3620,9 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
       job.stage = 'Recording the voice…';
       if (script.duo?.length) {
         // Duo: Jithu on Gemini (one take, studio settings), Vackachan on ElevenLabs v3 at 1.3x. Speed is already inside.
-        const dialogue = await makeDuoDialogue({ lines: cleanDuoLines(script.duo), studio, geminiApiKey: settings.geminiApiKey, elevenLabsApiKey: settings.elevenLabsApiKey ?? '',
+        const voices = script.cinema ? await loadCinemaCast(ctx.workspace.id) : undefined;
+        if (script.cinema && !voices) throw new Error('Configure the clinic cinema cast first.');
+        const dialogue = await makeDuoDialogue({ voices, lines: cleanDuoLines(script.duo), studio, geminiApiKey: settings.geminiApiKey, elevenLabsApiKey: settings.elevenLabsApiKey ?? '',
           cacheDir: path.join(ctx.dir, 'duo-takes'), outWav: wav, progress: (stage, done) => { job.stage = stage; job.progress = Math.max(0.05, done * 0.9); },
           log: (message) => console.log(`[stick duo] ${job.id}: ${message}`) });
         await fs.writeFile(path.join(work, 'duo.json'), JSON.stringify({ scenes: dialogue.scenes, words: dialogue.words, seconds: dialogue.seconds }));

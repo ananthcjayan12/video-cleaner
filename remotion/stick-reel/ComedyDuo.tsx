@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, Easing, Img, interpolate, spring, useCurrentFrame } from 'remotion';
-import type { StickFace, StickPose, StickSceneV2 } from '../../server/stick-reel';
+import type { StickDuoLook, StickFace, StickPose, StickSceneV2 } from '../../server/stick-reel';
 import { Broll, type BrollLook } from './Broll';
 import { FallbackSet, NameTag, Tracker, walkTo } from './Cinematic';
 import { STICK_FONT_STACK } from './fonts';
@@ -50,8 +50,8 @@ function block(scenes: StickSceneV2[]) {
   });
 }
 
-export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accent = YELLOW, photoUrls = [], photoKinds = [], brollLook = 'mix' }: {
-  scenes: StickSceneV2[]; words: Word[]; duration: number; setUrl?: string; tracker?: string[]; accent?: string; photoUrls?: string[]; photoKinds?: string[]; brollLook?: BrollLook;
+export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accent = YELLOW, photoUrls = [], photoKinds = [], brollLook = 'mix', duoLook }: {
+  duoLook?: StickDuoLook; scenes: StickSceneV2[]; words: Word[]; duration: number; setUrl?: string; tracker?: string[]; accent?: string; photoUrls?: string[]; photoKinds?: string[]; brollLook?: BrollLook;
 }) {
   const frame = useCurrentFrame();
   const time = frame / FPS;
@@ -79,8 +79,20 @@ export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accen
     while (gEnd < line.length && gEnd - gStart < 5 && line[gEnd].start - line[gEnd - 1].end < 0.38 && !/[.!?…]$/.test(line[gEnd - 1].text)) gEnd++;
     if (time < (line[gEnd]?.start ?? end)) break;
   }
-  const group = line.slice(gStart, gEnd);
+  const group = duoLook && time < (line[0]?.start ?? Infinity) ? [] : line.slice(gStart, gEnd);
   const voiceOn = activeWord >= 0;
+  const handoff = scene.duoAction === 'dental-handoff';
+  const checking = handoff && local < 25;
+  const recoiling = handoff && local >= 25 && local < 50;
+  const hasBrush = scene.duoAction === 'hold-brush' || (handoff && local >= 63);
+  const patientMouthOpen = scene.duoAction === 'open-mouth' || checking;
+  if (scene.duoAction === 'end-card') {
+    return <AbsoluteFill style={{ background: '#10241f', justifyContent: 'center', alignItems: 'center', textAlign: 'center', color: '#fff9ed', padding: 90, fontFamily: STICK_FONT_STACK }}>
+      <div style={{ width: 84, height: 6, borderRadius: 3, background: accent, marginBottom: 54 }} />
+      <div style={{ fontSize: 76, fontWeight: 900, lineHeight: 1.1 }}>{scene.data.title}</div>
+      <div style={{ fontSize: 47, fontWeight: 650, marginTop: 42, color: '#e7f0dc' }}>{scene.data.subtitle}</div>
+    </AbsoluteFill>;
+  }
 
   const card = scene.data.title;
   const tagIn = 0.55 + 0.45 * spring({ frame: local, fps: FPS, config: { damping: 16, stiffness: 190 } });
@@ -104,24 +116,31 @@ export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accen
           const now = here[role]; const was = before?.[role];
           // Off-screen voice: only a name tag peeking in at the right edge.
           if (!now.on) {
-            if (!(scene.offscreen && scene.speaker === role)) return null;
+            if (duoLook || !(scene.offscreen && scene.speaker === role)) return null;
             const peek = spring({ frame: local, fps: FPS, config: { damping: 14, stiffness: 170 } });
             return <div key={role} style={{ position: 'absolute', right: -20 + (1 - peek) * -260, top: FLOOR_TOP + 40, background: accent, color: '#111', fontSize: 26, fontWeight: 900,
               letterSpacing: 1.4, padding: '8px 30px 8px 16px', borderRadius: 8, transform: 'rotate(-3deg)', boxShadow: '0 12px 26px rgba(0,0,0,0.5)' }}>{LABEL[role]} · off-screen</div>;
           }
           // Jithu opens the reel already standing there; Vackachan walks in from the right when he takes over.
           const entering = index > 0 && !was?.on;
-          const move = walkTo(entering ? EDGE_R : was?.x ?? now.x, now.x, local - (entering ? 4 : 0));
+          const doctor = role === 'vackachan';
+          const handoffX = checking ? 595 : recoiling ? 854 : 681;
+          const move = handoff && doctor
+            ? walkTo(checking ? was?.x ?? now.x : recoiling ? 595 : 854, handoffX, local - (checking ? 0 : recoiling ? 25 : 50))
+            : walkTo(entering ? EDGE_R : was?.x ?? now.x, now.x, local - (entering ? 4 : 0));
+          const pose = handoff && doctor ? checking ? 'point_stage' : recoiling ? 'facepalm' : 'present_both' : now.pose;
+          const face = !doctor && patientMouthOpen ? 'surprised' : doctor && recoiling ? 'surprised' : now.face;
+          const prop = doctor && checking ? 'torch' : !doctor && hasBrush ? 'brush' : doctor && handoff && local >= 50 && !hasBrush ? 'brush' : undefined;
           const other = here[role === 'jithu' ? 'vackachan' : 'jithu'];
           const lookAt = other.on ? other.x : scene.offscreen ? 1080 : 540;
           const facing: 'left' | 'right' = move.walk > 0.3 ? (move.dir < 0 ? 'left' : 'right') : lookAt < move.x ? 'left' : 'right';
           return (
             <React.Fragment key={role}>
               <StickRig frame={frame + k * 17} localFrame={local} side={role === 'jithu' ? 'left' : 'right'} enter="slide" settled
-                energy={now.speaking ? scene.energy : 'calm'} fromPose={was ? was.pose : now.pose} toPose={now.pose} poseTransitionFrame={local}
-                face={now.face} facesPack={role === 'jithu' ? 'stick-demo' : 'vackachan'} ink={INK} outline={OUTLINE} shadowColor="rgba(0,0,0,0.55)"
+                energy={now.speaking ? scene.energy : 'calm'} fromPose={was ? was.pose : now.pose} toPose={pose} poseTransitionFrame={local}
+                face={face} facesPack={doctor ? duoLook?.doctor ?? 'vackachan' : duoLook?.patient ?? 'stick-demo'} prop={prop} clinicRole={duoLook ? doctor ? 'doctor' : 'patient' : undefined} ink={INK} outline={OUTLINE} shadowColor="rgba(0,0,0,0.55)"
                 isSpeaking={now.speaking && voiceOn} punch={0} x={move.x} top={FLOOR_TOP} walk={move.walk} walkPhase={move.phase} facing={facing} />
-              {(entering || index === 0) && local < 90 && <NameTag x={move.x} y={FLOOR_TOP - 250} text={LABEL[role]} local={local - (entering ? move.arrive * 0.7 : 0)} accent={accent} />}
+              {!duoLook && (entering || index === 0) && local < 90 && <NameTag x={move.x} y={FLOOR_TOP - 250} text={LABEL[role]} local={local - (entering ? move.arrive * 0.7 : 0)} accent={accent} />}
             </React.Fragment>
           );
         })}
@@ -136,11 +155,11 @@ export function ComedyDuo({ scenes, words, duration, setUrl, tracker = [], accen
         </div>
       )}
 
-      <div style={{ position: 'absolute', top: 1500, left: 0, right: 0, textAlign: 'center' }}>
+      {!duoLook && <div style={{ position: 'absolute', top: 1500, left: 0, right: 0, textAlign: 'center' }}>
         <span style={{ display: 'inline-block', background: 'rgba(255,255,255,0.1)', border: '1.5px solid rgba(255,255,255,0.2)', color: accent, fontSize: 24, fontWeight: 900, letterSpacing: 1.6, padding: '5px 14px', borderRadius: 6 }}>
           {LABEL[speaker]}{scene.offscreen ? ' · off-screen' : ''}
         </span>
-      </div>
+      </div>}
       <div style={{ position: 'absolute', top: 1560, left: 70, right: 70, textAlign: 'center', fontSize: 50, fontWeight: 800, lineHeight: 1.3, textShadow: '0 4px 16px rgba(0,0,0,0.9), 0 0 2px #000' }}>
         {group.map((word, i) => (
           <React.Fragment key={word.id || i}>{i > 0 ? ' ' : null}<span style={{ color: gStart + i === activeWord ? accent : '#fff' }}>{word.text}</span></React.Fragment>

@@ -1,3 +1,4 @@
+import { brandDir } from './brand-theme.js';
 import { FREEBIE_KEYWORD } from './freebie.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -8,7 +9,7 @@ import { promisify } from 'node:util';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
 import { atomicWriteJson, type Word } from './project-store.js';
 import { clinicAngle, jithuPersona, narrateScript, previewVoice, type StickStudioSettings } from './stick-narration.js';
-import { stickFaces, stickPoses, type StickFace, type StickPose, type StickSceneV2 } from './stick-reel.js';
+import { stickDuoActions, stickFaces, stickPoses, type StickDuoAction, type StickFace, type StickPose, type StickSceneV2 } from './stick-reel.js';
 
 /**
  * Jithu & Vackachan duo reels: the dialogue script and its two voices.
@@ -20,8 +21,19 @@ import { stickFaces, stickPoses, type StickFace, type StickPose, type StickScene
  */
 
 export type DuoSpeaker = 'jithu' | 'vackachan';
-export type DuoLine = { speaker: DuoSpeaker; text: string; pose?: StickPose; face?: StickFace; card?: string; offscreen?: boolean };
-export type DuoVoiceOptions = { vackachanVoice?: string; jithuVoice?: string; stability?: number; vackachanSpeed?: number };
+export type DuoLine = { duoAction?: StickDuoAction; pauseBefore?: number; speaker: DuoSpeaker; text: string; pose?: StickPose; face?: StickFace; card?: string; offscreen?: boolean };
+export type DuoVoiceOptions = { jithuElevenVoiceId?: string; vackachanVoice?: string; jithuVoice?: string; stability?: number; vackachanSpeed?: number };
+export async function loadCinemaCast(workspace: string): Promise<DuoVoiceOptions | undefined> {
+  try {
+    const cast = await json(path.join(brandDir(workspace), 'cinema-cast.json'));
+    if (!cast.jithuElevenVoiceId || !cast.vackachanVoice) throw new Error('The cinema cast needs two ElevenLabs voices.');
+    return cast;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
 type Timed = { text: string; start: number; end: number };
 type Take = { audio: string; words: Timed[] };
 
@@ -45,6 +57,8 @@ export function cleanDuoLines(value: unknown): DuoLine[] {
     const card = String(line.card ?? '').trim().slice(0, 40);
     return [{
       speaker, text,
+      ...(stickDuoActions.includes(line.duoAction as StickDuoAction) ? { duoAction: line.duoAction as StickDuoAction } : {}),
+      ...(typeof line.pauseBefore === 'number' && line.pauseBefore > 0 && line.pauseBefore <= 4 ? { pauseBefore: line.pauseBefore } : {}),
       ...(stickPoses.includes(line.pose as StickPose) ? { pose: line.pose as StickPose } : {}),
       ...(stickFaces.includes(line.face as StickFace) ? { face: line.face as StickFace } : {}),
       ...(card ? { card } : {}),
@@ -76,9 +90,19 @@ const DUO_SCHEMA = {
   },
 };
 
-export function buildDuoPrompt(input: { concept: string; seconds: number; settings: StickStudioSettings; sourceText?: string; previous?: { title: string; duo: DuoLine[] }; feedback?: string }) {
+export function buildDuoPrompt(input: { concept: string; seconds: number; settings: StickStudioSettings; sourceText?: string; cinemaClinic?: string; previous?: { title: string; duo: DuoLine[] }; feedback?: string }) {
   // Vackachan is played 1.3x faster, so the dialogue can hold a few more words than a solo voiceover.
   const words = Math.round(input.seconds * 2.4);
+  if (input.cinemaClinic) {
+    return [
+      'Write a Malayalam comedy for two animated stick figures. Jithu takes something literally. Vackachan tries to explain and makes it funnier. Borrow the rhythm of the reference, using original lines.',
+      'Teach one practical detail about this clinic. Use only supplied facts. Put the exact contact on a card. Finish with a callback to the opening misunderstanding.',
+      'Use a short hook, interruptions, reactions and a reveal. Give each line a matching face and pose. An offscreen interruption is optional. Return title and lines following the schema.',
+      `Length: about ${input.seconds} seconds. Clinic: ${input.cinemaClinic}`,
+      `Reference: ${input.sourceText || ''}\nCreator brief: ${input.concept}`,
+      input.previous && JSON.stringify(input.previous), input.feedback,
+    ].filter(Boolean).join('\n\n');
+  }
   return [
     'You write a short Malayalam comedy dialogue for a vertical reel (Instagram Reels). Two stick-figure characters act it out on a set, with B-roll pictures between.',
     'CHARACTERS:',
@@ -104,7 +128,7 @@ export function buildDuoPrompt(input: { concept: string; seconds: number; settin
 }
 
 export async function writeDuoScript(options: {
-  concept: string; seconds: number; settings: StickStudioSettings; sourceText?: string; previous?: { title: string; duo: DuoLine[] }; feedback?: string;
+  concept: string; seconds: number; settings: StickStudioSettings; sourceText?: string; cinemaClinic?: string; previous?: { title: string; duo: DuoLine[] }; feedback?: string;
   textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal;
 }): Promise<{ title: string; lines: string[]; duo: DuoLine[] }> {
   if (!options.concept.trim() && !options.sourceText) throw new Error('Tell me what the reel is about first.');
@@ -142,14 +166,15 @@ export function splitTake<W extends { start: number; end: number }>(words: W[], 
 }
 
 export async function makeDuoDialogue(options: {
-  lines: DuoLine[]; studio: StickStudioSettings; geminiApiKey: string; elevenLabsApiKey: string; cacheDir: string; outWav: string;
+  lines: DuoLine[]; endCard?: { title: string; subtitle: string }; studio: StickStudioSettings; geminiApiKey: string; elevenLabsApiKey: string; cacheDir: string; outWav: string;
   voices?: DuoVoiceOptions; progress?: (stage: string, done: number) => void; log?: (message: string) => void;
 }): Promise<{ words: Word[]; scenes: StickSceneV2[]; seconds: number }> {
   const { lines, cacheDir } = options;
   const studio = { ...options.studio, scriptLanguage: 'malayalam' as const };
   if (!lines.length) throw new Error('The dialogue has no lines.');
   if (!options.elevenLabsApiKey) throw new Error('Add an ElevenLabs API key in Settings: Vackachan speaks with ElevenLabs v3.');
-  if (!options.geminiApiKey) throw new Error('Add a Gemini API key in Settings: Jithu speaks with Gemini.');
+  const jithuEleven = options.voices?.jithuElevenVoiceId;
+  if (!jithuEleven && !options.geminiApiKey) throw new Error('Add a Gemini API key in Settings: Jithu speaks with Gemini.');
   const stability = [0, 0.5, 1].includes(options.voices?.stability as number) ? options.voices!.stability! : 0.5;
   const vackachanSpeed = Math.min(1.4, Math.max(0.9, Number(options.voices?.vackachanSpeed) || DEFAULT_VACKACHAN_SPEED));
   const headers = { 'xi-api-key': options.elevenLabsApiKey };
@@ -169,7 +194,7 @@ export async function makeDuoDialogue(options: {
     if (matches.length !== 1) throw new Error(`ElevenLabs voice "${want}": ${matches.length} matches. Voices: ${personal.map((v) => v.name).join(', ')}`);
     vackachanId = matches[0].voice_id;
   }
-  options.log?.(`Voices: jithu = gemini ${jithuVoice}, vackachan = eleven_v3 ${vackachanId} | stability ${stability} | Vackachan speed ${vackachanSpeed}`);
+  options.log?.(`Voices: jithu = ${jithuEleven ? 'eleven_v3 ' + jithuEleven : 'gemini ' + jithuVoice}, vackachan = eleven_v3 ${vackachanId} | stability ${stability} | Vackachan speed ${vackachanSpeed}`);
 
   const tempo = () => (Math.abs(studio.speed - 1) > 0.005 ? ['-af', `atempo=${studio.speed.toFixed(3)}`] : []);
   const align = async (file: string, text: string): Promise<Timed[]> => {
@@ -193,18 +218,28 @@ export async function makeDuoDialogue(options: {
   const pcmOf = async (file: string, dir: string) => { const raw = path.join(dir, 'audio.pcm'); await ffmpeg(['-v', 'error', '-i', file, '-ar', '24000', '-ac', '1', '-f', 's16le', raw]); return (await fs.readFile(raw)).toString('base64'); };
 
   /** One line alone (Vackachan always; Jithu only when he has a single line, which is then one request anyway). */
-  const take = (line: DuoLine): Promise<Take> => line.speaker === 'jithu'
+  const take = (line: DuoLine): Promise<Take> => line.speaker === 'jithu' && !jithuEleven
     ? cached([studio.ttsModel, jithuVoice, studio.voiceStyle, studio.speed, line.text], () => withTemp(async (dir) => {
       const wav = path.join(dir, 'voice.wav'); const paced = path.join(dir, 'paced.wav');
       await previewVoice({ settings: { ...studio, voice: jithuVoice }, apiKey: options.geminiApiKey, line: spokenText(line.text), outWav: wav });
       await ffmpeg(['-v', 'error', '-i', wav, ...tempo(), paced]);
       return { audio: await pcmOf(paced, dir), words: await align(paced, spokenText(line.text)) };
     }))
-    : cached(['eleven_v3', vackachanId, 'ml', stability, 'seed', SEED, line.text], () => withTemp(async (dir) => {
-      const response = await api(ELEVEN + '/v1/text-to-speech/' + vackachanId + '/with-timestamps?output_format=mp3_44100_128', {
+    : elevenTake(line, line.speaker === 'jithu' ? jithuEleven! : vackachanId);
+
+  const elevenTake = (line: DuoLine, voiceId: string) => cached(['eleven_v3', voiceId, 'ml', stability, 'seed', SEED, line.text], () => withTemp(async (dir) => {
+      const voiceUrl = ELEVEN + '/v1/text-to-speech/' + encodeURIComponent(voiceId) + '/with-timestamps?output_format=mp3_44100_128';
+      const synthesize = (text: string) => api(voiceUrl, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model_id: 'eleven_v3', text: line.text, language_code: 'ml', seed: SEED, voice_settings: { stability } }),
+        body: JSON.stringify({ model_id: 'eleven_v3', text, language_code: 'ml', seed: SEED, voice_settings: { stability } }),
       });
+      let response = await synthesize(line.text);
+      let firstTakeOnly = false;
+      // V3 can return zero speech for a one-syllable interjection. Give it a longer take and keep the first interjection.
+      if (Buffer.from(response.audio_base64, 'base64').length < 1000 && spokenText(line.text).split(' ').length === 1) {
+        response = await synthesize(`${line.text} ${line.text} എന്താ?`);
+        firstTakeOnly = true;
+      }
       const mp3 = path.join(dir, 'voice.mp3');
       await fs.writeFile(mp3, Buffer.from(response.audio_base64, 'base64'));
       const a = response.alignment; const words: Timed[] = [];
@@ -218,7 +253,10 @@ export async function makeDuoDialogue(options: {
         current.text += c; current.end = a.character_end_times_seconds[n];
       });
       if (!words.length) throw new Error('Missing dialogue timings');
-      return { audio: await pcmOf(mp3, dir), words };
+      const audio = await pcmOf(mp3, dir);
+      if (!firstTakeOnly) return { audio, words };
+      const cut = Math.min(words[0].end + 0.08, words[1]?.start ?? Infinity);
+      return { audio: Buffer.from(audio, 'base64').subarray(0, Math.round(cut * 24000) * 2).toString('base64'), words: [{ ...words[0], text: spokenText(line.text) }] };
     }));
 
   /** Jithu: all his lines in one narration take (as in his solo reels), aligned and cut back into lines. */
@@ -261,8 +299,8 @@ export async function makeDuoDialogue(options: {
     return fs.readFile(output);
   });
 
-  options.progress?.('Recording Jithu (Gemini)…', 0.05);
-  const jithuTakes = await oneTake(lines.flatMap((l, i) => (l.speaker === 'jithu' ? [i] : [])));
+  options.progress?.('Recording dialogue…', 0.05);
+  const jithuTakes = jithuEleven ? undefined : await oneTake(lines.flatMap((l, i) => (l.speaker === 'jithu' ? [i] : [])));
   const words: Word[] = []; const scenes: StickSceneV2[] = []; const tracks: Buffer[] = [];
   let samples = 0; let vackachanOn = false;
   for (const [i, line] of lines.entries()) {
@@ -270,16 +308,23 @@ export async function makeDuoDialogue(options: {
     const result = jithuTakes?.get(i) ?? await take(line);
     const at = samples / 24000;
     const speed = line.speaker === 'vackachan' ? vackachanSpeed : 1; // Jithu's speed is already in his take
+    const lead = Buffer.alloc(Math.round((line.pauseBefore ?? 0) * 24000) * 2);
     const pcm = await level(Buffer.from(result.audio, 'base64'), speed);
     // A whoosh only where something changes on screen: a new card, or Vackachan walking on.
     const entrance = line.speaker === 'vackachan' && !line.offscreen && !vackachanOn;
     if (entrance) vackachanOn = true;
-    scenes.push({ id: 'line-' + i, at: Math.round(at * 1000) / 1000, headline: line.card || line.speaker, note: '', speaker: line.speaker, ...(line.offscreen ? { offscreen: true } : {}),
+    scenes.push({ duoAction: line.duoAction, id: 'line-' + i, at: Math.round(at * 1000) / 1000, headline: line.card || line.speaker, note: '', speaker: line.speaker, ...(line.offscreen ? { offscreen: true } : {}),
       face: line.face || 'neutral', pose: line.pose || 'lean_in', energy: line.speaker === 'jithu' ? 'normal' : 'hype', side: line.speaker === 'jithu' ? 'left' : 'right', enter: 'slide',
       template: 'key_idea', data: { title: line.card }, ...(i > 0 && (line.card || entrance) ? { sfx: 'whoosh-transitions-simple-whoosh-1' } : {}) } as StickSceneV2);
-    for (const w of result.words) words.push({ id: String(words.length), text: w.text, start: at + w.start / speed, end: at + w.end / speed });
+    const voiceAt = at + lead.length / 48000;
+    for (const w of result.words) words.push({ id: String(words.length), text: w.text, start: voiceAt + w.start / speed, end: voiceAt + w.end / speed });
     const pause = Buffer.alloc(i === lines.length - 1 ? 12000 : 3840);
-    tracks.push(pcm, pause); samples += (pcm.length + pause.length) / 2;
+    tracks.push(lead, pcm, pause); samples += (lead.length + pcm.length + pause.length) / 2;
+  }
+  if (options.endCard) {
+    scenes.push({ ...scenes.at(-1)!, id: 'clinic-end-card', at: samples / 24000, duoAction: 'end-card', sfx: undefined, data: options.endCard });
+    tracks.push(Buffer.alloc(24000 * 2 * 3));
+    samples += 24000 * 3;
   }
   await fs.mkdir(path.dirname(options.outWav), { recursive: true });
   const raw = options.outWav + '.pcm';

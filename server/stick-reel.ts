@@ -96,7 +96,12 @@ export type StickSceneData = {
   messages?: Array<{ sender: 'them' | 'me'; text: string }>;
 };
 
+export const stickDuoActions = ['open-mouth', 'dental-handoff', 'hold-brush', 'end-card'] as const;
+export type StickDuoAction = typeof stickDuoActions[number];
+export type StickDuoLook = { patient: string; doctor: string };
+
 export type StickSceneV2 = {
+  duoAction?: StickDuoAction;
   speaker?: 'vackachan' | 'jithu';
   offscreen?: boolean;
   id: string;
@@ -140,6 +145,7 @@ export type StickStyle = typeof stickStyles[number];
 export type LegacyStickScene = [number, string, string, number, string];
 
 export type StickDraft = {
+  duoLook?: StickDuoLook;
   version: 2;
   badge: string;
   marquee: string;
@@ -345,6 +351,7 @@ function upgradeScene(raw: unknown, index: number, duration: number): StickScene
 
   return {
     ...(item.speaker === 'vackachan' || item.speaker === 'jithu' ? { speaker: item.speaker } : {}),
+    ...(stickDuoActions.includes(item.duoAction as StickDuoAction) ? { duoAction: item.duoAction as StickDuoAction } : {}),
     ...(item.offscreen === true ? { offscreen: true } : {}),
     id: clampString(item.id, 40) || `sc-${index + 1}`,
     at: Math.round(at * 1000) / 1000,
@@ -482,8 +489,11 @@ export function validateStickDraft(value: unknown, duration: number): StickDraft
   const themeId = STICK_THEMES.some(t => t.id === input.themeId) ? String(input.themeId) : 'editorial';
   const faces = typeof input.faces === 'string' && /^[a-z0-9_-]{1,40}$/i.test(input.faces.trim()) ? input.faces.trim() : 'stick-demo';
 
+  const look = input.duoLook as Partial<StickDuoLook> | undefined;
+  const validPack = (pack: unknown): pack is string => typeof pack === 'string' && /^[a-z0-9_-]{1,40}$/i.test(pack);
   return {
     version: 2,
+    ...(validPack(look?.patient) && validPack(look?.doctor) ? { duoLook: { patient: look.patient, doctor: look.doctor } } : {}),
     badge: clampString(input.badge, 32, 'QUICK EXPLAINER') || 'QUICK EXPLAINER',
     marquee: clampString(input.marquee, 48, 'EXPLAIN / VISUALIZE / SHIP') || 'EXPLAIN / VISUALIZE / SHIP',
     themeId,
@@ -807,7 +817,7 @@ export async function renderStickReel(options: {
     badge: draft.badge,
     marquee: draft.marquee,
     theme,
-    style: draft.style ?? 'classic',
+    style: draft.style ?? 'classic', duoLook: draft.duoLook,
     tracker: draft.tracker ?? [],
     ...(draft.brollLook ? { brollLook: draft.brollLook } : {}),
     cast: draft.cast ?? [],
@@ -948,7 +958,7 @@ export async function renderStickRanges(options: {
   const serveUrl = await stickBundle(draft.faces || 'stick-demo');
   const inputProps = {
     scenes: draft.scenes, words: draft.words, duration: project.media.duration, faces: draft.faces || 'stick-demo', badge: draft.badge, marquee: draft.marquee,
-    theme: resolveStickTheme(draft.themeId), style: draft.style ?? 'classic', tracker: draft.tracker ?? [], ...(draft.brollLook ? { brollLook: draft.brollLook } : {}),
+    theme: resolveStickTheme(draft.themeId), style: draft.style ?? 'classic', duoLook: draft.duoLook, tracker: draft.tracker ?? [], ...(draft.brollLook ? { brollLook: draft.brollLook } : {}),
     cast: draft.cast ?? [], setUrl: draft.set && options.assetBase ? `${options.assetBase}/${draft.set}` : undefined,
     photoUrls: (draft.photos ?? []).map((name) => (options.assetBase ? `${options.assetBase}/${name}` : '')).filter(Boolean),
     photoKinds: draft.photoKinds ?? [], bare: true, ...(options.accent ? { accent: options.accent } : {}),

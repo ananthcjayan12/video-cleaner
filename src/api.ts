@@ -4,7 +4,7 @@ import type { ReelSource, SourceJob } from '../server/stick-source';
 export type { ReelSource };
 export type StickPlanState = { state: 'running' | 'failed'; error?: string } | null;
 export type StickPicturesState = { state: 'running' | 'failed' | 'ready'; stage?: string; error?: string } | null;
-export type StudioInfo = { settings: StickStudioSettings; faceVoiceAccounts?: Array<{ id: string; name: string; clonedVoice?: boolean }>; elevenLabsReady?: boolean; niches?: Array<{ id: Niche; label: string }>; businessStyle?: string; voices: Array<{ id: string; label: string }>; themes: StickTheme[]; facePacks: string[]; scriptEngine: { provider: string; model: string; effort: string }; geminiReady: boolean };
+export type StudioInfo = { cinemaCastReady?: boolean; settings: StickStudioSettings; faceVoiceAccounts?: Array<{ id: string; name: string; clonedVoice?: boolean }>; elevenLabsReady?: boolean; niches?: Array<{ id: Niche; label: string }>; businessStyle?: string; voices: Array<{ id: string; label: string }>; themes: StickTheme[]; facePacks: string[]; scriptEngine: { provider: string; model: string; effort: string }; geminiReady: boolean };
 export type ScriptJob = { id: string; state: 'running' | 'ready' | 'failed'; script?: StickScript; error?: string };
 export type Word = { id: string; text: string; start: number; end: number };
 export type EditorMediaEntry = {
@@ -405,7 +405,7 @@ export const api = {
   stickReels: () => request<{ reels: Array<{ id: string; name: string; updatedAt: string; duration: number; state: 'planning' | 'pictures' | 'rendering' | 'ready' | 'failed' | 'draft'; url?: string; kind?: 'stick' | 'hybrid'; postedAt?: string }> }>('/api/stick/reels'),
   fetchSource: (url: string) => request<{ job: SourceJob }>('/api/stick/source', { method: 'POST', body: JSON.stringify({ url }) }),
   sourceJob: (jobId: string) => request<{ job: SourceJob }>(`/api/stick/source/${jobId}`),
-  writeScript: (body: { concept: string; seconds?: number; feedback?: string; previous?: StickScript; source?: ReelSource; duo?: boolean }) => request<{ job: ScriptJob }>('/api/stick/script', { method: 'POST', body: JSON.stringify(body) }),
+  writeScript: (body: { concept: string; seconds?: number; feedback?: string; previous?: StickScript; source?: ReelSource; cinema?: boolean; duo?: boolean }) => request<{ job: ScriptJob }>('/api/stick/script', { method: 'POST', body: JSON.stringify(body) }),
   scriptJob: (jobId: string) => request<{ job: ScriptJob }>(`/api/stick/script/${jobId}`),
   previewVoice: (body: { voice?: string; voiceStyle?: string; line?: string }) => request<{ url: string }>('/api/stick/voice-preview', { method: 'POST', body: JSON.stringify(body) }),
   duoDraft: (projectId: string, narrationId: string) => request<{ draft: unknown }>('/api/stick/duo-draft', { method: 'POST', body: JSON.stringify({ projectId, narrationId }) }),

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ImageProvider, ImageProviderConfig } from './broll.js';
-import { codexImageArgs, codexImageChoice } from './broll.js';
+import { codexImageArgs, codexImageChoice, codexRunImage } from './broll.js';
 import { trackCodexImage } from './codex-usage.js';
 import { recordUsage } from './usage.js';
 import { metaVisualGuidelinesPrompt } from './meta-guidelines.js';
@@ -215,7 +215,11 @@ ${outputName}
 
 Use Codex built-in image generation. Do NOT call the OpenAI API manually. Do NOT create a Python image generation script. Actually inspect the references and generate the image.`;
   const env: NodeJS.ProcessEnv = { ...process.env }; delete env.OPENAI_API_KEY; delete env.CODEX_API_KEY;
-  await trackCodexImage({ codexBin: config.codexBin, model: codexImageChoice(config).model, output: path.join(dir, 'cover') }, () => run(config.codexBin!, ['exec', '--ephemeral', ...codexImageArgs(config), '--sandbox', 'workspace-write', agentPrompt], undefined, 900000, { cwd: dir, env }));
+  const ran = await trackCodexImage({ codexBin: config.codexBin, model: codexImageChoice(config).model, output: path.join(dir, 'cover') }, () => run(config.codexBin!, ['exec', '--ephemeral', ...codexImageArgs(config), '--sandbox', 'workspace-write', agentPrompt], undefined, 900000, { cwd: dir, env }));
+  // The picture this run generated, never one the agent copied from another run (see codexRunImage).
+  const own = await codexRunImage(`${ran.stderr}\n${ran.stdout}`, env);
+  if (own === null) throw new Error('Codex made no new thumbnail picture in this run.');
+  if (own) await fs.copyFile(own, outputPath);
   const stat = await fs.stat(outputPath).catch(() => null);
   if (!stat?.isFile() || stat.size < 10_000) throw new Error('Codex completed without creating a usable thumbnail image.');
   return 'Codex $imagegen (high)';

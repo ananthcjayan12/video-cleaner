@@ -18,7 +18,7 @@ import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from '
  * Both end in the same pipeline: captions + AI scene plan (background) -> render -> edit & render again.
  */
 
-type Flow = { concept: string; seconds: number; duo?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
+type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
   /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
   myFace?: string; faces?: number; sticks?: number; pictures?: boolean; guide?: boolean;
   /** The owner's own clips/photos for the hybrid reel; note = where to use it ('' = the director decides). */
@@ -156,7 +156,7 @@ export function StickStudio() {
 
   const useSource = flow.mode === 'link' && flow.source;
   const writeScript = (withFeedback?: boolean) => act('Starting…', async () => {
-    const { job } = await api.writeScript({ concept: flow.concept, seconds, ...(flow.duo && !flow.myFace ? { duo: true } : {}), ...(useSource ? { source: flow.source } : {}), ...(withFeedback && flow.script ? { feedback, previous: flow.script } : {}) });
+    const { job } = await api.writeScript({ concept: flow.concept, seconds, ...(flow.duo && !flow.myFace ? { duo: true, cinema: flow.cinema } : {}), ...(useSource ? { source: flow.source } : {}), ...(withFeedback && flow.script ? { feedback, previous: flow.script } : {}) });
     setFlow({ scriptJobId: job.id, ...(withFeedback ? {} : { script: undefined }) });
     show('script');
   });
@@ -257,7 +257,7 @@ export function StickStudio() {
 
   const soloVoice = info?.voices.find((v) => v.id === info.settings.voice)?.label ?? info?.settings.voice ?? '';
   const faceAccount = info?.faceVoiceAccounts?.find((account) => account.id === flow.myFace);
-  const voiceLabel = flow.myFace ? (faceAccount && !faceAccount.clonedVoice ? `${faceAccount.name}'s usual Gemini voice (${info?.settings.voice ?? ''})` : 'Your own voice (Gemini → your ElevenLabs clone)') : flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
+  const voiceLabel = flow.myFace ? (faceAccount && !faceAccount.clonedVoice ? `${faceAccount.name}'s usual Gemini voice (${info?.settings.voice ?? ''})` : 'Your own voice (Gemini → your ElevenLabs clone)') : flow.script?.cinema ? 'Clinic cinema cast · ElevenLabs' : flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
   const header = (title: string, onBack?: () => void, backLabel = 'Back') => (
     <>
       <div className="pr-top">
@@ -326,10 +326,12 @@ export function StickStudio() {
             <button type="button" className={`pr-chip${flow.mode === 'link' ? ' on' : ''}`} onClick={() => { if (flow.mode !== 'link') setFlow({ mode: 'link', concept: '' }); }}>From a link</button>
           </div>
           {!flow.myFace && <div className="pr-chips">
-            <button type="button" className={`pr-chip${!flow.duo ? ' on' : ''}`} onClick={() => setFlow({ duo: false })}>Solo (Jithu)</button>
-            <button type="button" className={`pr-chip${flow.duo ? ' on' : ''}`} onClick={() => setFlow({ duo: true })}>Comedy: Jithu &amp; Vackachan</button>
+            <button type="button" className={`pr-chip${!flow.duo && !flow.cinema ? ' on' : ''}`} onClick={() => setFlow({ duo: false, cinema: false })}>Solo (Jithu)</button>
+            <button type="button" className={`pr-chip${flow.duo && !flow.cinema ? ' on' : ''}`} onClick={() => setFlow({ duo: true, cinema: false })}>Comedy: Jithu &amp; Vackachan</button>
+            {info?.cinemaCastReady && <button type="button" className={`pr-chip${flow.cinema ? ' on' : ''}`} onClick={() => setFlow({ duo: true, cinema: true, mode: 'link' })}>Clinic cinema</button>}
           </div>}
-          {flow.duo && !flow.myFace && <small className="muted">Vackachan, the Kottayam achayan, hijacks the reel and teaches it his way. Jithu speaks with his usual Gemini voice, Vackachan with ElevenLabs v3.</small>}
+          {flow.cinema && !flow.myFace && <small className="muted">Adapt a scene into a Malayalam sketch with your clinic details and its two saved character voices.</small>}
+          {flow.duo && !flow.cinema && !flow.myFace && <small className="muted">Vackachan, the Kottayam achayan, hijacks the reel and teaches it his way. Jithu speaks with his usual Gemini voice, Vackachan with ElevenLabs v3.</small>}
           {flow.mode === 'link' && (
             <section className="pr-card pr-options">
               <label className="pr-field">Instagram or YouTube link

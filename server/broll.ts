@@ -5,6 +5,7 @@ import { colorVideoFilter, type ColorProfile } from './color.js';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { assertMetaVisualCompliant, formatMetaFinding, MetaPolicyError, metaTextGuidelinesPrompt, metaVisualGuidelinesPrompt, scanMetaText, scanMetaVisual } from './meta-guidelines.js';
 import { assertImageEngineAllowed, recordUsage } from './usage.js';
@@ -554,6 +555,20 @@ async function ensureGitRepo(workDir: string) {
   catch (error) { throw new Error(`Codex $imagegen needs a git-backed working folder and git init failed: ${error instanceof Error ? error.message : String(error)}`); }
 }
 /** `references` (Codex only): images attached to the request, e.g. a person's face to keep. */
+/**
+ * The picture a Codex run generated: Codex prints "session id: <id>" and saves what it makes in
+ * <CODEX_HOME or ~/.codex>/generated_images/<id>/. Returns the newest picture there, null when the run made none,
+ * or '' when no session id was printed (older Codex: keep the agent's file).
+ */
+export async function codexRunImage(output: string, env: NodeJS.ProcessEnv = process.env) {
+  const id = output.match(/session id:\s*([0-9a-f-]{20,})/i)?.[1]; if (!id) return '';
+  const dir = path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), '.codex'), 'generated_images', id);
+  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((name) => /\.(png|jpe?g|webp)$/i.test(name));
+  const files = (await Promise.all(names.map(async (name) => { const file = path.join(dir, name); const st = await fs.stat(file).catch(() => null); return st && st.size > 10_000 ? { file, at: st.mtimeMs } : null; })))
+    .filter((item): item is { file: string; at: number } => Boolean(item)).sort((a, b) => b.at - a.at);
+  return files[0]?.file ?? null;
+}
+
 export async function generateWithAgentCli(provider: 'grok-cli' | 'codex-cli', prompt: string, config: ImageProviderConfig, workDir: string, outputPath: string, references: string[] = []) {
   await fs.rm(outputPath, { force: true });
   if (provider === 'grok-cli') {
@@ -573,7 +588,12 @@ export async function generateWithAgentCli(provider: 'grok-cli' | 'codex-cli', p
     const agentPrompt = `$imagegen\n\n${prompt}${refNote}\n\nGenerate ONE image using ${quality.toUpperCase()} image quality.\n\nSave the finished generated image into the current working directory as:\n\n${outputName}\n\nUse Codex built-in image generation.\nDo NOT call the OpenAI API manually.\nDo NOT create a Python image generation script.\nDo NOT use an API key.\nActually generate the image.`;
     const codexEnv: NodeJS.ProcessEnv = { ...process.env }; delete codexEnv.OPENAI_API_KEY; delete codexEnv.CODEX_API_KEY;
     // Plan usage is read before/after (codex-usage.ts) so the owner can compare the $20 plan with the image API.
-    await trackCodexImage({ codexBin: config.codexBin, model: codexImageChoice(config).model, output: outputPath }, () => run(config.codexBin!, ['exec', '--ephemeral', ...codexImageArgs(config), '--sandbox', 'workspace-write', ...attached.flatMap((file) => ['-i', file]), '--', agentPrompt], undefined, 900000, { cwd: codexWorkDir, env: codexEnv }));
+    const ran = await trackCodexImage({ codexBin: config.codexBin, model: codexImageChoice(config).model, output: outputPath }, () => run(config.codexBin!, ['exec', '--ephemeral', ...codexImageArgs(config), '--sandbox', 'workspace-write', ...attached.flatMap((file) => ['-i', file]), '--', agentPrompt], undefined, 900000, { cwd: codexWorkDir, env: codexEnv }));
+    // Use the picture THIS run generated, never the file the agent saved: with three runs at once the agent
+    // sometimes copies another run's picture, or an old one from hours before (owner, 2026-12-06: Frappe HR reel).
+    const own = await codexRunImage(`${ran.stderr}\n${ran.stdout}`, codexEnv);
+    if (own === null) throw new Error(`Codex $imagegen made no new picture in this run for ${outputName} (it would have reused another picture).`);
+    if (own) await fs.copyFile(own, codexOutputPath);
     const generated = await fs.stat(codexOutputPath).catch(() => null); if (!generated?.isFile() || generated.size < 10_000) throw new Error(`Codex $imagegen completed without creating ${outputName}. Check Codex login and built-in image generation availability.`);
     await fs.mkdir(path.dirname(outputPath), { recursive: true }); // e.g. setup/stick-faces-raw/ (2026-12-03: all 5 faces were lost here)
     await fs.copyFile(codexOutputPath, outputPath);

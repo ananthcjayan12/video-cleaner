@@ -99,6 +99,8 @@ export function StickRig({
   walk = 0,
   walkPhase = 0,
   facing,
+  prop,
+  clinicRole,
 }: {
   frame: number;
   localFrame: number;
@@ -127,6 +129,8 @@ export function StickRig({
   walkPhase?: number;
   /** Which way it looks; defaults to facing the middle from its side. */
   facing?: 'left' | 'right';
+  prop?: 'torch' | 'brush';
+  clinicRole?: 'doctor' | 'patient';
 }) {
   const entrance = settled ? 1 : spring({ frame: localFrame, fps: 30, config: { damping: 15, stiffness: 150 } });
   const poseBlend = spring({ frame: Math.max(0, poseTransitionFrame), fps: 30, config: { damping: 14, stiffness: 180 } });
@@ -228,6 +232,23 @@ export function StickRig({
             <path d="M0 0L0 -26" stroke={ink} strokeWidth="11" strokeLinecap="round" />
           </g>
         )}
+        {clinicRole === 'doctor' && <g strokeLinejoin="round">
+          <path d="M-45 18L-17 3H17L45 18L54 125H-54Z" fill="#eeeae0" stroke="#192925" strokeWidth="4" />
+          <path d="M-18 4L-31 29L-9 47L0 69L9 47L31 29L18 4M0 69V125M19 71H37V89H19Z" fill="none" stroke="#687970" strokeWidth="3" />
+          <path d={`${leftArm} ${rightArm}`} fill="none" stroke="#eeeae0" strokeWidth="13" strokeLinecap="round" />
+        </g>}
+        {clinicRole === 'patient' && <path d="M-38 16L-16 4H16L38 16L40 101H-40Z" fill="#d6a94f" stroke="#493e29" strokeWidth="4" />}
+        {prop && <g transform={`translate(${front.hand.x} ${front.hand.y}) scale(${f} 1)`}>
+          {prop === 'torch' ? <>
+            <path d="M17 -6L121 -43V36L17 6Z" fill="#ffdf8a" opacity="0.26" />
+            <rect x="-12" y="-8" width="31" height="16" rx="5" fill="#273a34" stroke="#e7f2e7" strokeWidth="2" />
+            <path d="M16 -8V8" stroke="#ffe9aa" strokeWidth="6" />
+          </> : <>
+            <path d="M-5 20L12 -30" stroke="#4bd1b2" strokeWidth="8" strokeLinecap="round" />
+            <path d="M11 -32L22 -29M9 -26L20 -23M7 -20L18 -17" stroke="#fff4dc" strokeWidth="4" strokeLinecap="round" />
+            <path d="M2 15L10 -7L23 -3L19 20Z" fill="#e8f6ef" stroke="#153e37" strokeWidth="2" />
+          </>}
+        </g>}
         {facesPack === 'vackachan' && <g strokeLinejoin="round">
           <path d="M-46 102 L47 102 56 231 -56 231Z" fill="#efe5cf" stroke="#bfae91" strokeWidth="2"/>
           <path d="M18 104L24 231 M-55 219L55 219" stroke="#c39b4d" strokeWidth="5"/>

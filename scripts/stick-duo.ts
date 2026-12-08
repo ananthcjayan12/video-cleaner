@@ -8,9 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { atomicWriteJson, saveProject, type Project, type Word } from '../server/project-store.js';
-import { cleanDuoLines, makeDuoDialogue, spokenText, type DuoLine, type DuoSpeaker } from '../server/stick-duo.js';
+import { loadClinic } from '../server/brand-setup.js';
+import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, spokenText, type DuoLine, type DuoSpeaker } from '../server/stick-duo.js';
 import { loadStudioSettings } from '../server/stick-narration.js';
-import { renderStickReel, saveStickDraft, stickAssetsDir } from '../server/stick-reel.js';
+import { renderStickReel, saveStickDraft, stickAssetsDir, type StickDuoLook } from '../server/stick-reel.js';
 
 type Speaker = DuoSpeaker;
 /**
@@ -24,7 +25,7 @@ type Speaker = DuoSpeaker;
  * - tracker: up to three chapter labels shown on top, as in Cinematic reels.
  * - set: path to a background picture, as in Cinematic reels.
  */
-type Episode = { title: string; lines: DuoLine[]; voices?: Partial<Record<Speaker, string>>; stability?: number; vackachanSpeed?: number; tracker?: string[]; set?: string };
+type Episode = { clinicEndCard?: boolean; duoLook?: StickDuoLook; cinemaCast?: boolean; jithuElevenVoiceId?: string; clinicBrand?: string; title: string; lines: DuoLine[]; voices?: Partial<Record<Speaker, string>>; stability?: number; vackachanSpeed?: number; tracker?: string[]; set?: string };
 const run = promisify(execFile);
 const ffmpeg = (args: string[]) => run('ffmpeg', args, { maxBuffer: 8 * 1024 * 1024 });
 const json = async (file: string) => JSON.parse(await fs.readFile(file, 'utf8'));
@@ -33,6 +34,20 @@ const voiceOnly = process.argv.includes('--voice-only');
 const args = process.argv.slice(2).filter((a) => a !== '--voice-only');
 if (!args[0]) throw new Error('Pass an episode JSON with title and lines. See examples/clinic-onam.json.');
 const episode = await json(args[0]) as Episode;
+if (episode.clinicBrand && !/^[a-z0-9-]+$/.test(episode.clinicBrand)) throw new Error('Invalid clinic brand.');
+const clinic = episode.clinicBrand ? await loadClinic(episode.clinicBrand) : undefined;
+if (clinic) {
+  const fill = (text: string) => text.replace(/\{\{(clinicName|doctorName|place|phone|instagram)\}\}/g, (_, field: 'clinicName' | 'doctorName' | 'place' | 'phone' | 'instagram') => {
+    const value = clinic[field];
+    if (!value) throw new Error('Missing clinic field ' + field);
+    return value;
+  });
+  episode.lines = episode.lines.map(line => ({ ...line, text: fill(line.text), card: line.card && fill(line.card) }));
+}
+const cinemaCast = episode.cinemaCast && episode.clinicBrand
+  ? await loadCinemaCast(episode.clinicBrand)
+  : undefined;
+if (episode.cinemaCast && !cinemaCast) throw new Error('Configure the cinema cast for this clinic first.');
 const lines = cleanDuoLines(episode.lines);
 if (!episode.title || !lines.length || lines.length !== episode.lines?.length) throw new Error('Expected a title and 1–40 valid dialogue lines (speaker jithu or vackachan, text, optional pose, face, card, offscreen).');
 const config = await json(path.join(home, '.video-cleaner/config.json'));
@@ -42,13 +57,13 @@ const dir = path.join(root, id);
 await fs.mkdir(dir, { recursive: true });
 const sourcePath = path.join(dir, 'dialogue.wav');
 const { words, scenes, seconds } = await makeDuoDialogue({
-  lines, studio: await loadStudioSettings(), geminiApiKey: config.geminiApiKey, elevenLabsApiKey: config.elevenLabsApiKey,
+  lines, endCard: episode.clinicEndCard && clinic?.clinicName ? { title: clinic.clinicName, subtitle: [clinic.place, clinic.phone].filter(Boolean).join(' · ') } : undefined, studio: await loadStudioSettings(), geminiApiKey: config.geminiApiKey, elevenLabsApiKey: config.elevenLabsApiKey,
   cacheDir: path.join(home, '.video-cleaner/stick-studio/duo-takes'), outWav: sourcePath,
-  voices: { vackachanVoice: process.env.VACKACHAN_VOICE_ID || episode.voices?.vackachan, jithuVoice: process.env.JITHU_VOICE || episode.voices?.jithu, stability: episode.stability, vackachanSpeed: episode.vackachanSpeed },
+  voices: { jithuElevenVoiceId: episode.jithuElevenVoiceId, vackachanVoice: process.env.VACKACHAN_VOICE_ID || episode.voices?.vackachan, jithuVoice: process.env.JITHU_VOICE || episode.voices?.jithu, stability: episode.stability, vackachanSpeed: episode.vackachanSpeed, ...cinemaCast },
   log: (m) => console.log(m), progress: (stage) => console.log(stage),
 });
 const now = new Date().toISOString();
-const project: Project = { id, workDir: dir, name: episode.title, createdAt: now, updatedAt: now, sourcePath, sourceName: 'dialogue.wav', media: { duration: seconds, size: (await fs.stat(sourcePath)).size, hdr: false }, transcript: { text: lines.map((l) => spokenText(l.text)).join(' '), words } };
+const project: Project = { id, workspaceId: episode.clinicBrand, workDir: dir, name: episode.title, createdAt: now, updatedAt: now, sourcePath, sourceName: 'dialogue.wav', media: { duration: seconds, size: (await fs.stat(sourcePath)).size, hdr: false }, transcript: { text: lines.map((l) => spokenText(l.text)).join(' '), words } };
 await saveProject(project);
 
 // The set picture lives in the project's stick-assets folder, like a Cinematic reel's set.
@@ -58,12 +73,13 @@ if (episode.set) {
   await fs.mkdir(stickAssetsDir(project), { recursive: true });
   await fs.copyFile(path.resolve(path.dirname(args[0]), episode.set), path.join(stickAssetsDir(project), set));
 }
-const draft = await saveStickDraft(project, { version: 2, style: 'vackachan-jithu', faces: 'stick-demo', scenes, words, music: 0.25, sfx: 0.75, useOpenverse: true,
+const draft = await saveStickDraft(project, { version: 2, style: 'vackachan-jithu', faces: 'stick-demo', duoLook: episode.duoLook, scenes, words, music: 0.25, sfx: 0.75, useOpenverse: true,
   ...(episode.tracker?.length ? { tracker: episode.tracker } : {}), ...(set ? { set } : {}) });
 if (voiceOnly) { console.log('Voice only. Listen to:', sourcePath); process.exit(0); }
 const exportsDir = path.join(dir, 'exports');
 await fs.mkdir(exportsDir, { recursive: true });
-const output = path.join(exportsDir, 'vackachan-jithu.mp4');
+const exportName = episode.duoLook ? 'clinic-cinema.mp4' : 'vackachan-jithu.mp4';
+const output = path.join(exportsDir, exportName);
 const visual = path.join(dir, 'visual.mp4');
 let progress = -1;
 const chrome = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => existsSync(p));
@@ -80,6 +96,6 @@ console.log('Rendering', dir);
 try {
   await renderStickReel({ project, draft, output, visual, chromeBin: chrome, ffmpeg, assetBase, progress: (n, stage) => { const step = Math.floor(n * 10); if (step !== progress) { console.log(stage); progress = step; } } });
 } finally { server.close(); }
-await atomicWriteJson(path.join(dir, 'stick-render.json'), { state: 'ready', progress: 1, url: '/api/projects/' + id + '/exports/vackachan-jithu.mp4' });
+await atomicWriteJson(path.join(dir, 'stick-render.json'), { state: 'ready', progress: 1, url: '/api/projects/' + id + '/exports/' + exportName });
 await fs.rm(visual, { force: true });
 console.log(output);

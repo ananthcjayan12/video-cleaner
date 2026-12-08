@@ -434,3 +434,11 @@ The personal expression PNGs are local assets. On another Mac, place
 `neutral.png`, `happy.png`, `surprised.png`, `thinking.png`, and `smirk.png` in
 `remotion/stick-reel/local/stick-demo/` before rendering. See
 [the audio asset notes](assets/stick-reel/README.md) for sound effect setup.
+
+### Clinic cinema stick reels
+
+In a clinic workspace with a configured cast, open Stick Studio, choose **Clinic cinema**, and paste a reference link. Review the Malayalam dialogue, generate both voices, then render. Clinic details come from the current workspace’s brand profile.
+
+For the SmileCraft brushing sketch, run `npm run stick:duo -- examples/clinic-brushing.json`. The episode selects two face packs, a clinic set and the timing of the examination and toothbrush handoff. Add `--voice-only` to hear the dialogue first. The episode’s `clinicBrand` selects its profile, and `cinemaCast: true` selects the clinic’s saved pair of voices. Cards and dialogue support `{{clinicName}}`, `{{doctorName}}`, `{{place}}`, `{{phone}}` and `{{instagram}}`.
+
+To set up a cast from an authorized recording, diarize its extracted audio using ElevenLabs Scribe with word timestamps. Review each speaker against the video. Run `python3 scripts/cast-reference.py audio.wav diarization.json speaker_0 "Character name" --until 106.65` once per role, using the dialogue end time for that clip. The helper needs FFmpeg and Python Requests. Save the returned IDs in the clinic brand folder’s `cinema-cast.json` as `jithuElevenVoiceId` (first character) and `vackachanVoice` (second character). Set `vackachanSpeed` to 1 to preserve the second voice’s generated pace.

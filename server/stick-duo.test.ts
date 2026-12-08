@@ -86,3 +86,23 @@ test('splitTake: the one Jithu take is always cut into lines, at the pauses when
   assert.deepEqual(splitTake([...words, w(2.3, 2.5)], [3, 2])?.map((g) => g.length), [3, 2]);
   assert.equal(splitTake([w(0, 1)], [1, 1]), undefined);
 });
+
+test('clinic cinema scripts use the source for comedy and the clinic profile for facts', async () => {
+  const { buildDuoPrompt } = await import('./stick-duo.js');
+  const prompt = buildDuoPrompt({ concept: 'Explain booking', sourceText: 'A lost key', cinemaClinic: 'SmileCraft in Ezhupunna', seconds: 25, settings: {} as never });
+  assert.match(prompt, /SmileCraft in Ezhupunna/);
+  assert.match(prompt, /A lost key/);
+  assert.match(prompt, /Explain booking/);
+  assert.doesNotMatch(prompt, /marketing consultant/);
+});
+
+test('clinic cinema saves custom face packs and the handoff cue', () => {
+  const draft = validateStickDraft({
+    style: 'vackachan-jithu',
+    duoLook: { patient: 'jagadish', doctor: 'cochin-haneefa' },
+    words: [],
+    scenes: [{ at: 0, headline: 'Handoff', speaker: 'vackachan', duoAction: 'dental-handoff' }],
+  }, 4);
+  assert.deepEqual(draft.duoLook, { patient: 'jagadish', doctor: 'cochin-haneefa' });
+  assert.equal(draft.scenes[0].duoAction, 'dental-handoff');
+});

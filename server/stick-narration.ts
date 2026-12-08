@@ -185,7 +185,7 @@ export const scriptSpeaker = (settings: StickStudioSettings) => settings.voiceSt
 // ---------------------------------------------------------------- script
 
 /** duo: a Jithu & Vackachan dialogue (lines then hold each line's text, for counts and lists). */
-export type StickScript = { title: string; lines: string[]; duo?: Array<{ speaker: 'jithu' | 'vackachan'; text: string; pose?: string; face?: string; card?: string; offscreen?: boolean }> };
+export type StickScript = { cinema?: boolean; title: string; lines: string[]; duo?: Array<{ speaker: 'jithu' | 'vackachan'; text: string; pose?: string; face?: string; card?: string; offscreen?: boolean }> };
 
 const SCRIPT_SCHEMA = {
   type: 'object',

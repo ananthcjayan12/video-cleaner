@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, spring, useCurrentFrame } from 'remotion';
-import type { StickCastMember, StickFace, StickPose, StickSceneV2, StickStyle, StickTheme } from '../../server/stick-reel';
+import type { StickCastMember, StickDuoLook, StickFace, StickPose, StickSceneV2, StickStyle, StickTheme } from '../../server/stick-reel';
 import type { BrollLook } from './Broll';
 import { ComedyDuo } from './ComedyDuo';
 import { Cinematic } from './Cinematic';
@@ -10,6 +10,7 @@ import { StickRig } from './StickRig';
 
 export type Word = { id: string; text: string; start: number; end: number };
 export type ReelProps = {
+  duoLook?: StickDuoLook;
   scenes: StickSceneV2[];
   words: Word[];
   duration: number;
@@ -93,6 +94,7 @@ export function Reel({
   style = 'classic',
   tracker = [],
   cast = [],
+  duoLook,
   setUrl,
   photoUrls = [],
   photoKinds = [],
@@ -101,7 +103,7 @@ export function Reel({
   brollLook,
 }: ReelProps) {
   useStickFonts();
-  if (style === 'vackachan-jithu' && scenes.length) return <ComedyDuo scenes={scenes} words={transcript} duration={duration} setUrl={setUrl} tracker={tracker} accent={accent} photoUrls={photoUrls} photoKinds={photoKinds} brollLook={brollLook} />;
+  if (style === 'vackachan-jithu' && scenes.length) return <ComedyDuo duoLook={duoLook} scenes={scenes} words={transcript} duration={duration} setUrl={setUrl} tracker={tracker} accent={accent} photoUrls={photoUrls} photoKinds={photoKinds} brollLook={brollLook} />;
   if (style === 'cinematic' && scenes.length) {
     return <Cinematic scenes={scenes} words={transcript} duration={duration} faces={faces} badge={badge} theme={theme} tracker={tracker} cast={cast} setUrl={setUrl} photoUrls={photoUrls} photoKinds={photoKinds} bare={bare} accent={accent} brollLook={brollLook} />;
   }

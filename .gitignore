@@ -16,3 +16,6 @@ dist-server/
 /assets/stick-reel/sweep.mp3
 __pycache__/
 *.pyc
+
+!/remotion/stick-reel/local/jagadish/
+!/remotion/stick-reel/local/cochin-haneefa/
