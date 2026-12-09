@@ -23,6 +23,12 @@ export function ContentPlanPage({ account, onToast }: { account: string; onToast
   useEffect(() => { void api.contentPlan(account).then(setData).catch((err) => setError(message(err))); }, [account]);
 
   const plan = data?.plan;
+  const labels = plan?.labels ?? {};
+  // The shared video types in this plan's own words (a doctor's "Tier list" instead of "Screen demo"); same ids and mix.
+  const videoTypes = (data?.videoTypes ?? []).map((type) => {
+    const own = plan?.videoTypes?.[type.id];
+    return own ? { ...type, label: own.label || type.label, detail: own.detail || type.detail } : type;
+  });
   const replace = (item: PlanItem) => setData((current) => current?.plan ? { ...current, plan: { ...current.plan, items: current.plan.items.map((entry) => entry.id === item.id ? item : entry) } } : current);
   const numbered = plan?.items.filter((item) => item.n) ?? [];
   const posted = numbered.filter((item) => item.status === 'posted').length;
@@ -44,7 +50,7 @@ export function ContentPlanPage({ account, onToast }: { account: string; onToast
             Next up: reel {next.n} · {next.series}</button>}
         </div>
         <details className="pr-card cp-strategy">
-          <summary><strong>The strategy</strong> <small className="muted">what worked, rules, what to say, money, tools to skip</small></summary>
+          <summary><strong>The strategy</strong> <small className="muted">{labels.strategy ?? 'what worked, rules, what to say, money, tools to skip'}</small></summary>
           {plan.sections.map((section) => (
             <details key={section.title} className="cp-sub"><summary>{section.title}</summary>
               <ul>{section.points.map((point) => <li key={point}>{point}</li>)}</ul></details>
@@ -52,12 +58,12 @@ export function ContentPlanPage({ account, onToast }: { account: string; onToast
           <details className="cp-sub"><summary>Rules every script follows</summary><ul>{plan.scriptRules.map((rule) => <li key={rule}>{rule}</li>)}</ul></details>
         </details>
         <details className="pr-card cp-strategy">
-          <summary><strong>Series and tools</strong> <small className="muted">{plan.series.length} free tools, best first</small></summary>
+          <summary><strong>{labels.series ?? 'Series and tools'}</strong> <small className="muted">{plan.series.length} {labels.seriesNote ?? 'free tools, best first'}</small></summary>
           {plan.series.map((series) => (
             <div key={series.name} className="cp-series">
               <strong>{series.name}: {series.tool}</strong>{series.status && <span className="pr-pill posted">{series.status}</span>}
               <small>{series.pain}</small>
-              <small className="muted">{[series.replaces && `Replaces ${series.replaces}`, series.licence].filter(Boolean).join(' · ')}</small>
+              <small className="muted">{[series.replaces && `Replaces ${series.replaces}`, series.licence, series.note].filter(Boolean).join(' · ')}</small>
             </div>
           ))}
         </details>
@@ -69,7 +75,7 @@ export function ContentPlanPage({ account, onToast }: { account: string; onToast
             <section key={phase.id} className="pr-section">
               <span className="pr-label">{phase.title}</span>
               {phase.note && <small className="muted">{phase.note}</small>}
-              {items.map((item) => <TopicCard key={item.id} item={item} account={data!.account} videoTypes={data!.videoTypes} lengths={data!.seconds}
+              {items.map((item) => <TopicCard key={item.id} item={item} account={data!.account} videoTypes={videoTypes} lengths={data!.seconds} labels={labels}
                 open={open === item.id} onToggle={() => setOpen(open === item.id ? '' : item.id)} onSaved={replace} onToast={onToast} />)}
             </section>
           );
@@ -79,8 +85,8 @@ export function ContentPlanPage({ account, onToast }: { account: string; onToast
   );
 }
 
-function TopicCard({ item, account, videoTypes, lengths, open, onToggle, onSaved, onToast }: {
-  item: PlanItem; account: string; videoTypes: VideoType[]; lengths: number[]; open: boolean; onToggle: () => void; onSaved: (item: PlanItem) => void; onToast: (text: string) => void;
+function TopicCard({ item, account, videoTypes, lengths, labels, open, onToggle, onSaved, onToast }: {
+  item: PlanItem; account: string; videoTypes: VideoType[]; lengths: number[]; labels: NonNullable<ContentPlan['labels']>; open: boolean; onToggle: () => void; onSaved: (item: PlanItem) => void; onToast: (text: string) => void;
 }) {
   const [notes, setNotes] = useState(item.notes ?? '');
   const [videoType, setVideoType] = useState(item.videoType ?? videoTypes[0]?.id ?? 'story');
@@ -111,7 +117,7 @@ function TopicCard({ item, account, videoTypes, lengths, open, onToggle, onSaved
       </button>
       {open && <>
         <dl className="cp-facts">
-          {item.tool && <><dt>Tool</dt><dd>{item.tool}</dd></>}
+          {item.tool && <><dt>{labels.tool ?? 'Tool'}</dt><dd>{item.tool}</dd></>}
           {item.business && <><dt>Example</dt><dd>{item.business === 'any' ? 'any business' : `${item.business} (only an example; it speaks to every business)`}</dd></>}
           {item.signal && <><dt>Show</dt><dd>{item.signal}</dd></>}
           {item.say?.length ? <><dt>Say</dt><dd>{item.say.join(' · ')}</dd></> : null}
@@ -127,7 +133,7 @@ function TopicCard({ item, account, videoTypes, lengths, open, onToggle, onSaved
           <div className="pr-chips">{lengths.map((value) => <button key={value} type="button" className={`pr-chip${seconds === value ? ' on' : ''}`} onClick={() => setSeconds(value)}>{value} s</button>)}</div>
         </div>
         <label className="pr-field">Your corrections
-          <textarea rows={3} value={notes} maxLength={2000} placeholder="e.g. Use a dental clinic as the example. Mention the ₹3,000 a month WhatsApp tool most businesses pay now."
+          <textarea rows={3} value={notes} maxLength={2000} placeholder={labels.notes ?? 'e.g. Use a dental clinic as the example. Mention the ₹3,000 a month WhatsApp tool most businesses pay now.'}
             onChange={(e) => setNotes(e.target.value)} onBlur={() => { if (changed) void save({ notes, videoType, seconds }, 'Saving…'); }} />
           <small>Saved with the topic. The script follows these first.</small>
         </label>

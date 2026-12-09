@@ -26,9 +26,15 @@ export type ContentPlan = {
   sections: Array<{ title: string; points: string[] }>;
   /** Rules every script follows (go into every brief). */
   scriptRules: string[];
-  series: Array<{ name: string; tool: string; pain: string; replaces?: string; licence?: string; status?: string }>;
+  series: Array<{ name: string; tool: string; pain: string; replaces?: string; licence?: string; note?: string; status?: string }>;
   phases: Array<{ id: string; title: string; note?: string }>;
   items: PlanItem[];
+  /** Who the reels speak to (goes into every brief). Missing = business owners of every kind (Ananthu's plan). */
+  audience?: string;
+  /** The plan's own wording for the shared video types (same ids and reel mix), e.g. "Tier list" for a doctor. */
+  videoTypes?: Record<string, { label?: string; detail?: string; scriptHint?: string }>;
+  /** The plan page's headings for a niche that has treatments, not tools. */
+  labels?: { strategy?: string; series?: string; seriesNote?: string; tool?: string; notes?: string };
 };
 
 /** Video types for "My face + my voice" reels: a script style plus the hybrid reel's mix (face, stick scenes, pictures). */
@@ -98,7 +104,7 @@ export async function updatePlanItem(workspaceId: string, itemId: string, body: 
 /** "One inbox 3" → "One inbox": the parts of one series share this. */
 export const seriesGroup = (series: string) => series.replace(/\s+\d+$/, '').trim().toLowerCase();
 
-/** Who the reels speak to: every kind of business, not only shops (owner, 2026-12-09). */
+/** Who the reels speak to, unless the plan says (Ananthu's): every kind of business, not only shops (owner, 2026-12-09). */
 const AUDIENCE = 'Speak to owners of any business (shops, clinics, restaurants, offices, agencies, institutes, distributors), never only shops. Do not invent a business name, a person\'s name or a town unless the corrections or the earlier parts below give one.';
 
 /**
@@ -113,7 +119,7 @@ export function planContext(plan: ContentPlan, item: PlanItem, budget = 1200): s
   const out: string[] = [];
   if (parts.length) {
     const each = Math.max(200, Math.floor(budget / parts.length));
-    out.push(`Earlier parts of this series (keep the same example business, names and facts; continue the story, don't repeat it):\n${parts.map((entry) =>
+    out.push(`Earlier parts of this series (keep the same example, names and facts; continue the story, don't repeat it):\n${parts.map((entry) =>
       `- ${entry.n ? `Reel ${entry.n}` : entry.series} "${entry.script!.title}": ${entry.script!.lines.join(' ')}`.slice(0, each)).join('\n')}`);
   }
   const others = done.filter((entry) => seriesGroup(entry.series) !== group).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 5);
@@ -121,15 +127,23 @@ export function planContext(plan: ContentPlan, item: PlanItem, budget = 1200): s
   return out;
 }
 
+/** A shared video type in the plan's own words (label, detail, script hint); the reel mix stays the shared one. */
+export function planVideoType(plan: Pick<ContentPlan, 'videoTypes'>, type: VideoType): VideoType {
+  const own = plan.videoTypes?.[type.id];
+  if (!own) return type;
+  return { ...type, label: own.label?.trim() || type.label, detail: own.detail?.trim() || type.detail, scriptHint: own.scriptHint?.trim() || type.scriptHint };
+}
+
 /** The concept handed to the script writer (max 3000 characters: the hook and the corrections always fit). */
-export function buildBrief(plan: ContentPlan, item: PlanItem, type: VideoType, seconds: number): string {
+export function buildBrief(plan: ContentPlan, item: PlanItem, shared: VideoType, seconds: number): string {
+  const type = planVideoType(plan, shared);
   const head = [
     `${item.n ? `Reel ${item.n}` : 'A reel'} of ${plan.title}. Series: ${item.series}${item.tool ? ` (${item.tool})` : ''}.`,
     `Hook idea: ${item.hook}`,
     item.business && item.business !== 'any' ? `Example business (only if it helps and no earlier part of this series already set one; the message is for every business): ${item.business}` : '',
     item.signal ? `Show on screen: ${item.signal}` : '',
     `Video type: ${type.label}. ${type.scriptHint} About ${seconds} seconds.`,
-    AUDIENCE,
+    plan.audience?.trim() || AUDIENCE,
   ].filter(Boolean);
   const notes = item.notes?.trim() ? [`Owner's corrections (follow these first, over everything below): ${item.notes.trim()}`] : [];
   const say = item.say?.length ? [`Say honestly on camera: ${item.say.join(' / ')}`] : [];

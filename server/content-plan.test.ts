@@ -21,13 +21,23 @@ test('brief: hook, business, video type, honest lines and rules; corrections com
   assert.doesNotMatch(buildBrief(plan, { ...item, business: 'any' }, VIDEO_TYPES[0], 60), /Example business/);
 });
 
+test("brief: a plan's own audience and video-type wording replace the business defaults", () => {
+  const doctor: ContentPlan = { ...plan, audience: 'Speak to patients and parents.', videoTypes: { demo: { label: 'Tier list', scriptHint: 'Rank 4 options C to S.' } } };
+  const brief = buildBrief(doctor, item, VIDEO_TYPES.find((type) => type.id === 'demo')!, 60);
+  assert.match(brief, /Video type: Tier list\. Rank 4 options C to S\. About 60 seconds\./);
+  assert.match(brief, /Speak to patients and parents\./);
+  assert.doesNotMatch(brief, /any business/);
+  // A type the plan doesn't rename keeps the shared wording.
+  assert.match(buildBrief(doctor, item, VIDEO_TYPES[0], 60), /Video type: Owner story\./);
+});
+
 test('brief: later parts of a series get the earlier scripts; other series only by title', () => {
   const part1: PlanItem = { ...item, id: 'r15', n: 15, series: 'One inbox 1', status: 'posted', updatedAt: '2026-12-01', script: { title: 'Rani lost a bride', lines: ['Rani of Nila Silks waited 6 hours.', 'One inbox fixed it.'] } };
   const other: PlanItem = { ...item, id: 'r14', n: 14, series: 'Deadline', status: 'posted', updatedAt: '2026-12-02', script: { title: 'WhatsApp rupee billing', lines: ['From 1 January…'] } };
   const later: PlanItem = { ...item, id: 'r17', n: 17, series: 'One inbox 3', status: 'posted', updatedAt: '2026-12-03', script: { title: 'Future part', lines: ['Not yet.'] } };
   const part2: PlanItem = { ...item, id: 'r16', n: 16, series: 'One inbox 2', status: 'todo' };
   const brief = buildBrief({ ...plan, items: [other, part1, part2, later] }, part2, VIDEO_TYPES[0], 60);
-  assert.match(brief, /Earlier parts of this series.*same example business/);
+  assert.match(brief, /Earlier parts of this series.*same example, names and facts/);
   assert.match(brief, /Reel 15 "Rani lost a bride": Rani of Nila Silks waited 6 hours\./);
   assert.doesNotMatch(brief, /Not yet\./); // a later part is not "earlier"
   assert.match(brief, /other series.*"WhatsApp rupee billing"/);

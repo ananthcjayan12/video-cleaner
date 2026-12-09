@@ -1,0 +1,734 @@
+{
+ "title": "Dr Pooja · treatments people know",
+ "goal": "Grow @drpoojasatheesh by making reels about treatments lots of people have had or will need (as the crowns reel did), and, every few reels, a focused reel on a high-value treatment so she is seen as the specialist for it.",
+ "audience": "Speak to patients, parents and families in Kerala, first person as the doctor. The viewer has had this treatment, is about to get it, or has a parent or child who needs it. Never talk about marketing or getting patients, and don't invent a patient's name or town.",
+ "labels": {
+  "strategy": "why crowns worked, the two kinds of reels, rules, what not to say",
+  "series": "Treatments",
+  "seriesNote": "treatments, most relatable first",
+  "tool": "Treatment",
+  "notes": "e.g. We don't do implants here, skip it. Or: mention that most patients ask this on the first visit."
+ },
+ "videoTypes": {
+  "story": {
+   "label": "Patient story",
+   "detail": "Stick figures act out a patient's moment (pain at night, the chair, after), you explain.",
+   "scriptHint": "Tell it through one everyday patient moment the viewer has lived (pain at night, the chair, the day after), then the doctor explains what is really happening and what to do."
+  },
+  "talk": {
+   "label": "Talking to camera",
+   "detail": "Mostly your face, like explaining to a patient in the chair.",
+   "scriptHint": "Direct to camera, like explaining to a patient sitting in the chair. Short spoken sentences, one clear answer."
+  },
+  "demo": {
+   "label": "Tier list",
+   "detail": "Rank 3–5 options C → S with a picture of each (the crowns reel's format).",
+   "scriptHint": "Tier list like the crowns reel: rank 3 to 5 options from C to S tier, each with one real plus and one downside the viewer can see or feel, then a twist (the top tier isn't right for everyone) and how the doctor actually decides."
+  },
+  "photo": {
+   "label": "Clinic photo story",
+   "detail": "Realistic clinic and patient photos instead of stick figures.",
+   "scriptHint": "Tell it with realistic scenes a photo can show: the clinic chair, an X-ray on screen, a patient at home, a family at the table. No cartoon actions."
+  },
+  "versus": {
+   "label": "Myth vs truth",
+   "detail": "What people believe vs what really happens.",
+   "scriptHint": "Contrast format: what people believe about this treatment vs what really happens in the chair, one belief at a time, with a simple reason the viewer can repeat."
+  }
+ },
+ "sections": [
+  {
+   "title": "Why the crowns reel won",
+   "points": [
+    "Crowns are a treatment lots of people have had, are about to get, or have seen on a parent. The viewer thinks \"this is about my tooth\", so they keep watching and share it.",
+    "So pick the treatment first, by how many viewers have had it, then pick the format.",
+    "The tier list (C → S, then \"S tier isn't right for every tooth\") showed honest judgement, which builds trust.",
+    "Numbers (views, saves, shares, follows) aren't recorded here yet. Add them when you can, so we learn which kind of reel actually brings followers."
+   ]
+  },
+  {
+   "title": "Two kinds of reels",
+   "points": [
+    "Reach reels (marked reach): treatments almost everyone has had, like root canals, fillings, scaling, extractions, sensitivity and kids' teeth. They bring followers and get shared.",
+    "Specialist reels (marked high-value): implants, braces and aligners, crowns, smile fixes, full-mouth options. They go deeper and show how she decides, so people who need that treatment see her as the one to go to.",
+    "Rhythm: reach and specialist take turns, never 3 specialist reels in a row. About 14 of the 31 are specialist reels, so one comes every second or third reel.",
+    "Each high-value treatment comes back as a series (Missing tooth 1–4, Braces 1–3, Crowns 1–3, Root canal 1–4), so one treatment keeps showing up and becomes 'hers'.",
+    "Keep only treatments the clinic actually does. Skip any topic that doesn't fit."
+   ]
+  },
+  {
+   "title": "What makes them travel",
+   "points": [
+    "First line speaks to the person who has had it: \"Root canal ചെയ്തിട്ടുണ്ടോ?\", or a moment they lived.",
+    "Give one thing the viewer can check in their own mouth or a mirror (the black line at a crown, gaps after scaling, bleeding when brushing).",
+    "End with save, plus send it to someone who needs it (Amma, a friend who just had a root canal, a parent with kids).",
+    "Ask \"What should I rank next?\". The most-requested comment becomes a later reel.",
+    "Follow-ups on a treatment that did well go up soon (\"you asked…\"); that is how viewers become followers."
+   ]
+  },
+  {
+   "title": "What not to say (doctor's ethics)",
+   "points": [
+    "No \"best clinic\", no guarantees, no discounts or offers, no criticising other dentists.",
+    "Prices only as a rough range, and only if Pooja wants to; never as an offer.",
+    "Real patients' photos or stories only with their consent.",
+    "Always: \"it depends on your tooth; get it checked\". That is honest, and it brings people in."
+   ]
+  }
+ ],
+ "scriptRules": [
+  "The topic is a treatment the viewer has had or will need; line 1 speaks to that person or a moment they lived.",
+  "Talk as Dr Pooja, first person, to patients and families; warm, honest, a little playful.",
+  "Give at least one thing the viewer can see or feel in their own mouth.",
+  "Rank or compare honestly: one real plus and one real downside for each option, then how she actually decides (tooth, bite, age, health, budget).",
+  "No guarantees, \"best clinic\", offers, prices as offers or criticising other dentists; say \"it depends, get it checked\" where true.",
+  "End with save, plus send it to someone who has had or needs this treatment."
+ ],
+ "series": [
+  {
+   "name": "Crowns",
+   "tool": "Crowns (1–3)",
+   "pain": "Which crown, how long it lasts, crown after root canal",
+   "note": "high-value · the winning reel",
+   "status": "1 posted"
+  },
+  {
+   "name": "Root canal",
+   "tool": "Root canal (1–4)",
+   "pain": "The most feared treatment; pain after, single vs multiple sitting, breaking",
+   "note": "reach + high-value"
+  },
+  {
+   "name": "Missing tooth",
+   "tool": "Implants, bridge, denture (1–4)",
+   "pain": "A gap people live with for years; parents' missing teeth",
+   "note": "high-value"
+  },
+  {
+   "name": "Braces",
+   "tool": "Braces and aligners (1–3)",
+   "pain": "Parents deciding for a child; adults wanting straight teeth",
+   "note": "high-value"
+  },
+  {
+   "name": "Smile",
+   "tool": "Bonding, veneers (1–2)",
+   "pain": "Chipped, gapped or stained front teeth",
+   "note": "high-value"
+  },
+  {
+   "name": "Dentures and full mouth",
+   "tool": "Dentures, implant-supported options",
+   "pain": "Slipping dentures; many teeth missing",
+   "note": "high-value"
+  },
+  {
+   "name": "Everyday",
+   "tool": "Fillings, scaling, sensitivity, extraction, gums, kids, whitening",
+   "pain": "Things almost everyone has had or felt",
+   "note": "reach"
+  }
+ ],
+ "phases": [
+  {
+   "id": "p1",
+   "title": "Reels 1–11: treatments everyone knows",
+   "note": "Builds on crowns."
+  },
+  {
+   "id": "p2",
+   "title": "Reels 12–21: going deeper on the high-value ones",
+   "note": "Specialist and reach reels take turns."
+  },
+  {
+   "id": "p3",
+   "title": "Reels 22–31: Kerala everyday + the specialist series continue"
+  },
+  {
+   "id": "bank",
+   "title": "Topic bank (swap in any time)",
+   "note": "Ready topics for when one series does well or a slot needs a change."
+  }
+ ],
+ "items": [
+  {
+   "id": "r1",
+   "phase": "p1",
+   "series": "Crowns 1",
+   "tool": "Crowns",
+   "hook": "Ranking dental crowns: metal, PFM, zirconia, E-max. Which fits your tooth",
+   "signal": "The 4 crowns on a C/B/A/S tier board",
+   "hookType": "high-value",
+   "videoType": "demo",
+   "status": "posted",
+   "n": 1,
+   "projectId": "5ceccdcb",
+   "script": {
+    "title": "Ranking Dental Crowns: Which Fits Your Tooth",
+    "lines": [
+     "Crown ഇടാൻ വരുമ്പോൾ ഞാൻ ചോദിക്കും, ഏത് crown വേണം?",
+     "മിക്ക patients-ഉം പറയും, Doctor-ന് ഇഷ്ടമുള്ളത് മതി.",
+     "അതുകൊണ്ട് ഇന്ന് ഞാൻ 4 crowns-നെ rank ചെയ്യാം.",
+     "Metal crown, C tier.",
+     "ചവയ്ക്കാൻ നല്ല strength-ഉണ്ട്, budget-ഉം കുറവാണ്.",
+     "പക്ഷേ ചിരിക്കുമ്പോൾ ഒരു വെള്ളിപ്പല്ല് തിളങ്ങി നിൽക്കും.",
+     "Metal allergy ഉള്ളവർക്ക് gums-ൽ irritation വരാനും സാധ്യതയുണ്ട്.",
+     "PFM crown, B tier.",
+     "അകത്ത് metal, പുറത്ത് പല്ലിന്റെ നിറമുള്ള porcelain.",
+     "Affordable ആണ്, പക്ഷേ കാലം കഴിയുമ്പോൾ gum line-ൽ കറുത്ത വര കാണാം.",
+     "Zirconia crown, A tier.",
+     "നല്ല strength-ഉം natural look-ഉം ഒരുമിച്ച് കിട്ടും.",
+     "കട്ടിയുള്ള ഉപ്പേരി ചവയ്ക്കുന്ന പിൻപല്ലുകൾക്ക് long term-ൽ നല്ല option.",
+     "E-max crown, S tier.",
+     "സ്വന്തം പല്ല് പോലെ വെളിച്ചം കടത്തിവിടുന്ന ceramic ആണിത്.",
+     "മുൻപല്ലിൽ ഇട്ടാൽ ചിരിക്കുമ്പോൾ വ്യത്യാസം കണ്ടുപിടിക്കാൻ പാടാണ്.",
+     "പക്ഷേ ഒരു twist ഉണ്ട്.",
+     "S tier എന്നാൽ എല്ലാ പല്ലിനും S tier എന്നല്ല.",
+     "ശക്തമായി കടിക്കുന്ന പിൻപല്ലിന് ഞാൻ പലപ്പോഴും Zirconia ആണ് suggest ചെയ്യുന്നത്.",
+     "ഏത് പല്ല്, നിങ്ങളുടെ കടി, budget, ഇതെല്ലാം നോക്കിയാണ് ശരിയായ crown തീരുമാനിക്കുന്നത്.",
+     "Crown ഇടുന്നതിന് മുൻപ് ഈ reel ഒന്ന് save ചെയ്തോളൂ."
+    ]
+   }
+  },
+  {
+   "id": "r2",
+   "phase": "p1",
+   "series": "Root canal 1",
+   "tool": "Root canal",
+   "hook": "A badly decayed tooth: ranking the 4 choices (leave it, pull it, root canal, root canal + crown)",
+   "signal": "Tier board; the tooth getting worse when left",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 2,
+   "say": [
+    "Which one fits depends on the X-ray; get it checked"
+   ]
+  },
+  {
+   "id": "r3",
+   "phase": "p1",
+   "series": "Fillings 1",
+   "tool": "Fillings",
+   "hook": "Ranking filling types: silver, GIC, tooth-coloured composite, inlay",
+   "signal": "Each filling in a real tooth photo, on the tier board",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 3,
+   "say": [
+    "Old silver fillings that are fine don't need replacing just for looks"
+   ]
+  },
+  {
+   "id": "r4",
+   "phase": "p1",
+   "series": "Crowns 2",
+   "tool": "Crowns",
+   "hook": "You got a crown: how long it lasts, and 3 habits that make it fail early",
+   "signal": "Crown edge, the black line at the gum, a cracked crown",
+   "hookType": "high-value",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 4,
+   "say": [
+    "Crowns don't last forever; how long depends on the tooth, bite and care"
+   ]
+  },
+  {
+   "id": "r5",
+   "phase": "p1",
+   "series": "Scaling",
+   "tool": "Cleaning / scaling",
+   "hook": "\"Scaling loosens your teeth\": what really happens in the chair",
+   "signal": "Tartar before and after; the gaps that tartar was hiding",
+   "hookType": "reach",
+   "videoType": "versus",
+   "status": "todo",
+   "n": 5,
+   "say": [
+    "The gaps you notice after scaling were hidden by tartar, not made by it"
+   ]
+  },
+  {
+   "id": "r6",
+   "phase": "p1",
+   "series": "Missing tooth 1",
+   "tool": "Implants / bridge / denture",
+   "hook": "A tooth is missing: ranking the 4 choices (leave the gap, denture, bridge, implant)",
+   "signal": "Tier board; teeth drifting into a gap left empty",
+   "hookType": "high-value",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 6,
+   "say": [
+    "Not everyone is ready for an implant: bone, gums and sugar levels are checked first"
+   ]
+  },
+  {
+   "id": "r7",
+   "phase": "p1",
+   "series": "Wisdom tooth",
+   "tool": "Wisdom tooth removal",
+   "hook": "Wisdom tooth: when I remove it and when I leave it alone",
+   "signal": "X-ray of a straight vs a stuck (impacted) wisdom tooth",
+   "hookType": "reach",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 7,
+   "say": [
+    "Not every wisdom tooth has to come out"
+   ]
+  },
+  {
+   "id": "r8",
+   "phase": "p1",
+   "series": "Root canal 2",
+   "tool": "Root canal",
+   "hook": "Pain after a root canal: what is normal, and what means come back",
+   "signal": "A day 1 / day 3 / day 7 timeline",
+   "hookType": "reach",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 8,
+   "say": [
+    "If pain or swelling grows after a few days, see your dentist"
+   ]
+  },
+  {
+   "id": "r9",
+   "phase": "p1",
+   "series": "Kids 1",
+   "tool": "Kids' fillings",
+   "hook": "\"Milk teeth fall out anyway, so why fill them?\"",
+   "signal": "A child's decayed milk tooth and the adult tooth growing under it",
+   "hookType": "reach",
+   "videoType": "versus",
+   "status": "todo",
+   "n": 9
+  },
+  {
+   "id": "r10",
+   "phase": "p1",
+   "series": "Braces 1",
+   "tool": "Braces / aligners",
+   "hook": "Ranking braces: metal, ceramic, self-ligating, clear aligners",
+   "signal": "The 4 on the tier board",
+   "hookType": "high-value",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 10,
+   "say": [
+    "Aligners only work if worn about 22 hours a day"
+   ]
+  },
+  {
+   "id": "r11",
+   "phase": "p1",
+   "series": "Sensitivity",
+   "tool": "Sensitivity",
+   "hook": "Cold water hurts your teeth? 4 causes, from easy fix to serious",
+   "signal": "Cold water, ice cream, a worn tooth edge, a receding gum",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 11
+  },
+  {
+   "id": "r12",
+   "phase": "p2",
+   "series": "Missing tooth 2",
+   "tool": "Implants / bridge",
+   "hook": "Implant or bridge: which one I choose for which patient",
+   "signal": "A bridge that needs the side teeth cut vs an implant on its own",
+   "hookType": "high-value",
+   "videoType": "versus",
+   "status": "todo",
+   "n": 12,
+   "say": [
+    "Each has a place; it depends on the teeth beside the gap and the bone"
+   ]
+  },
+  {
+   "id": "r13",
+   "phase": "p2",
+   "series": "Gums 1",
+   "tool": "Gum treatment",
+   "hook": "Gums bleed when you brush? Ranking gum problems from mild to serious",
+   "signal": "Healthy gum → gingivitis → periodontitis → a loose tooth",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 13,
+   "say": [
+    "Early bleeding gums are reversible; late gum disease is not"
+   ]
+  },
+  {
+   "id": "r14",
+   "phase": "p2",
+   "series": "Dentures 1",
+   "tool": "Dentures",
+   "hook": "Your parent's denture keeps slipping? 4 fixes, ranked",
+   "signal": "Adhesive, reline, new denture, implant-supported denture on the tier board",
+   "hookType": "high-value",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 14,
+   "say": [
+    "Adhesive is a stop-gap, not a fix"
+   ]
+  },
+  {
+   "id": "r15",
+   "phase": "p2",
+   "series": "Whitening",
+   "tool": "Teeth whitening",
+   "hook": "Ranking ways to whiten teeth: charcoal, baking soda, whitening paste, strips, clinic whitening",
+   "signal": "The 5 on the tier board",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 15,
+   "say": [
+    "Charcoal and baking soda can wear the enamel",
+    "Whitening doesn't change the colour of crowns or fillings"
+   ]
+  },
+  {
+   "id": "r16",
+   "phase": "p2",
+   "series": "Smile 1",
+   "tool": "Bonding / veneers / crowns",
+   "hook": "Front tooth chipped, gapped or stained? Ranking the fixes: bonding, veneer, crown, braces",
+   "signal": "A front-tooth before/after illustration for each",
+   "hookType": "high-value",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 16
+  },
+  {
+   "id": "r17",
+   "phase": "p2",
+   "series": "Root canal 3",
+   "tool": "Root canal",
+   "hook": "Single-sitting or multiple-sitting root canal: which is right for your tooth",
+   "signal": "One visit vs several visits",
+   "hookType": "reach",
+   "videoType": "versus",
+   "status": "todo",
+   "n": 17,
+   "say": [
+    "Infection and swelling decide this, not which is quicker"
+   ]
+  },
+  {
+   "id": "r18",
+   "phase": "p2",
+   "series": "Missing tooth 3",
+   "tool": "Implants",
+   "hook": "Who should NOT get an implant (yet)",
+   "signal": "Smoking, uncontrolled sugar, thin bone, active gum disease",
+   "hookType": "high-value",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 18,
+   "say": [
+    "These are often fixable first; then the implant"
+   ]
+  },
+  {
+   "id": "r19",
+   "phase": "p2",
+   "series": "Extraction",
+   "tool": "Tooth removal",
+   "hook": "Just had a tooth pulled? 5 things not to do today",
+   "signal": "Straw, spitting, smoking, hot food, poking the spot",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 19
+  },
+  {
+   "id": "r20",
+   "phase": "p2",
+   "series": "Braces 2",
+   "tool": "Braces",
+   "hook": "The right age for a first braces check is earlier than most parents think",
+   "signal": "A child's jaw growing: what can be guided early",
+   "hookType": "high-value",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 20,
+   "say": [
+    "Not every child needs early treatment; a check decides"
+   ]
+  },
+  {
+   "id": "r21",
+   "phase": "p2",
+   "series": "Crowns 3",
+   "tool": "Crowns",
+   "hook": "After a root canal: when you need a crown and when you don't",
+   "signal": "A back tooth after root canal cracking vs a front tooth that is fine",
+   "hookType": "reach",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 21
+  },
+  {
+   "id": "r22",
+   "phase": "p3",
+   "series": "Kerala food",
+   "tool": "Food and cavities",
+   "hook": "Ranking Kerala snacks for your teeth: ഉപ്പേരി, halwa, chaya + biscuit, നെല്ലിക്ക, sugarcane",
+   "signal": "The snacks on the tier board",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 22
+  },
+  {
+   "id": "r23",
+   "phase": "p3",
+   "series": "Old habits",
+   "tool": "Home care",
+   "hook": "Ranking old ways to clean teeth: ഉമിക്കരി, neem stick, salt, finger brushing, toothbrush",
+   "signal": "The 5 on the tier board",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 23,
+   "say": [
+    "Rough powders can wear enamel"
+   ]
+  },
+  {
+   "id": "r24",
+   "phase": "p3",
+   "series": "Missing tooth 4",
+   "tool": "Implants",
+   "hook": "Implant day: what actually happens in the chair, and does it hurt?",
+   "signal": "Step by step: numbing, the post, healing, the crown",
+   "hookType": "high-value",
+   "videoType": "story",
+   "status": "todo",
+   "n": 24,
+   "say": [
+    "It is done under local anaesthesia; healing takes a few months before the final tooth"
+   ]
+  },
+  {
+   "id": "r25",
+   "phase": "p3",
+   "series": "Braces 3",
+   "tool": "Clear aligners",
+   "hook": "Clear aligners: who they work for, and who they don't",
+   "signal": "Mild crowding vs a severe bite problem",
+   "hookType": "high-value",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 25,
+   "say": [
+    "Aligners only work if worn about 22 hours a day"
+   ]
+  },
+  {
+   "id": "r26",
+   "phase": "p3",
+   "series": "Kids 2",
+   "tool": "Kids' habits",
+   "hook": "Thumb sucking, mouth breathing, bottle at night: which ones change your child's teeth",
+   "signal": "The 3 habits ranked",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 26
+  },
+  {
+   "id": "r27",
+   "phase": "p3",
+   "series": "Full mouth",
+   "tool": "Full-mouth options",
+   "hook": "Many teeth missing? Ranking full-mouth options: complete denture, implant-supported denture, fixed implant teeth",
+   "signal": "The 3 on the tier board",
+   "hookType": "high-value",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 27,
+   "say": [
+    "Which one is possible depends on bone, health and budget; a check decides"
+   ]
+  },
+  {
+   "id": "r28",
+   "phase": "p3",
+   "series": "Root canal 4",
+   "tool": "Root canal",
+   "hook": "Why a root-canal tooth can still break",
+   "signal": "A hollowed back tooth cracking under a hard bite",
+   "hookType": "high-value",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 28
+  },
+  {
+   "id": "r29",
+   "phase": "p3",
+   "series": "Bad breath",
+   "tool": "Bad breath",
+   "hook": "Bad breath even after brushing? 4 causes, ranked",
+   "signal": "Tongue, gums, a hidden cavity, the stomach",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo",
+   "n": 29
+  },
+  {
+   "id": "r30",
+   "phase": "p3",
+   "series": "Smile 2",
+   "tool": "Veneers",
+   "hook": "Veneers: what they are, and who shouldn't get them",
+   "signal": "A thin shell on the front of the tooth; grinding and gum problems",
+   "hookType": "high-value",
+   "videoType": "talk",
+   "status": "todo",
+   "n": 30,
+   "say": [
+    "Veneers usually need some enamel shaved; that can't be undone"
+   ]
+  },
+  {
+   "id": "r31",
+   "phase": "p3",
+   "series": "Fillings 2",
+   "tool": "Fillings",
+   "hook": "You have a silver filling: should you replace it?",
+   "signal": "An old silver filling: fine vs cracked or leaking at the edge",
+   "hookType": "reach",
+   "videoType": "versus",
+   "status": "todo",
+   "n": 31,
+   "say": [
+    "A sound silver filling doesn't need replacing just for looks"
+   ]
+  },
+  {
+   "id": "b1",
+   "phase": "bank",
+   "series": "Grinding",
+   "tool": "Night guard",
+   "hook": "You grind your teeth at night? The signs you can check in the mirror",
+   "signal": "Flat worn edges, jaw pain in the morning",
+   "hookType": "high-value",
+   "videoType": "talk",
+   "status": "todo"
+  },
+  {
+   "id": "b2",
+   "phase": "bank",
+   "series": "Toothbrush",
+   "tool": "Home care",
+   "hook": "Ranking toothbrushes: hard, medium, soft, electric",
+   "signal": "Tier board",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo"
+  },
+  {
+   "id": "b3",
+   "phase": "bank",
+   "series": "Mouthwash",
+   "tool": "Home care",
+   "hook": "Ranking mouthwash: daily use, alcohol, herbal, prescribed",
+   "signal": "Tier board",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo"
+  },
+  {
+   "id": "b4",
+   "phase": "bank",
+   "series": "Diabetes",
+   "tool": "Gum treatment",
+   "hook": "Diabetes and your gums: the link most people don't know",
+   "signal": "Sugar levels and bleeding gums",
+   "hookType": "high-value",
+   "videoType": "talk",
+   "status": "todo"
+  },
+  {
+   "id": "b5",
+   "phase": "bank",
+   "series": "Pregnancy",
+   "tool": "Check-ups",
+   "hook": "Pregnant: which dental treatment is safe, and when",
+   "signal": "A trimester timeline",
+   "hookType": "reach",
+   "videoType": "talk",
+   "status": "todo",
+   "say": [
+    "Tell your dentist you are pregnant"
+   ]
+  },
+  {
+   "id": "b6",
+   "phase": "bank",
+   "series": "Broken tooth",
+   "tool": "Emergency",
+   "hook": "A tooth broke or got knocked out: the first 30 minutes",
+   "signal": "Keep it in milk, come in fast",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo"
+  },
+  {
+   "id": "b7",
+   "phase": "bank",
+   "series": "X-ray",
+   "tool": "Check-ups",
+   "hook": "\"Dental X-ray is dangerous?\" How much radiation it really is",
+   "signal": "Comparison with everyday exposure",
+   "hookType": "reach",
+   "videoType": "versus",
+   "status": "todo"
+  },
+  {
+   "id": "b8",
+   "phase": "bank",
+   "series": "Gaps",
+   "tool": "Bonding / braces",
+   "hook": "Gap between your front teeth: ranking the fixes",
+   "signal": "Bonding, veneers, braces, aligners",
+   "hookType": "high-value",
+   "videoType": "demo",
+   "status": "todo"
+  },
+  {
+   "id": "b9",
+   "phase": "bank",
+   "series": "Braces care",
+   "tool": "Braces",
+   "hook": "Braces on: ranking foods from safe to \"please don't\"",
+   "signal": "Tier board",
+   "hookType": "reach",
+   "videoType": "demo",
+   "status": "todo"
+  },
+  {
+   "id": "b10",
+   "phase": "bank",
+   "series": "Pan and smoking",
+   "tool": "Gum treatment",
+   "hook": "Smoking, pan, tobacco: what they do to your gums",
+   "signal": "Stains, gums, a white patch to watch for",
+   "hookType": "reach",
+   "videoType": "talk",
+   "status": "todo",
+   "say": [
+    "A white or red patch that doesn't heal in 2 weeks needs a check"
+   ]
+  }
+ ]
+}
