@@ -171,6 +171,10 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (pathname === '/api/projects/select' && method === 'POST') return { allowed: true };
   // Stick studio: the server lets a member in only when the owner allowed stick reels for their account.
   if (/^\/api\/stick\/[a-z-]+(\/[^/]+){0,2}$/.test(pathname) && ['GET', 'PUT', 'POST'].includes(method)) return { allowed: true };
+  // Their own content plan (Pooja's): the same stick-studio check keeps a member to their own account.
+  if (pathname === '/api/content-plan' && method === 'GET') return { allowed: true };
+  if (/^\/api\/content-plan\/items\/[^/]+$/.test(pathname) && method === 'PUT') return { allowed: true };
+  if (/^\/api\/content-plan\/items\/[^/]+\/brief$/.test(pathname) && method === 'GET') return { allowed: true };
   const match = pathname.match(/^\/api\/projects\/([^/]+)(\/.*)?$/);
   if (!match) return { allowed: false };
   const projectId = decodeURIComponent(match[1]); const rest = match[2] ?? '';

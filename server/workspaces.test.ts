@@ -87,11 +87,13 @@ test('customers reach only their own reel routes', () => {
   const ok = (method: string, url: string) => memberRoute(method, url).allowed;
   for (const [method, url] of [['GET', '/api/me'], ['POST', '/api/uploads'], ['PUT', '/api/uploads/abc'], ['GET', '/api/projects'], ['POST', '/api/projects/select'],
     ['POST', '/api/projects/p1/auto'], ['GET', '/api/projects/p1/auto'], ['POST', '/api/projects/p1/auto/review'], ['POST', '/api/projects/p1/auto/stop'],
-    ['PUT', '/api/projects/p1/auto/package'], ['GET', '/api/projects/p1/auto/frames/3'], ['GET', '/api/projects/p1/exports/reel.mp4?inline=1'], ['DELETE', '/api/projects/p1']]) {
+    ['PUT', '/api/projects/p1/auto/package'], ['GET', '/api/projects/p1/auto/frames/3'], ['GET', '/api/projects/p1/exports/reel.mp4?inline=1'], ['DELETE', '/api/projects/p1'],
+    ['GET', '/api/content-plan?as=x'], ['PUT', '/api/content-plan/items/r2'], ['GET', '/api/content-plan/items/r2/brief?type=demo']]) {
     assert.equal(ok(method, url), true, `${method} ${url}`);
   }
   for (const [method, url] of [['GET', '/api/settings'], ['PUT', '/api/settings'], ['GET', '/api/admin/workspaces'], ['POST', '/api/projects/p1/clean'], ['POST', '/api/projects/p1/broll/plan'],
-    ['GET', '/api/projects/p1/usage'], ['GET', '/api/projects/p1/proxy'], ['POST', '/api/projects/p1/export'], ['GET', '/api/system/status'], ['DELETE', '/api/admin/members/x']]) {
+    ['GET', '/api/projects/p1/usage'], ['GET', '/api/projects/p1/proxy'], ['POST', '/api/projects/p1/export'], ['GET', '/api/system/status'], ['DELETE', '/api/admin/members/x'],
+    ['PUT', '/api/content-plan'], ['DELETE', '/api/content-plan/items/r2'], ['GET', '/api/content-plan/items/r2/x/brief']]) {
     assert.equal(ok(method, url), false, `${method} ${url}`);
   }
   assert.equal(memberRoute('GET', '/api/projects/p%201/auto').projectId, 'p 1');
