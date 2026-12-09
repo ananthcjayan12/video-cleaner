@@ -3116,7 +3116,7 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
   if (!overlay) for (const scene of broll) if (timed?.transitions[scene.id] === 'split') timed.transitions[scene.id] = 'slide';
   await fs.writeFile(path.join(dir, 'broll-placed.json'), JSON.stringify({ scenes: broll.map((scene) => ({ ...scene, transition: (scene as { transition?: string }).transition ?? timed?.transitions[scene.id] ?? 'dissolve' })) }));
   const outro = savedEnding ? { video: savedEnding.video, voice: savedEnding.voice, start: duration, seconds: savedEnding.seconds } : null;
-  await fs.writeFile(motionFile, JSON.stringify({ overlay, kicks: timed?.kicks ?? [], shots: shotTimes, splits, mascot, outro, noCaptions: [...(overlay ? timed?.noCaptions ?? [] : (timed?.noCaptions ?? []).filter(([a, b]) => hybrid?.some((v) => v.kind === 'stick' && v.start === a && v.end === b))),
+  await fs.writeFile(motionFile, JSON.stringify({ overlay, kicks: timed?.kicks ?? [], shots: shotTimes, splits, mascot, outro, noCaptions: [...(overlay ? timed?.noCaptions ?? [] : (timed?.noCaptions ?? []).filter(([a, b]) => hybrid?.some((v) => (v.kind === 'stick' || (v.kind === 'talking' && v.mode === 'split')) && v.start === a && v.end === b))),
     ...cutaways.filter((cut) => cut.kind === 'stick').map((cut) => [cut.start, cut.end])] })); // stick scenes keep their own words
   await fs.mkdir(exportsDir(project), { recursive: true });
   const output = path.join(exportsDir(project), `${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-auto-reel.mp4`);

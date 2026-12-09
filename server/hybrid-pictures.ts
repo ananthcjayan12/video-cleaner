@@ -19,8 +19,9 @@ const PHOTO = 'A hyper-realistic, original photograph of a real moment, as if sh
 const SCREENSHOT = 'A real screenshot, pixel-sharp, exactly as captured on a current 2026 phone or computer: the very latest app interface style (modern rounded UI, current status bar with an IST time and battery, real spacing, dark or light mode), crisp readable text exactly as written. When the prompt names a real product (for example ElevenLabs, Google Gemini, Google AI Studio, Google Flow, Claude, ChatGPT, Codex, Instagram, WhatsApp, iPhone Shortcuts), recreate that product\'s actual, current 2026 interface exactly as it looks today: its real name and logo, real layout, colours, fonts, sidebar, menus, buttons and icons, so anyone who uses it recognises it at once. Only screens of no particular product use a made-up app name. Not a photo of a screen, not a mock-up, not an illustration, never an old-looking interface.';
 const lookText = (look?: HybridLook) => (look === 'screenshot' ? SCREENSHOT : PHOTO);
 
-export function hybridSinglePrompt(prompt: string, look?: HybridLook) {
-  return `${prompt.trim()}\n\n${lookText(look)} Vertical 9:16 image, high resolution, the main subject in the middle so it can be cropped.`;
+export function hybridSinglePrompt(prompt: string, look?: HybridLook, wide = false) {
+  // Split face beats show the picture in a wide card under the face (owner, 2026-12-09), so those are made landscape.
+  return `${prompt.trim()}\n\n${lookText(look)} ${wide ? 'Horizontal 3:2' : 'Vertical 9:16'} image, high resolution, the main subject in the middle so it can be cropped.`;
 }
 
 export function hybridSheetPrompt(cells: Array<{ prompt: string; look?: HybridLook }>) {
@@ -59,7 +60,7 @@ const sheetCells = (segs: HybridSegment[]) => {
 };
 
 export function hybridJobPrompt(job: HybridPictureJob) {
-  return job.kind === 'single' ? hybridSinglePrompt(job.seg.prompt!, job.seg.look) : hybridSheetPrompt(sheetCells(job.segs));
+  return job.kind === 'single' ? hybridSinglePrompt(job.seg.prompt!, job.seg.look, job.seg.mode === 'split') : hybridSheetPrompt(sheetCells(job.segs));
 }
 
 /** Makes the pictures and returns segment id -> picture file. Pictures already on disk are kept (resume). */
@@ -108,7 +109,7 @@ export async function makeHybridPictures(options: {
     await Promise.all([worker(), worker(), worker()]);
   };
   const runChatGpt = async (list: HybridPictureJob[]) => {
-    const requests: ChatGptImageRequest[] = list.map((job) => ({ id: job.id, prompt: hybridJobPrompt(job), aspect: '9:16', outputPath: raw(job) }));
+    const requests: ChatGptImageRequest[] = list.map((job) => ({ id: job.id, prompt: hybridJobPrompt(job), aspect: job.kind === 'single' && job.seg.mode === 'split' ? '16:9' : '9:16', outputPath: raw(job) }));
     const makeChatGpt = options.makeChatGpt ?? (async (reqs: ChatGptImageRequest[]) => {
       await generateChatGptImages({ engine: options.browser, workDir: options.workDir, requests: reqs, batch: true, signal: options.signal, onLine: (line) => options.note(line.slice(0, 160)) });
     });

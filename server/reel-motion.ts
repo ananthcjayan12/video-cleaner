@@ -115,7 +115,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
   });
   const isBusiness = options.category === 'business';
   const hybrid = options.hybrid?.length ? options.hybrid : undefined;
-  const look = (v: HybridVisual) => v.kind === 'talking' ? (v.mode === 'split' ? 'SPLIT: picture on top, AI face below (put nothing here except a kick)' : 'AI FACE (full screen, face in the top half)') : v.kind === 'stick' ? 'STICK SCENE (has its own titles and captions: put NOTHING here)' : v.kind === 'own' ? "CREATOR'S OWN CLIP (real screen recording / footage with its own text and numbers: put NO graphic and NO punch box here; a kick is fine)" : v.mode === 'full' ? 'FULL-SCREEN PICTURE' : 'PICTURE CARD (middle of the frame, blurred face video behind)';
+  const look = (v: HybridVisual) => v.kind === 'talking' ? (v.mode === 'split' ? 'SPLIT: AI face in the top panel, a picture in the bottom panel (put nothing here except a kick)' : 'AI FACE (full screen, face in the top half)') : v.kind === 'stick' ? 'STICK SCENE (has its own titles and captions: put NOTHING here)' : v.kind === 'own' ? "CREATOR'S OWN CLIP (real screen recording / footage with its own text and numbers: put NO graphic and NO punch box here; a kick is fine)" : v.mode === 'full' ? 'FULL-SCREEN PICTURE' : 'PICTURE CARD (middle of the frame, blurred face video behind)';
   const hybridRules = hybrid ? [
     '',
     'THIS IS A HYBRID AI REEL: no camera footage. The visual timeline below is fixed (AI face beats, pictures, stick scenes). Edit it like a top creator reel (fast, every 1.5-2.5 s something changes: a cut, a punch-in or a graphic building), with graphics that explain, never decorate.',
@@ -506,8 +506,10 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     spaced.push(cue);
   }
   for (const g of graphics) { g.start = Math.round(g.start * 1000) / 1000; g.end = Math.round(g.end * 1000) / 1000; }
-  // Kinetic words and statement lines replace the captions while shown (camera reels too); stick scenes keep their own.
-  const noCaptions: Array<[number, number]> = [...sticks.map((v) => [v.start, v.end] as [number, number]), ...graphics.filter((g) => MID_GRAPHICS.has(g.kind)).map((g) => [g.start, g.end] as [number, number])].sort((a, b) => a[0] - b[0]);
+  // Kinetic words and statement lines replace the captions while shown (camera reels too); stick scenes keep their own,
+  // and split face beats have their subtitle drawn inside the face panel (hybrid_base.py, owner 2026-12-09).
+  const splitFaces = (hybrid ?? []).filter((v) => v.kind === 'talking' && v.mode === 'split');
+  const noCaptions: Array<[number, number]> = [...sticks.map((v) => [v.start, v.end] as [number, number]), ...splitFaces.map((v) => [v.start, v.end] as [number, number]), ...graphics.filter((g) => MID_GRAPHICS.has(g.kind)).map((g) => [g.start, g.end] as [number, number])].sort((a, b) => a[0] - b[0]);
   return { graphics: graphics.sort((a, b) => a.start - b.start), kicks, sounds: spaced, transitions, ...(noCaptions.length ? { noCaptions } : {}), ...(mascot ? { mascot } : {}) };
 }
 

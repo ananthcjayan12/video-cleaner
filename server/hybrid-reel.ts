@@ -53,9 +53,11 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
 export const PAUSE = 0.6;
 export type HybridKind = 'talking' | 'broll' | 'stick' | 'own';
 export type HybridLook = 'photo' | 'screenshot';
-export type HybridBeat = { startWordId: string; kind: HybridKind; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; why?: string; ownId?: string; clipStart?: number };
+export type HybridBeat = { startWordId: string; kind: HybridKind; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; why?: string; ownId?: string; clipStart?: number; label?: string };
 /** mode: B-roll layout, or 'split' for a talking beat shown as picture on top + face below (picture = that picture). */
 export type HybridSegment = { id: string; kind: HybridKind; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; start: number; end: number; file?: string; picture?: string;
+  /** Split face beats: a 1-3 word tag on the picture (e.g. "ZIRCONIA CROWN"); some split designs show it. */
+  label?: string;
   /** kind 'own': which of the owner's items, whether it is a video, and where in the clip to start (seconds). */
   ownId?: string; ownVideo?: boolean; clipStart?: number };
 export type HybridPlan = { beats: HybridBeat[]; segments: HybridSegment[]; stickBrief?: string };
@@ -65,8 +67,8 @@ const SCHEMA = {
   type: 'object', additionalProperties: false, required: ['beats', 'stickBrief'],
   properties: {
     stickBrief: S,
-    beats: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['startWordId', 'kind', 'mode', 'prompt', 'look', 'why', 'ownId', 'clipStart'],
-      properties: { startWordId: S, kind: { type: 'string', enum: ['talking', 'broll', 'stick', 'own'] }, mode: { type: 'string', enum: ['full', 'blur', 'card', 'split', 'none'] }, prompt: S, look: { type: 'string', enum: ['photo', 'screenshot', 'none'] }, why: S, ownId: S, clipStart: { type: 'number' } } } },
+    beats: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['startWordId', 'kind', 'mode', 'prompt', 'look', 'why', 'ownId', 'clipStart', 'label'],
+      properties: { startWordId: S, kind: { type: 'string', enum: ['talking', 'broll', 'stick', 'own'] }, mode: { type: 'string', enum: ['full', 'blur', 'card', 'split', 'none'] }, prompt: S, look: { type: 'string', enum: ['photo', 'screenshot', 'none'] }, why: S, ownId: S, clipStart: { type: 'number' }, label: S } } },
   },
 };
 
@@ -80,7 +82,7 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
     'You are the director of a short vertical (9:16) Instagram reel. The voice-over is finished; you decide what the viewer SEES at every moment.',
     `Field: ${options.field}. Total length: ${options.duration.toFixed(1)} s.`,
     `Visual kinds you may use: ${allowed}. Use nothing else.`,
-    sw.talking.on ? `- talking: the creator's own face talking to camera (it is an AI twin, so keep it short so nobody notices). EXACTLY ${sw.talking.count} talking beats, each ${sw.talking.minSec}-${sw.talking.maxSec} s long, spread across the reel at intervals, NONE before ${sw.talking.notBeforeSec} s, never two in a row. Pick the lines where an AI face will look MOST NATURAL (owner rule): calm, conversational lines a person says straight to camera at an even pace, such as a short personal remark, a simple direct question to the viewer, the call to action. Avoid lines with numbers, lists or long English technical terms, big emotions (shouting, laughing, shock), and any line with a pause inside it (marked \"||\" in the transcript): a pause freezes the AI face and gives it away. mode "none" = the face full screen; mode "split" = a picture on the top half and the face on the bottom half (write that picture's prompt), which hides the AI face better: use split for 1-2 of the talking beats.` : '',
+    sw.talking.on ? `- talking: the creator's own face talking to camera (it is an AI twin, so keep it short so nobody notices). EXACTLY ${sw.talking.count} talking beats, each ${sw.talking.minSec}-${sw.talking.maxSec} s long, spread across the reel at intervals, NONE before ${sw.talking.notBeforeSec} s, never two in a row. Pick the lines where an AI face will look MOST NATURAL (owner rule): calm, conversational lines a person says straight to camera at an even pace, such as a short personal remark, a simple direct question to the viewer, the call to action. Avoid lines with numbers, lists or long English technical terms, big emotions (shouting, laughing, shock), and any line with a pause inside it (marked \"||\" in the transcript): a pause freezes the AI face and gives it away. mode "split" = the face in a rounded panel on the top half and a picture in a panel below it (write that picture's prompt: a photo that shows what the line is about), which hides the AI face better; mode "none" = the face full screen. EVERY talking beat is split except the LAST talking beat (best on the call to action), which is the face full screen (owner, 2026-12-09). The split picture is shown wide (landscape), so describe a scene that works wide. For split beats also give "label": 1-3 English words naming what the picture shows or the point being made (e.g. "ZIRCONIA CROWN", "A TIER", "GUM LINE"); "" for every other beat.` : '',
     sw.broll.on ? `- broll: one AI picture that SHOWS exactly what is being said. mode = ${sw.broll.modes.join(' | ')} (full = full screen photo, made in high resolution; blur and card = the photo on a white-edged 4:5 card in the middle, over the creator's face video blurred behind it). Mix the modes, but keep "full" for the 3-5 strongest moments: card and blur pictures are made 4 to a sheet, full ones one by one. 1.5-3.5 s each. Set "look": "photo" = a hyper-realistic, original photograph (a real moment, real Indian people and places, real light, never stock or AI-looking); "screenshot" = a real-looking screenshot of the very latest phone or computer app (current 2026 interface, dark or light mode, sharp readable text written out in the prompt) for anything about apps, chats, dashboards, Instagram stats, reports or AI tools. When the line names a real tool or app (ElevenLabs, Gemini, Google Flow, Claude, Codex, Instagram, iPhone Shortcuts…), the screenshot shows THAT product's real, latest interface: name the product in the prompt and describe its actual screen (which page, what is on it), never a made-up look-alike; screens of no particular product use a made-up app name. Write "prompt" in English: for a photo who, what, where, light, camera angle; for a screenshot the product, the screen, its exact text and numbers. Photos have no logos or brand names.` : '',
     sw.stick.on && sw.stick.hook ? `- stick: an animated stick-figure explainer scene with the creator's cartoon head (good for a small story moment, a process, an owner juggling tasks, a before/after). The FIRST beat is ALWAYS a stick beat: the hook (owner rule), 2.5-6 s, an eye-catching moment that stops the scroll. Besides that opening hook, at most ${sw.stick.maxScenes} more stick beats, 2.5-6 s each. Also write "stickBrief": 2-3 sentences telling the stick-figure animator the story and the scenes you want, starting with the opening hook scene.`
       : sw.stick.on ? `- stick: an animated stick-figure scene with the creator's cartoon head. RARE: at most ${sw.stick.maxScenes}, 2.5-6 s, never the first beat, only when a small story moment cannot be shown as a real photo; otherwise use none. This reel is photo-first. Write "stickBrief" (2-3 sentences for the animator) if you use one, else an empty string.`
@@ -123,7 +125,7 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
       const mode: HybridBrollMode = video ? 'full' : beat.mode === 'card' || beat.mode === 'blur' ? beat.mode : 'full';
       return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: 'own' as const, mode, start, end, ownId: beat.ownId, ownVideo: video, clipStart, ...(item ? { file: item.file } : {}) };
     }
-    return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: beat.kind, mode: beat.kind === 'broll' ? beat.mode : split ? 'split' : undefined, prompt: beat.kind === 'broll' || split ? beat.prompt?.trim() : undefined, ...(beat.kind === 'broll' || split ? { look: beat.look === 'screenshot' ? 'screenshot' as const : 'photo' as const } : {}), start, end };
+    return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: beat.kind, mode: beat.kind === 'broll' ? beat.mode : split ? 'split' : undefined, prompt: beat.kind === 'broll' || split ? beat.prompt?.trim() : undefined, ...(beat.kind === 'broll' || split ? { look: beat.look === 'screenshot' ? 'screenshot' as const : 'photo' as const } : {}), ...(split && beat.label?.trim() ? { label: beat.label.trim().toUpperCase().slice(0, 22) } : {}), start, end };
   });
   const sw = switches; const tol = 0.45;
   for (const seg of segments) {
@@ -159,6 +161,9 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
     else if (uses > (item.kind === 'video' && (item.seconds ?? 0) > 8 ? 2 : 1)) errors.push(`${item.id} is used ${uses} times, too many`);
   }
   segments.forEach((seg, i) => { if (i && seg.kind === 'talking' && segments[i - 1].kind === 'talking') errors.push(`${seg.id}: two talking beats in a row`); });
+  // owner, 2026-12-09: the face is small (split screen) every time except the last talking beat, the call to action
+  const faces = segments.filter((seg) => seg.kind === 'talking');
+  faces.slice(0, -1).forEach((seg) => { if (seg.mode !== 'split') errors.push(`${seg.id}: talking beats before the last one must be mode "split" with a picture prompt`); });
   const talking = segments.filter((seg) => seg.kind === 'talking').length;
   if (sw.talking.on && talking !== sw.talking.count) errors.push(`use exactly ${sw.talking.count} talking beats (now ${talking})`);
   // owner, 2026-12-02: "always add stick animation as first scene as a hook"; the hook is on top of the stick limit
