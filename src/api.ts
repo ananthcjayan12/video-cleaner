@@ -202,6 +202,14 @@ export type PipelineStepView = {
   id: string; pipeline: string; label: string; what: string; kind: 'text' | 'image' | 'video' | 'voice' | 'stt' | 'local'; providers: string[]; also?: string; fixed?: string;
   main: StepEngine | null; backup: StepEngine | null; own: boolean; state: 'good' | 'warn' | 'idle';
   health: { lastOk?: number; lastError?: string; lastErrorAt?: number; backupAt?: number; backupEngine?: string } | null;
+  /** The engines the owner saved, when the "Claude is out" switch is running this step on Codex instead. */
+  saved: { main: StepEngine | null; backup: StepEngine | null } | null;
+  /** Runs on Claude whatever the switch says (Google Flow). */
+  needsClaude: boolean;
+};
+export type ClaudeOffView = {
+  on: boolean; model: string; since: number | null; swappable: string[]; stays: string[];
+  lastClaudeError: { step: string; at: number; error: string; limit: boolean } | null;
 };
 export type Orchestration = {
   pipelines: Array<{ id: string; label: string; icon: string; about: string }>; steps: PipelineStepView[];
@@ -209,6 +217,7 @@ export type Orchestration = {
   ready: Record<string, boolean>; customers: StepEngine;
   /** App default for Codex image gen (Settings panel); a picture step with no model/effort of its own uses it. */
   codexImage: { model: string; effort: string };
+  claudeOff: ClaudeOffView;
 };
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const asAccount: Record<string, string> = studioAccount && url.startsWith('/api/stick/') ? { 'x-studio-account': studioAccount } : {};
@@ -377,6 +386,8 @@ export const api = {
   nudge: (id: string) => request<{ sent: number }>(`/api/admin/workspaces/${encodeURIComponent(id)}/nudge`, { method: 'POST' }),
   orchestration: () => request<Orchestration>('/api/orchestration'),
   orchestrationModels: (provider: string, kind: string, refresh = false) => request<{ models: Array<{ id: string; label: string; facts: ModelFacts | null; about?: string; contextText?: string }>; source: string; note?: string }>(`/api/orchestration/models?provider=${encodeURIComponent(provider)}&kind=${kind}${refresh ? '&refresh=1' : ''}`),
+  resetSteps: (pipeline?: string) => request<{ reset: number }>('/api/orchestration/reset', { method: 'POST', body: JSON.stringify(pipeline ? { pipeline } : {}) }),
+  setClaudeOff: (on: boolean, model?: string) => request<{ claudeOff: ClaudeOffView; steps: PipelineStepView[] }>('/api/orchestration/claude-off', { method: 'PUT', body: JSON.stringify({ on, model }) }),
   saveStep: (id: string, body: { main?: StepEngine | null; backup?: StepEngine | null; reset?: boolean }) => request<PipelineStepView>(`/api/orchestration/steps/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   testEngines: () => request<{ anthropic: KeyCheck; gemini: KeyCheck }>('/api/admin/engines/test', { method: 'POST' }),
   adminWorkspaces: () => request<{ allowedProfiles: EngineProfile[]; workspaces: AdminWorkspace[] }>('/api/admin/workspaces'),

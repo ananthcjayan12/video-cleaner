@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pl-'));
 process.env.VIDEO_CLEANER_CONFIG_DIR = configDir;
-const { STEPS, STEP_DEFAULTS, healthState, isLimitError, loadStepHealth, modelFacts, reportStep, stepById } = await import('./pipelines.js');
+const { STEPS, STEP_DEFAULTS, claudeFreeSetting, stillNeedsClaude, swapClaude, healthState, isLimitError, loadStepHealth, modelFacts, reportStep, stepById } = await import('./pipelines.js');
 const { generateImagesCodexFirst } = await import('./codex-first-images.js');
 type Req = import('./chatgpt-images.js').ChatGptImageRequest;
 
@@ -79,4 +79,26 @@ test('writing step: main engine hits its limit -> backup runs once; a bad answer
   const broken = await fake('claude2', `process.stderr.write('Model returned invalid JSON'); process.exit(1);`);
   await assert.rejects(generateStructuredText({ choice: { provider: 'claude-cli', model: '', backup: { provider: 'codex-cli', model: '' } }, config: { claudeBin: broken, codexBin: codex }, workDir: dir, prompt: 'x', schema, outputName: 't2' }), /invalid JSON/);
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('"Claude is out" switch: Claude steps move to Codex, everything else stays, and off changes nothing', () => {
+  const on = { on: true, model: 'gpt-6.2-sol' }; const off = { on: false, model: '' };
+  const text = stepById('package')!.providers; const image = stepById('cover-picture')!.providers; const flow = stepById('cutaway-animate')!.providers;
+  const opus = { provider: 'claude-cli', model: 'claude-opus-5-5', effort: 'max' };
+  assert.deepEqual(swapClaude(opus, on, text), { provider: 'codex-cli', model: 'gpt-6.2-sol', effort: 'xhigh' }, 'Codex has no max effort');
+  assert.equal(swapClaude(opus, off, text), opus);
+  const gemini = { provider: 'gemini', model: 'gemini-4-neon', effort: 'medium' };
+  assert.equal(swapClaude(gemini, on, text), gemini, 'non-Claude engines untouched');
+  assert.equal(swapClaude({ provider: 'anthropic', model: 'claude-opus-5-5' }, on, text).provider, 'anthropic', 'the paid Claude API is not the plan limit');
+  // picture step: Claude driving ChatGPT becomes Codex driving it; Codex image gen untouched
+  const pic = claudeFreeSetting(STEP_DEFAULTS['cover-picture'], on, image);
+  assert.equal(pic.main?.provider, 'codex-imagegen'); assert.equal(pic.backup?.provider, 'chatgpt-codex'); assert.equal(pic.backup?.model, 'gpt-6.2-sol'); assert.equal(pic.swapped, true);
+  // a backup that lands on the main's engine is dropped (the same limit would stop both)
+  const both = claudeFreeSetting({ main: opus, backup: { provider: 'codex-cli', model: 'gpt-6.2-astra' } }, on, text);
+  assert.equal(both.main?.provider, 'codex-cli'); assert.equal(both.backup, null);
+  // Flow: only Claude can drive it
+  const anim = claudeFreeSetting(STEP_DEFAULTS['cutaway-animate'], on, flow);
+  assert.equal(anim.swapped, false); assert.equal(stillNeedsClaude(anim.main, flow), true);
+  assert.equal(stillNeedsClaude(swapClaude(opus, on, text), text), false);
+  assert.equal(claudeFreeSetting({ main: gemini }, on, text).swapped, false);
 });

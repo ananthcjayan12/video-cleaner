@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, type ModelFacts, type Orchestration, type PipelineStepView, type StepEngine } from '../api';
+import { api, type ClaudeOffView, type ModelFacts, type Orchestration, type PipelineStepView, type StepEngine } from '../api';
 import './pipelines.css';
 
 /* Orchestration console: a phone-first map of every AI step in every reel pipeline. Tap a step to change its engine or backup. */
@@ -34,6 +34,8 @@ export function PipelinesPage({ toast }: { toast: (text: string) => void }) {
   return (
     <>
       <header className="oc-head"><div><h1>Pipelines</h1><p className="oc-muted pl-sub">Every AI step, the engine it runs on and its backup. Tap a step to change it.</p></div></header>
+      <ControlPanel data={data} pipeline={pipeline} pipelineLabel={about?.label ?? pipeline}
+        onSwitched={(claudeOff, steps) => setData((d) => d && { ...d, claudeOff, steps })} onReset={load} toast={toast} />
       {warn.length > 0 && <button type="button" className="pl-alert" onClick={() => { setPipeline(warn[0].pipeline); setOpen(warn[0].id); }}>🟠 {warn.length} step{warn.length === 1 ? '' : 's'} need a look: {warn.slice(0, 3).map((s) => s.label).join(', ')}{warn.length > 3 ? '…' : ''}</button>}
       <nav className="pl-tabs" role="tablist">
         {data.pipelines.map((p) => {
@@ -67,8 +69,10 @@ function StepNode({ step, data, n, onOpen }: { step: PipelineStepView; data: Orc
       <button type="button" onClick={onOpen} aria-label={`${step.label}: change engine`}>
         <span className="pl-num" aria-hidden="true">{KIND_ICON[step.kind]}</span>
         <span className="pl-body">
-          <span className="pl-title"><b>{n}. {step.label}</b><i className={`pl-dot ${dot}`} title={dot === 'bad' ? 'Not signed in / key missing' : dot === 'warn' ? 'Needs a look' : dot === 'good' ? 'Working' : 'Not run yet'} /></span>
+          <span className="pl-title"><b>{n}. {step.label}{step.own && <em className="pl-custom-tag" title="Changed from the default engine">Custom</em>}</b><i className={`pl-dot ${dot}`} title={dot === 'bad' ? 'Not signed in / key missing' : dot === 'warn' ? 'Needs a look' : dot === 'good' ? 'Working' : 'Not run yet'} /></span>
           {step.fixed ? <span className="pl-chip fixed">🔒 {step.fixed}</span> : <span className="pl-chip">{engineText(data, step.main)}</span>}
+          {step.saved?.main && <span className="pl-standin">⇄ Stand-in for <s>{engineText(data, step.saved.main)}</s> while Claude is out</span>}
+          {data.claudeOff.on && step.needsClaude && <span className="pl-warn">Still needs Claude: only Claude can drive this</span>}
           {!step.fixed && step.providers.length > 0 && step.id !== 'stt' && <span className="pl-backup">↪ Backup: {step.backup ? engineText(data, step.backup) : 'none'}</span>}
           {step.state === 'warn' && step.health?.backupAt && <span className="pl-warn">Backup ran {ago(step.health.backupAt)}</span>}
           {step.state === 'warn' && !step.health?.backupAt && step.health?.lastError && <span className="pl-warn">Failed {ago(step.health.lastErrorAt)}: {step.health.lastError.slice(0, 90)}</span>}
@@ -82,15 +86,17 @@ function StepNode({ step, data, n, onOpen }: { step: PipelineStepView; data: Orc
 
 function StepSheet({ step, data, onClose, onSaved }: { step: PipelineStepView; data: Orchestration; onClose: () => void; onSaved: (view: PipelineStepView, text: string) => void }) {
   const [tab, setTab] = useState<'main' | 'backup'>('main');
-  const [main, setMain] = useState<StepEngine | null>(step.main);
-  const [backup, setBackup] = useState<StepEngine | null>(step.backup);
+  // Edit what the owner saved; with "Claude is out" on, step.main/backup are the Codex stand-ins.
+  const savedMain = step.saved ? step.saved.main : step.main; const savedBackup = step.saved ? step.saved.backup : step.backup;
+  const [main, setMain] = useState<StepEngine | null>(savedMain);
+  const [backup, setBackup] = useState<StepEngine | null>(savedBackup);
   const [saving, setSaving] = useState(false); const [err, setErr] = useState('');
   useEffect(() => { const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc); }, [onClose]);
   const editable = step.providers.length > 0 && !step.fixed;
-  const changed = JSON.stringify(main) !== JSON.stringify(step.main) || JSON.stringify(backup) !== JSON.stringify(step.backup);
+  const changed = JSON.stringify(main) !== JSON.stringify(savedMain) || JSON.stringify(backup) !== JSON.stringify(savedBackup);
   const save = async (body: Parameters<typeof api.saveStep>[1], text: string) => {
     setSaving(true); setErr('');
-    try { const view = await api.saveStep(step.id, body); onSaved(view, text); setMain(view.main); setBackup(view.backup); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
+    try { const view = await api.saveStep(step.id, body); onSaved(view, text); setMain(view.saved ? view.saved.main : view.main); setBackup(view.saved ? view.saved.backup : view.backup); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
   };
   const h = step.health;
   return (
@@ -102,6 +108,8 @@ function StepSheet({ step, data, onClose, onSaved }: { step: PipelineStepView; d
           {h?.lastErrorAt && <span className="pl-err">Last failure {ago(h.lastErrorAt)}: {h.lastError}</span>}
           {h?.backupAt && <span className="pl-err">Backup ({h.backupEngine}) took over {ago(h.backupAt)}</span>}
         </div>
+        {step.saved?.main && <p className="pl-standin-note">⇄ <b>Claude is out:</b> this step runs on {engineText(data, step.main)} for now. What you pick below is what it goes back to when you switch Claude back on.</p>}
+        {data.claudeOff.on && step.needsClaude && <p className="pl-standin-note warn">This step still runs on Claude while Claude is out: there is no Codex engine for it.</p>}
         {!editable ? <p className="pl-fixed">🔒 {step.fixed ?? 'Fixed in code for now.'}</p> : <>
           {step.id !== 'stt' && <div className="pl-seg" role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'main'} className={tab === 'main' ? 'on' : ''} onClick={() => setTab('main')}>Main engine</button>
@@ -190,5 +198,81 @@ function ModelCard({ id, label, facts, about, contextText, on, onPick }: { id: s
         <small>{about ? `${about} · ` : ''}<span className="oc-muted">Not rated yet</span></small>
       </>}
     </button>
+  );
+}
+
+/* ---------- top controls: "Claude is out" switch and back-to-default ---------- */
+function ControlPanel({ data, pipeline, pipelineLabel, onSwitched, onReset, toast }: {
+  data: Orchestration; pipeline: string; pipelineLabel: string; toast: (text: string) => void;
+  onSwitched: (claudeOff: ClaudeOffView, steps: PipelineStepView[]) => void; onReset: () => Promise<void> | void;
+}) {
+  const off = data.claudeOff;
+  const [busy, setBusy] = useState<'switch' | 'reset' | null>(null); const [err, setErr] = useState('');
+  const [confirm, setConfirm] = useState(false); const [picking, setPicking] = useState(false);
+  const [models, setModels] = useState<Array<{ id: string; label: string }> | null>(null);
+  const label = (id: string) => data.steps.find((s) => s.id === id)?.label ?? id;
+  const custom = data.steps.filter((s) => s.own);
+  const customHere = custom.filter((s) => s.pipeline === pipeline);
+  useEffect(() => { setConfirm(false); }, [pipeline]);
+  useEffect(() => {
+    if (!picking || models) return;
+    void api.orchestrationModels('codex-cli', 'text').then((l) => setModels(l.models.map((m) => ({ id: m.id, label: m.label })))).catch(() => setModels([]));
+  }, [picking, models]);
+  const flip = async (on: boolean, model?: string) => {
+    setBusy('switch'); setErr('');
+    try {
+      const r = await api.setClaudeOff(on, model); onSwitched(r.claudeOff, r.steps);
+      toast(on ? `${r.claudeOff.swappable.length} Claude steps now run on Codex · ${r.claudeOff.model}.` : 'Claude is back on: every step uses its saved engine again.');
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+  };
+  const reset = async (scope?: string) => {
+    setBusy('reset'); setErr('');
+    try { const r = await api.resetSteps(scope); await onReset(); setConfirm(false); toast(r.reset ? `${r.reset} step${r.reset === 1 ? '' : 's'} back to the default engine.` : 'Already on the defaults.'); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+  };
+  const recent = off.lastClaudeError;
+  return (
+    <section className="pl-controls" aria-label="Engine controls">
+      <div className={`pl-switch-card${off.on ? ' on' : ''}`}>
+        <div className="pl-switch-row">
+          <span className="pl-switch-icon" aria-hidden="true">{off.on ? '⇄' : '✳︎'}</span>
+          <span className="pl-switch-text">
+            <b id="pl-claude-off">Claude is out · use Codex</b>
+            {off.on
+              ? <small>On{off.since ? ` since ${new Date(off.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}: {off.swappable.length} step{off.swappable.length === 1 ? '' : 's'} run on <b>Codex · {off.model}</b>. Your saved choices come back when you switch it off.</small>
+              : <small>{off.swappable.length} step{off.swappable.length === 1 ? '' : 's'} use your Claude plan. When its limit runs out, switch them all to Codex · {off.model} here.</small>}
+          </span>
+          <button type="button" role="switch" aria-checked={off.on} aria-labelledby="pl-claude-off" className={`pl-toggle${off.on ? ' on' : ''}`} disabled={busy !== null || (!off.on && !off.swappable.length)}
+            onClick={() => void flip(!off.on)}><span /></button>
+        </div>
+        {!off.on && recent && <p className="pl-switch-hint">⚠️ Claude {recent.limit ? 'hit a limit' : 'failed'} {ago(recent.at)} on {label(recent.step)}. {recent.limit ? 'Switch on to keep reels moving.' : 'If its limit ran out, switch on.'}</p>}
+        {off.on && off.stays.length > 0 && <p className="pl-switch-hint">Still on Claude (no Codex engine for these): {off.stays.map(label).join(', ')}.</p>}
+        {data.ready['codex-cli'] === false && <p className="pl-switch-hint bad">Codex is not signed in on this computer, so the switch cannot help until it is.</p>}
+        <div className="pl-switch-model">
+          <button type="button" className="pl-link" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>Codex model: {off.model} {picking ? '▴' : '▾'}</button>
+          {picking && <div className="pl-chips">
+            {!models && <span className="oc-muted">Loading…</span>}
+            {(models ?? []).map((m) => <button key={m.id} type="button" className={m.id === off.model ? 'on' : ''} disabled={busy !== null}
+              onClick={() => { setPicking(false); if (m.id !== off.model) void (off.on ? flip(true, m.id) : api.setClaudeOff(false, m.id).then((r) => onSwitched(r.claudeOff, r.steps))); }}>{m.label}</button>)}
+          </div>}
+        </div>
+      </div>
+      <div className="pl-defaults">
+        {custom.length === 0 ? <span className="pl-defaults-ok">✓ Every step is on its default engine</span> : !confirm
+          ? <>
+            <span><b>{custom.length}</b> step{custom.length === 1 ? '' : 's'} changed from default</span>
+            <button type="button" className="oc-btn small" disabled={busy !== null} onClick={() => setConfirm(true)}>↺ Back to defaults</button>
+          </>
+          : <div className="pl-confirm" role="group" aria-label="Back to defaults">
+            <span>Put steps back on their default engine? Their backups reset too.{off.on ? ' The Claude switch stays as it is.' : ''}</span>
+            <div className="pl-confirm-actions">
+              {customHere.length > 0 && customHere.length < custom.length && <button type="button" className="oc-btn small" disabled={busy !== null} onClick={() => void reset(pipeline)}>Only {pipelineLabel} ({customHere.length})</button>}
+              <button type="button" className="oc-btn small primary" disabled={busy !== null} onClick={() => void reset()}>{busy === 'reset' ? 'Resetting…' : `Reset all ${custom.length}`}</button>
+              <button type="button" className="oc-btn small" disabled={busy !== null} onClick={() => setConfirm(false)}>Cancel</button>
+            </div>
+          </div>}
+      </div>
+      {err && <p className="oc-error">{err}</p>}
+    </section>
   );
 }

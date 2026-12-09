@@ -157,3 +157,37 @@ export const PROVIDER_INFO: Record<string, { label: string; how: 'CLI' | 'API' |
   'chatgpt-codex': { label: 'ChatGPT in Chrome (Codex drives)', how: 'Browser', about: 'Codex opens chatgpt.com in Chrome and makes the pictures.' },
   flow: { label: 'Google Flow (Claude drives)', how: 'Browser', about: 'Claude opens Flow in Chrome; credits from the clinic\'s Google account.' },
 };
+
+/* ---------- "Claude is out": run every Claude step on Codex until switched back ---------- */
+/**
+ * When the Claude plan's limit runs out, the owner flips one switch and every step that would use Claude on this
+ * computer (Claude CLI writing, Claude driving ChatGPT in Chrome) runs on Codex instead. It is an overlay on the saved
+ * per-step choices, never a rewrite of them, so switching it off brings back exactly what was set before.
+ * Customer accounts (Claude API) and Google Flow (only Claude can drive it) are not touched.
+ */
+export type ClaudeOff = { on: boolean; model: string; since?: number };
+export const CODEX_STAND_IN_MODEL = 'gpt-6.2-sol';
+const CLAUDE_TO_CODEX: Record<string, string> = { 'claude-cli': 'codex-cli', 'chatgpt-claude': 'chatgpt-codex' };
+/** Providers that spend the Claude plan on this computer. */
+export const CLAUDE_PLAN_PROVIDERS = new Set(['claude-cli', 'chatgpt-claude', 'flow']);
+/** Codex has no "max" effort. */
+const codexEffort = (effort?: string) => (effort === 'max' ? 'xhigh' : effort);
+
+/** One engine with Claude swapped for Codex; unchanged when it is not a Claude engine or the step cannot take Codex. */
+export function swapClaude(engine: StepEngine, off: ClaudeOff, providers: string[]): StepEngine {
+  const to = CLAUDE_TO_CODEX[engine.provider];
+  if (!off.on || !to || !providers.includes(to)) return engine;
+  return { provider: to, model: off.model || CODEX_STAND_IN_MODEL, ...(engine.effort ? { effort: codexEffort(engine.effort) } : {}) };
+}
+/** A step's main + backup with the switch applied. A backup that ends up on the same engine as the main is dropped. */
+export function claudeFreeSetting(setting: StepSetting, off: ClaudeOff, providers: string[]): StepSetting & { swapped: boolean } {
+  if (!off.on) return { ...setting, swapped: false };
+  const main = setting.main ? swapClaude(setting.main, off, providers) : setting.main;
+  let backup = setting.backup ? swapClaude(setting.backup, off, providers) : setting.backup;
+  if (backup && main && backup.provider === main.provider) backup = null;
+  return { main, backup, swapped: main !== setting.main || backup !== setting.backup };
+}
+/** Whether a step still needs Claude with the switch on (Flow, or a Claude step that offers no Codex engine). */
+export function stillNeedsClaude(main: StepEngine | null | undefined, providers: string[]) {
+  return Boolean(main && CLAUDE_PLAN_PROVIDERS.has(main.provider) && !(CLAUDE_TO_CODEX[main.provider] && providers.includes(CLAUDE_TO_CODEX[main.provider])));
+}

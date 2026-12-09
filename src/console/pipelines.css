@@ -70,3 +70,34 @@
   .oc-side nav { overflow-x: auto; scrollbar-width: none; }
   .oc-side nav a { flex: 0 0 auto; min-width: 62px; }
 }
+
+/* top controls: "Claude is out" switch + back to defaults */
+.pl-controls { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+.pl-switch-card { background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; transition: border-color .2s, background .2s; }
+.pl-switch-card.on { border-color: #7C5CD6; background: #F4F0FD; }
+.pl-switch-row { display: flex; align-items: center; gap: 12px; }
+.pl-switch-icon { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--sunk); font-size: 18px; }
+.pl-switch-card.on .pl-switch-icon { background: #7C5CD6; color: #fff; }
+.pl-switch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pl-switch-text b { font-size: 15.5px; }
+.pl-switch-text small { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.pl-switch-text small b { font-size: inherit; color: var(--ink); }
+.pl-toggle { flex: none; position: relative; width: 52px; height: 30px; border-radius: 999px; border: 0 !important; background: #C5D0CE !important; cursor: pointer; padding: 0; transition: background .2s; }
+.pl-toggle span { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+.pl-toggle.on { background: #7C5CD6 !important; }
+.pl-toggle.on span { transform: translateX(22px); }
+.pl-toggle:disabled { opacity: .5; cursor: default; }
+.pl-toggle:focus-visible { outline: 3px solid rgba(124,92,214,.4); outline-offset: 2px; }
+.pl-switch-hint { margin: 0; font-size: 13px; color: var(--amber); font-weight: 600; overflow-wrap: anywhere; }
+.pl-switch-card.on .pl-switch-hint { color: #5B3FB5; font-weight: 500; }
+.pl-switch-hint.bad, .pl-switch-card.on .pl-switch-hint.bad { color: var(--red); font-weight: 600; }
+.pl-switch-model { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.pl-defaults { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 14px; background: var(--sunk); border-radius: 12px; padding: 8px 12px; }
+.pl-defaults-ok { color: var(--muted); }
+.pl-confirm { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.pl-confirm-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pl-custom-tag { font-style: normal; margin-left: 8px; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #E6ECFD; color: #2747A8; vertical-align: 2px; }
+.pl-standin { font-size: 12.5px; color: #5B3FB5; font-weight: 600; overflow-wrap: anywhere; }
+.pl-standin s { font-weight: 500; color: var(--muted); }
+.pl-standin-note { margin: 0; background: #F4F0FD; color: #3E2A86; border-radius: 12px; padding: 10px 12px; font-size: 13.5px; }
+.pl-standin-note.warn { background: var(--amber-soft); color: var(--amber); }

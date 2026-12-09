@@ -1,7 +1,7 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { ANANTHU, POOJA, availablePoses, cleanHeadline, composeStickThumbnail, JITHU, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
-import { FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, healthState, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
+import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
@@ -150,6 +150,8 @@ dotenv.config({ path: path.resolve('.env') });
 type LocalSettings = {
   /** Orchestration console: per-step engine + backup (server/pipelines.ts). */
   steps?: Record<string, StepSetting>;
+  /** "Claude is out" switch: every Claude step on this computer runs on Codex until it is switched off (server/pipelines.ts). */
+  claudeOff?: ClaudeOff;
   /** Clean every auto reel's voice with DeepFilterNet (free, local). On unless set to false. */
   voiceIsolation?: boolean;
   /** Online sound effects (Openverse foley like "cash register bell", cached in assets/sfx-cache) in every reel's mix. On unless set to false. */
@@ -420,17 +422,36 @@ function textEngines(settings: Settings, profile: EngineProfile = currentProfile
   return { clean: { provider: settings.cleanProvider, model: settings.cleanModel, effort: settings.cleanEffort }, planning: { provider: settings.planningProvider, model: settings.planningModel, effort: settings.planningEffort }, script: { provider: settings.scriptProvider, model: settings.scriptModel, effort: settings.scriptEffort } };
 }
 function picturesEngine(settings: Awaited<ReturnType<typeof resolvedSettings>>) {
+  const off = claudeOff(); // the older shared picture driver follows the "Claude is out" switch too
+  if (off.on && settings.picturesProvider === 'claude') return { provider: 'codex' as const, model: off.model, effort: settings.picturesEffort === 'max' ? 'xhigh' : settings.picturesEffort || undefined, claudeBin: settings.claudeBin, codexBin: settings.codexBin };
   return { provider: settings.picturesProvider, model: settings.picturesModel || undefined, effort: settings.picturesEffort || undefined, claudeBin: settings.claudeBin, codexBin: settings.codexBin };
 }
-/** One step's text engine: its own console setting, else the older shared setting it followed. API profile (customers) is unchanged. */
-function stepText(settings: Settings, id: string, profile: EngineProfile = currentProfile()): TextModelChoice {
-  const step = stepById(id); const legacy = textEngines(settings, profile)[step?.legacy ?? 'planning'];
-  if (profile === 'api') return { ...legacy, step: id };
+/** The "Claude is out" switch as it stands now. */
+function claudeOff(): ClaudeOff { const off = localSettings.claudeOff; return off?.on ? { on: true, model: off.model || CODEX_STAND_IN_MODEL, since: off.since } : { on: false, model: '' }; }
+const TEXT_STEP_PROVIDERS = [...TEXT_PROVIDERS] as string[];
+const asEngine = (c: TextModelChoice): StepEngine => ({ provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) });
+/** A text step as saved: its own console setting, else the older shared setting it followed. No "Claude is out" switch. */
+function savedStepText(settings: Settings, id: string): StepSetting {
+  const step = stepById(id); const legacy = textEngines(settings, 'in-house')[step?.legacy ?? 'planning'];
   const own = localSettings.steps?.[id];
-  const pick = (e?: StepEngine | null): TextModelChoice | undefined => e?.provider ? { provider: textProviderValue(e.provider), model: e.model ?? '', effort: e.effort || undefined } : undefined;
-  return { ...(pick(own?.main) ?? legacy), step: id, backup: pick(own?.backup) };
+  return { main: own?.main?.provider ? own.main : asEngine(legacy), backup: own?.backup?.provider ? own.backup : null };
 }
-function stepSetting(id: string): StepSetting { const own = localSettings.steps?.[id]; const def = STEP_DEFAULTS[id] ?? {}; return { main: own?.main?.provider ? own.main : def.main, backup: own && 'backup' in own ? own.backup : def.backup }; }
+/** One step's text engine, with the "Claude is out" switch applied. API profile (customers) is unchanged. */
+function stepText(settings: Settings, id: string, profile: EngineProfile = currentProfile()): TextModelChoice {
+  if (profile === 'api') return { ...textEngines(settings, profile)[stepById(id)?.legacy ?? 'planning'], step: id };
+  const set = claudeFreeSetting(savedStepText(settings, id), claudeOff(), stepById(id)?.providers ?? TEXT_STEP_PROVIDERS);
+  const pick = (e?: StepEngine | null): TextModelChoice | undefined => e?.provider ? { provider: textProviderValue(e.provider), model: e.model ?? '', effort: e.effort || undefined } : undefined;
+  return { ...pick(set.main)!, step: id, backup: pick(set.backup) };
+}
+/** A text engine picked outside the console (the desktop editor's own planner choice), with the switch applied. */
+function claudeFreeText(provider: TextProvider, model: string): { planningProvider: TextProvider; planningModel: string } {
+  const swapped = swapClaude({ provider, model }, claudeOff(), TEXT_STEP_PROVIDERS);
+  return { planningProvider: textProviderValue(swapped.provider), planningModel: swapped.model };
+}
+/** A picture or video step as saved (own setting, else today's default). No "Claude is out" switch. */
+function savedStepSetting(id: string): StepSetting { const own = localSettings.steps?.[id]; const def = STEP_DEFAULTS[id] ?? {}; return { main: own?.main?.provider ? own.main : def.main, backup: own && 'backup' in own ? own.backup : def.backup }; }
+/** A picture or video step as it runs now: saved setting with the "Claude is out" switch applied. */
+function stepSetting(id: string): StepSetting { const { main, backup } = claudeFreeSetting(savedStepSetting(id), claudeOff(), stepById(id)?.providers ?? []); return { main, backup }; }
 /** A picture step: which maker goes first, the Codex model, and who drives ChatGPT in Chrome. Spread into generateImagesCodexFirst. */
 function imageRoute(settings: Settings, id: string) {
   const { main, backup } = stepSetting(id);
@@ -1188,21 +1209,42 @@ app.get('/api/models/list', route(async (req, res) => {
 }));
 /* ---------- Orchestration console: every AI step, its engine, backup and health ---------- */
 function stepView(settings: Settings, step: (typeof STEPS)[number], health: Record<string, import('./pipelines.js').StepHealth>) {
-  let main: StepEngine | null = null; let backup: StepEngine | null = null;
+  let saved: StepSetting = {};
   const own = Boolean(localSettings.steps?.[step.id]?.main?.provider);
-  if (step.kind === 'text') {
-    const choice = stepText(settings, step.id, 'in-house');
-    main = { provider: choice.provider, model: choice.model, effort: choice.effort };
-    backup = choice.backup ? { provider: choice.backup.provider, model: choice.backup.model, effort: choice.backup.effort } : null;
-  } else if (step.id === 'stt') main = { provider: settings.sttProvider, model: settings.sttProvider === 'gemini' ? settings.geminiSttModel : 'scribe_v2' };
-  else if (step.providers.length) { const set = stepSetting(step.id); main = set.main ?? null; backup = set.backup ?? null; }
-  return { ...step, main, backup, own, health: health[step.id] ?? null, state: healthState(health[step.id]) };
+  if (step.kind === 'text') saved = savedStepText(settings, step.id);
+  else if (step.id === 'stt') saved = { main: { provider: settings.sttProvider, model: settings.sttProvider === 'gemini' ? settings.geminiSttModel : 'scribe_v2' } };
+  else if (step.providers.length) saved = savedStepSetting(step.id);
+  const off = claudeOff(); const live = claudeFreeSetting(saved, off, step.providers);
+  return {
+    ...step, main: live.main ?? null, backup: live.backup ?? null, own, health: health[step.id] ?? null, state: healthState(health[step.id]),
+    /** What the owner saved, when the "Claude is out" switch changed it. */
+    saved: live.swapped ? { main: saved.main ?? null, backup: saved.backup ?? null } : null,
+    /** Runs on Claude whatever the switch says (Flow). */
+    needsClaude: stillNeedsClaude(live.main, step.providers),
+  };
+}
+/** The switch plus what it touches: how many steps move to Codex, which stay on Claude, and Claude's last limit-like failure. */
+function claudeOffView(settings: Settings, health: Record<string, import('./pipelines.js').StepHealth>) {
+  const off = claudeOff(); const standIn = localSettings.claudeOff?.model || CODEX_STAND_IN_MODEL; const probe: ClaudeOff = { on: true, model: standIn };
+  const swappable: string[] = []; const stays: string[] = []; let lastClaudeError: { step: string; at: number; error: string; limit: boolean } | null = null;
+  for (const step of STEPS) {
+    const saved = step.kind === 'text' ? savedStepText(settings, step.id) : step.providers.length && step.id !== 'stt' ? savedStepSetting(step.id) : null;
+    const usesClaude = (e?: StepEngine | null) => Boolean(e && CLAUDE_PLAN_PROVIDERS.has(e.provider));
+    if (!saved || (!usesClaude(saved.main) && !usesClaude(saved.backup))) continue;
+    if (claudeFreeSetting(saved, probe, step.providers).swapped) swappable.push(step.id);
+    if (stillNeedsClaude(saved.main, step.providers)) stays.push(step.id);
+    if (!usesClaude(saved.main)) continue; // a failure there was not Claude's
+    const h = health[step.id];
+    if (h?.lastErrorAt && h.lastErrorAt > (h.lastOk ?? 0) && Date.now() - h.lastErrorAt < 86400_000 && (!lastClaudeError || h.lastErrorAt > lastClaudeError.at))
+      lastClaudeError = { step: step.id, at: h.lastErrorAt, error: h.lastError ?? '', limit: isLimitError(h.lastError ?? '') };
+  }
+  return { on: off.on, model: standIn, since: off.since ?? null, swappable, stays, lastClaudeError };
 }
 app.get('/api/orchestration', route(async (_req, res) => {
   requireAdmin(res);
   const [settings, health, status] = await Promise.all([resolvedSettings(), loadStepHealth(), systemStatus()]);
   res.json({
-    pipelines: PIPELINES, steps: STEPS.map((step) => stepView(settings, step, health)), providers: PROVIDER_INFO, flowModels: FLOW_MODELS.map((id) => ({ id, label: id, facts: modelFacts(id) })),
+    pipelines: PIPELINES, steps: STEPS.map((step) => stepView(settings, step, health)), claudeOff: claudeOffView(settings, health), providers: PROVIDER_INFO, flowModels: FLOW_MODELS.map((id) => ({ id, label: id, facts: modelFacts(id) })),
     ready: { 'claude-cli': status.claude.authenticated, 'codex-cli': status.codex.authenticated, 'agy-cli': status.agy?.installed ?? false, anthropic: Boolean(settings.anthropicApiKey), openai: Boolean(settings.openAiApiKey), gemini: Boolean(settings.geminiApiKey), elevenlabs: Boolean(settings.elevenLabsApiKey), 'codex-imagegen': status.codex.authenticated, 'chatgpt-claude': status.claude.authenticated, 'chatgpt-codex': status.codex.authenticated, flow: status.claude.authenticated },
     customers: { provider: 'anthropic', model: settings.apiTextModel, effort: settings.apiEffort },
     codexImage: { model: settings.codexImageModel, effort: settings.codexImageEffort },
@@ -1237,13 +1279,33 @@ app.put('/api/orchestration/steps/:id', route(async (req, res) => {
     const next: StepSetting = { ...prev };
     if ('main' in (req.body ?? {})) next.main = clean(req.body.main) ?? undefined;
     if ('backup' in (req.body ?? {})) next.backup = clean(req.body.backup);
-    if (!next.main && step.kind === 'text') { const c = stepText(await resolvedSettings(), step.id, 'in-house'); next.main = { provider: c.provider, model: c.model, effort: c.effort }; }
-    if (!next.main) next.main = stepSetting(step.id).main;
+    if (!next.main && step.kind === 'text') next.main = savedStepText(await resolvedSettings(), step.id).main;
+    if (!next.main) next.main = savedStepSetting(step.id).main;
     steps[step.id] = next;
   }
   await saveSettings();
   const [settings, health] = await Promise.all([resolvedSettings(), loadStepHealth()]);
   res.json(stepView(settings, step, health));
+}));
+/** Every step back to its default engine (optionally one pipeline only). Speech to text and the "Claude is out" switch are kept. */
+app.post('/api/orchestration/reset', route(async (req, res) => {
+  requireAdmin(res);
+  const pipeline = typeof req.body?.pipeline === 'string' ? req.body.pipeline : '';
+  const ids = Object.keys(localSettings.steps ?? {}).filter((id) => !pipeline || stepById(id)?.pipeline === pipeline);
+  for (const id of ids) delete localSettings.steps![id];
+  if (localSettings.steps && !Object.keys(localSettings.steps).length) delete localSettings.steps;
+  await saveSettings();
+  res.json({ reset: ids.length });
+}));
+/** "Claude is out": on runs every Claude step on Codex (model optional, default gpt-6.2-sol); off brings back the saved engines. */
+app.put('/api/orchestration/claude-off', route(async (req, res) => {
+  requireAdmin(res);
+  const on = req.body?.on === true; const model = typeof req.body?.model === 'string' ? req.body.model.trim().slice(0, 80) : '';
+  const prev = localSettings.claudeOff;
+  localSettings.claudeOff = on ? { on: true, model: model || prev?.model || CODEX_STAND_IN_MODEL, since: prev?.on ? prev.since : Date.now() } : { on: false, model: model || prev?.model || CODEX_STAND_IN_MODEL };
+  await saveSettings();
+  const [settings, health] = await Promise.all([resolvedSettings(), loadStepHealth()]);
+  res.json({ claudeOff: claudeOffView(settings, health), steps: STEPS.map((step) => stepView(settings, step, health)) });
 }));
 app.get('/api/models/codex', route(async (_req, res) => { const settings = await resolvedSettings(); res.json({ models: await availableCodexModels(settings.codexBin) }); }));
 app.get('/api/settings', route(async (_req, res) => { const status = await systemStatus(); res.json({ ...status, overrides: { postpilotUrl: localSettings.postpilotUrl ?? '', codexImageModel: localSettings.codexImageModel ?? '', codexImageEffort: localSettings.codexImageEffort ?? '', apiTextModel: localSettings.apiTextModel ?? '', apiEffort: localSettings.apiEffort ?? '', codexBin: localSettings.codexBin ?? '', claudeBin: localSettings.claudeBin ?? '', agyBin: localSettings.agyBin ?? '', sttProvider: localSettings.sttProvider ?? '', geminiSttModel: localSettings.geminiSttModel ?? '', cleanEffort: localSettings.cleanEffort ?? '', planningEffort: localSettings.planningEffort ?? '', picturesProvider: localSettings.picturesProvider ?? '', picturesModel: localSettings.picturesModel ?? '', picturesEffort: localSettings.picturesEffort ?? '', scriptProvider: localSettings.scriptProvider ?? '', scriptModel: localSettings.scriptModel ?? '', scriptEffort: localSettings.scriptEffort ?? '', cleanProvider: localSettings.cleanProvider ?? '', cleanModel: localSettings.cleanModel ?? '', planningProvider: localSettings.planningProvider ?? '', planningModel: localSettings.planningModel ?? '', codexModel: localSettings.codexModel ?? '', grokBin: localSettings.grokBin ?? '', gflowBin: localSettings.gflowBin ?? '', ffmpegBin: localSettings.ffmpegBin ?? '', ffprobeBin: localSettings.ffprobeBin ?? '', projectsDir: localSettings.projectsDir ?? '', imageProvider: localSettings.imageProvider ?? '', openAiImageModel: localSettings.openAiImageModel ?? '', geminiImageModel: localSettings.geminiImageModel ?? '', grokModel: localSettings.grokModel ?? '', grokVideoModel: localSettings.grokVideoModel ?? '', gflowProfile: localSettings.gflowProfile ?? '', gflowVideoModel: localSettings.gflowVideoModel ?? '', magnificVideoModel: localSettings.magnificVideoModel ?? '', magnificVideoEndpoint: localSettings.magnificVideoEndpoint ?? '' } }); }));
@@ -1474,7 +1536,7 @@ app.post('/api/projects/:id/clean', route(async (req, res) => {
 
 app.put('/api/projects/:id/edl', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); if (!project.transcript) throw new Error('Missing transcript'); project.edl = validateEdl(project.transcript.words, { keepRanges: req.body?.keepRanges, notes: ['Manually adjusted'] }); await invalidateBroll(project); await atomicWriteJson(path.join(project.workDir, 'edl.json'), project.edl); res.json(project.edl); }));
 
-app.post('/api/projects/:id/broll/plan', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const settings = await resolvedSettings(); const pack = await projectPack(project); const transcript = await transcribeProject(project); const requested = (req.body?.settings ?? {}) as Partial<BrollPlanSettings>; const workflowMode = ['cleaned-video', 'raw-video', 'assets-only'].includes(String(requested.workflowMode)) ? requested.workflowMode : 'cleaned-video'; const keepRanges = workflowMode === 'cleaned-video' ? project.edl?.keepRanges : undefined; const orientation = (project.media.height || 0) > (project.media.width || 0) ? 'portrait' : 'landscape'; const plan = await createBrollPlan({ textConfig: settings, workDir: project.workDir, words: transcript.words, keepRanges, orientation, settings: { ...requested, artDirection: requested.artDirection ?? pack.artDirection, nicheCategory: pack.category, provider: requested.provider || settings.imageProvider, planningProvider: requested.planningProvider || settings.planningProvider, planningModel: requested.planningModel ?? settings.planningModel, planningEffort: requested.planningEffort ?? settings.planningEffort } }); brollPlans.set(project.id, plan); await touchProject(project); res.json({ plan, transcript, edl: project.edl }); }));
+app.post('/api/projects/:id/broll/plan', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const settings = await resolvedSettings(); const pack = await projectPack(project); const transcript = await transcribeProject(project); const requested = (req.body?.settings ?? {}) as Partial<BrollPlanSettings>; const workflowMode = ['cleaned-video', 'raw-video', 'assets-only'].includes(String(requested.workflowMode)) ? requested.workflowMode : 'cleaned-video'; const keepRanges = workflowMode === 'cleaned-video' ? project.edl?.keepRanges : undefined; const orientation = (project.media.height || 0) > (project.media.width || 0) ? 'portrait' : 'landscape'; const plan = await createBrollPlan({ textConfig: settings, workDir: project.workDir, words: transcript.words, keepRanges, orientation, settings: { ...requested, artDirection: requested.artDirection ?? pack.artDirection, nicheCategory: pack.category, provider: requested.provider || settings.imageProvider, ...claudeFreeText(requested.planningProvider || settings.planningProvider, requested.planningModel ?? settings.planningModel), planningEffort: requested.planningEffort ?? settings.planningEffort } }); brollPlans.set(project.id, plan); await touchProject(project); res.json({ plan, transcript, edl: project.edl }); }));
 app.get('/api/projects/:id/broll', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const cached = brollPlans.get(project.id); const plan = await reconcileBrollFiles(project, cached ?? await loadBrollPlan(project.workDir)); if (!plan) return void res.status(404).json({ error: 'B-roll plan has not been created yet' }); brollPlans.set(project.id, plan); res.json(plan); }));
 app.put('/api/projects/:id/broll/settings', route(async (req, res) => { const project = getProject(routeParam(req.params.id)); const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir); if (!plan) throw new Error('B-roll plan has not been created yet'); const patch: Partial<Pick<BrollPlanSettings, 'provider' | 'imageModel' | 'planningProvider' | 'planningModel' | 'videoPromptProvider' | 'videoPromptModel' | 'videoProvider' | 'returnVideoWithAudio'>> = {}; if (typeof req.body?.provider === 'string') patch.provider = providerValue(req.body.provider); if (typeof req.body?.imageModel === 'string') patch.imageModel = req.body.imageModel.trim().slice(0, 120); if (typeof req.body?.planningProvider === 'string') patch.planningProvider = textProviderValue(req.body.planningProvider); if (typeof req.body?.planningModel === 'string') patch.planningModel = req.body.planningModel.trim().slice(0, 120); if (typeof req.body?.videoPromptProvider === 'string') patch.videoPromptProvider = req.body.videoPromptProvider ? textProviderValue(req.body.videoPromptProvider) : undefined; if (typeof req.body?.videoPromptModel === 'string') patch.videoPromptModel = req.body.videoPromptModel.trim().slice(0, 120); if (typeof req.body?.videoProvider === 'string') patch.videoProvider = videoProviderValue(req.body.videoProvider); if (typeof req.body?.returnVideoWithAudio === 'boolean') patch.returnVideoWithAudio = req.body.returnVideoWithAudio; const updated = await updateBrollSettings(project.workDir, plan, patch); brollPlans.set(project.id, updated); await touchProject(project); res.json(updated); }));
 app.put('/api/projects/:id/broll/scenes/:sceneId', route(async (req, res) => {
@@ -1502,7 +1564,7 @@ app.post('/api/projects/:id/motion/plan', route(async (req, res) => {
   const previous = await loadProjectMotion(project);
   const plan = await createMotionPlan({
     textConfig: settings, workDir: project.workDir, words: transcript.words, keepRanges, orientation, broll, emotionCues: previous?.emotionCues,
-    settings: { ...requested, planningProvider: requested.planningProvider || settings.planningProvider, planningModel: requested.planningModel ?? settings.planningModel },
+    settings: { ...requested, ...claudeFreeText(requested.planningProvider || settings.planningProvider, requested.planningModel ?? settings.planningModel) },
   });
   motionPlans.set(project.id, plan);
   // Emotion sounds are planned once; re-planning the graphics keeps whatever sound beats already exist. A failure here must not lose the graphics plan.
@@ -1517,7 +1579,7 @@ app.post('/api/projects/:id/motion/sfx/plan', route(async (req, res) => {
   const requested = (req.body?.settings ?? {}) as Partial<MotionSettings>;
   const keepRanges = req.body?.workflowMode === 'raw-video' ? undefined : project.edl?.keepRanges;
   const orientation = (project.media.height || 0) > (project.media.width || 0) ? 'portrait' : 'landscape';
-  const chosen = { planningProvider: requested.planningProvider || settings.planningProvider, planningModel: requested.planningModel ?? settings.planningModel };
+  const chosen = claudeFreeText(requested.planningProvider || settings.planningProvider, requested.planningModel ?? settings.planningModel);
   const existing = await loadProjectMotion(project);
   // Sounds can be planned before any graphic exists, so start from an empty plan when there is none.
   const plan = existing ?? emptyMotionPlan(orientation, { ...requested, ...chosen });
