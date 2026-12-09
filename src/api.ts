@@ -342,7 +342,9 @@ export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; 
 export type ReelGuide = { hasPdf: boolean; commonKeyword?: string; status?: 'making' | 'ready' | 'failed'; hasOriginal?: boolean; title?: string; keyword?: string; uploaded?: boolean; pdfUrl?: string; link?: string; pdfLink?: string; hubUrl?: string; stale?: boolean; error?: string };
 export type AutoJob = { look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
-export type InstagramPost = { postId?: string; account: string; status: 'uploading' | 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled'; scheduledFor?: string; url?: string; error?: string; updatedAt: string };
+export type InstagramPost = { postId?: string; account: string; status: 'uploading' | 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled'; scheduledFor?: string; url?: string; error?: string; trial?: InstagramTrial; updatedAt: string };
+/** A trial reel is shown to non-followers first: 'manual' you share it later from the app, 'performance' Instagram does when it does well. */
+export type InstagramTrial = 'manual' | 'performance';
 export type InstagramState = { channel: string | null; configured: boolean; post: InstagramPost | null };
 
 const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -363,7 +365,7 @@ export const api = {
   ideas: () => request<{ niche: Niche; label: string; week: Idea[]; all: Idea[] }>('/api/ideas'),
   setReelSpeed: (id: string, speed: number) => request<AutoJob>(`/api/projects/${id}/auto/speed`, { method: 'POST', body: JSON.stringify({ speed }) }),
   instagram: (id: string) => request<InstagramState>(`/api/projects/${id}/instagram`),
-  postToInstagram: (id: string, body: { when: string } | { now: true }) => request<{ channel: string; post: InstagramPost }>(`/api/projects/${id}/instagram`, { method: 'POST', body: JSON.stringify(body) }),
+  postToInstagram: (id: string, body: ({ when: string } | { now: true }) & { trial?: InstagramTrial }) => request<{ channel: string; post: InstagramPost }>(`/api/projects/${id}/instagram`, { method: 'POST', body: JSON.stringify(body) }),
   pairPostPilot: (url: string) => request<{ url: string }>('/api/postpilot/pair', { method: 'POST', body: JSON.stringify({ url, origin: window.location.origin, back: here() }) }),
   connectInstagramLink: (target: { workspaceId?: string; projectId?: string }) => request<{ url: string }>('/api/instagram/connect', { method: 'POST', body: JSON.stringify({ ...target, origin: window.location.origin, back: here() }) }),
   cancelInstagram: (id: string) => request<{ post: InstagramPost }>(`/api/projects/${id}/instagram/cancel`, { method: 'POST' }),

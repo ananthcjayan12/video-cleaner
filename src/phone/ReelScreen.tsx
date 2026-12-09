@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, connectInstagram, type AutoJob, type AutoReview, type FeedbackPlan, type InstagramState, type Me, type Project, type ReelLook, type ReelScene, type SceneAction, type StickThumb } from '../api';
+import { api, connectInstagram, type AutoJob, type AutoReview, type FeedbackPlan, type InstagramState, type InstagramTrial, type Me, type Project, type ReelLook, type ReelScene, type SceneAction, type StickThumb } from '../api';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
 import { ClipOrder, clipStarts } from '../ClipOrder';
 import { CostLine } from '../Accounts';
@@ -430,8 +430,9 @@ function InstagramPanel({ id, me, beforePost, onToast, onPosted }: { id: string;
   const [slot, setSlot] = useState(defaultSlot);
   const [busy, setBusy] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [trial, setTrial] = useState<InstagramTrial | ''>('');
   const status = state?.post?.status;
-  useEffect(() => { let cancelled = false; api.instagram(id).then((s) => { if (!cancelled) setState(s); }).catch(() => undefined); return () => { cancelled = true; }; }, [id]);
+  useEffect(() => { let cancelled = false; api.instagram(id).then((s) => { if (!cancelled) { setState(s); setTrial(s.post?.trial ?? ''); } }).catch(() => undefined); return () => { cancelled = true; }; }, [id]);
   // Follow the upload and the posting; a scheduled post is checked now and then.
   useEffect(() => {
     if (status !== 'uploading' && status !== 'publishing' && status !== 'scheduled') return;
@@ -452,9 +453,9 @@ function InstagramPanel({ id, me, beforePost, onToast, onPosted }: { id: string;
     setBusy(true);
     try {
       await beforePost().catch(() => undefined);
-      const result = await api.postToInstagram(id, body);
+      const result = await api.postToInstagram(id, { ...body, ...(trial ? { trial } : {}) });
       setState((current) => current && { ...current, post: result.post }); setMoving(false);
-      onToast('now' in body ? 'Sending to Instagram…' : `Scheduled for ${when(body.when)}`);
+      onToast(`${'now' in body ? 'Sending to Instagram…' : `Scheduled for ${when(body.when)}`}${trial ? ' as a trial reel' : ''}`);
     } catch (error) { onToast(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   }
@@ -469,6 +470,12 @@ function InstagramPanel({ id, me, beforePost, onToast, onPosted }: { id: string;
     <>
       <label className="pr-label" htmlFor={`ig-${id}`}>Post on</label>
       <input id={`ig-${id}`} className="pr-input" type="datetime-local" value={slot} min={localInput(new Date(Date.now() + 5 * 60000))} onChange={(e) => setSlot(e.target.value)} disabled={busy} />
+      <label className="pr-label" htmlFor={`ig-trial-${id}`}>Who sees it first</label>
+      <select id={`ig-trial-${id}`} className="pr-input" value={trial} onChange={(e) => setTrial(e.target.value as InstagramTrial | '')} disabled={busy}>
+        <option value="">Everyone (normal reel)</option>
+        <option value="performance">Trial reel: non-followers first, Instagram shares it if it does well</option>
+        <option value="manual">Trial reel: non-followers first, I share it from the app</option>
+      </select>
       <div className="pr-grid2">
         <button type="button" className="pr-btn primary" disabled={busy || !slot} onClick={() => void send({ when: new Date(slot).toISOString() })}>{busy ? 'Sending…' : 'Schedule'}</button>
         <button type="button" className="pr-btn" disabled={busy} onClick={() => { if (window.confirm(`Post this reel to @${state.channel} now?`)) void send({ now: true }); }}>Post now</button>
@@ -477,7 +484,8 @@ function InstagramPanel({ id, me, beforePost, onToast, onPosted }: { id: string;
   );
   return (
     <div className="pr-card">
-      <span className="pr-label">Instagram · @{state.channel}</span>
+      <span className="pr-label">Instagram · @{state.channel}{post?.trial && status !== 'failed' && status !== 'cancelled' ? ' · trial reel' : ''}</span>
+      {status === 'published' && post?.trial && <p className="pr-info">{post.trial === 'manual' ? 'Shown to non-followers first. Share it to your followers from the Instagram app when you are happy with it.' : 'Shown to non-followers first. Instagram shares it to your followers if it does well.'}</p>}
       {status === 'published' && <p className="pr-info">✓ On Instagram{post?.url ? <> · <a href={post.url} target="_blank" rel="noreferrer">Open post</a></> : null}</p>}
       {status === 'uploading' && <p className="pr-info">Sending the reel… this can take a minute.</p>}
       {status === 'publishing' && <p className="pr-info">Posting to Instagram now…</p>}

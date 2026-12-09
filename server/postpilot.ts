@@ -10,8 +10,14 @@ import path from 'node:path';
 export type PostPilotConfig = { url: string; apiKey: string };
 export type InstagramPostStatus = 'uploading' | 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled';
 /** What the reel remembers about its Instagram post (project.json → instagramPost). */
+/**
+ * A trial reel (owner, 2026-12-09) is shown to non-followers first. 'manual': the owner shares it to followers from the
+ * Instagram app; 'performance': Instagram shares it by itself when it does well.
+ */
+export type InstagramTrial = 'manual' | 'performance';
+export const instagramTrialValue = (raw: unknown): InstagramTrial | undefined => (raw === 'manual' || raw === 'performance' ? raw : undefined);
 export type InstagramPost = {
-  postId?: string; account: string; status: InstagramPostStatus; scheduledFor?: string; url?: string; error?: string;
+  postId?: string; account: string; status: InstagramPostStatus; scheduledFor?: string; url?: string; error?: string; trial?: InstagramTrial;
   videoMediaId?: string; coverMediaId?: string; updatedAt: string;
 };
 /** Minimal PostPilot post shape (GET /api/posts/:id). */
@@ -22,7 +28,7 @@ export type PostPilotPost = {
 };
 export type PostInput = {
   title: string; caption: string; hashtags: string; mediaId: string; thumbnailMediaId: string | null;
-  platforms: ['instagram']; instagramAccount: string; action: 'draft' | 'schedule' | 'publish'; scheduledFor?: string;
+  platforms: ['instagram']; instagramAccount: string; action: 'draft' | 'schedule' | 'publish'; scheduledFor?: string; instagramTrial?: InstagramTrial | null;
 };
 
 /** "@Name", "name" or "https://www.instagram.com/name?igsh=…" → "name" (empty when it is not a handle). */

@@ -100,7 +100,7 @@ const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
-import { hashtagLine, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
+import { hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
 import { openPassword } from './member-passwords.js';
@@ -2431,6 +2431,8 @@ app.post('/api/projects/:id/instagram', route(async (req, res) => {
   if (!workspace.instagram) return void res.status(409).json({ error: isAdmin(res) ? `Set the Instagram handle for ${workspace.name} in Accounts first.` : 'Your Instagram account is not linked yet. Ask us to link it.' });
   const client = await postPilot();
   const now = req.body?.now === true; const scheduledFor = now ? undefined : scheduleTimeValue(req.body?.when);
+  // Body { trial: 'manual' | 'performance' } posts it as a trial reel (non-followers first); anything else is a normal post.
+  const trial = instagramTrialValue(req.body?.trial);
   if (instagramUploads.has(project.id)) return void res.status(409).json({ error: 'The reel is still being sent. Wait a moment.' });
   const previous = await refreshInstagramPost(project);
   if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) return void res.status(409).json({ error: previous.status === 'published' ? 'This reel is already on Instagram.' : 'This reel is being posted now.' });
@@ -2438,7 +2440,7 @@ app.post('/api/projects/:id/instagram', route(async (req, res) => {
   if (job?.state !== 'completed' || !job.outputPath) return void res.status(409).json({ error: 'The reel is not finished yet.' });
   if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) return void res.status(409).json({ error: 'The finished video file is missing. Make the reel again.' });
   const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
-  const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, error: undefined, url: undefined, updatedAt: new Date().toISOString() };
+  const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, trial, error: undefined, url: undefined, updatedAt: new Date().toISOString() };
   instagramUploads.add(project.id); await setInstagramPost(project, post); res.status(202).json({ channel: account, post });
   // The upload can take minutes, so it runs after the reply; the phone polls GET .../instagram.
   void (async () => {
@@ -2449,7 +2451,7 @@ app.post('/api/projects/:id/instagram', route(async (req, res) => {
       const cover = await reelCoverFile(project);
       const coverMediaId = post.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
       Object.assign(post, { videoMediaId, coverMediaId });
-      const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor };
+      const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null };
       // Draft first, then publish once: a timeout can never make two posts.
       let remote = post.postId ? await client.updatePost(post.postId, input) : await client.createPost(input);
       post.postId = remote.id;
@@ -2465,7 +2467,7 @@ app.post('/api/projects/:id/instagram/cancel', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const current = await refreshInstagramPost(project);
   if (!current?.postId || current.status !== 'scheduled') return void res.status(409).json({ error: 'There is no scheduled post to cancel.' });
   const client = await postPilot(); const job = await readAutoJob(project);
-  await client.updatePost(current.postId, { title: reelTitle(project.name), caption: (job?.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job?.package?.hashtags), mediaId: current.videoMediaId!, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['instagram'], instagramAccount: current.account, action: 'draft' });
+  await client.updatePost(current.postId, { title: reelTitle(project.name), caption: (job?.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job?.package?.hashtags), mediaId: current.videoMediaId!, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['instagram'], instagramAccount: current.account, action: 'draft', instagramTrial: current.trial ?? null });
   await setInstagramPost(project, { ...current, status: 'cancelled', scheduledFor: undefined, updatedAt: new Date().toISOString() });
   res.json({ post: project.instagramPost });
 }));
