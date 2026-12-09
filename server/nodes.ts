@@ -112,19 +112,23 @@ export async function renderChoices() {
 export async function nodeName(id: string) { return id === 'hub' ? 'this laptop' : (await loadRegistry()).nodes.find((node) => node.id === id)?.name ?? id; }
 
 // ---- Render pool: one render per computer at a time, in order of arrival.
-type Waiter = { want: string; prefer?: string; label?: string; onPosition: (ahead: number, want: string) => void; grant: (slot: string) => void };
+type Waiter = { want: string; prefer?: string; label?: string; rank: number; onPosition: (ahead: number, want: string) => void; grant: (slot: string) => void };
 class RenderPool {
   private busy = new Map<string, string | undefined>(); private waiting: Waiter[] = []; private registry: Registry = { nodes: [], defaultRenderOn: 'auto', hubRenders: true };
   isBusy(slot: string) { return this.busy.has(slot); }
   waitingCount() { return this.waiting.length; }
+  busyCount() { return this.busy.size; }
   hubWork() { const label = this.busy.get('hub'); return this.busy.has('hub') ? [{ kind: 'render', detail: label }] : []; }
-  /** want: 'auto' | 'hub' | node id ('default' = the owner's choice on the Computers page). prefer: a computer that already has the files. */
-  async acquire(want: string, options: { prefer?: string; label?: string; onPosition?: (ahead: number, want: string) => void; stopped?: () => boolean } = {}) {
+  /**
+   * want: 'auto' | 'hub' | node id ('default' = the owner's choice on the Computers page). prefer: a computer that already has the files.
+   * rank: lower goes first (a reel's start time, so the oldest reel finishes first); default: order of arrival.
+   */
+  async acquire(want: string, options: { prefer?: string; label?: string; rank?: number; onPosition?: (ahead: number, want: string) => void; stopped?: () => boolean } = {}) {
     this.registry = await loadRegistry();
     const resolved = want === 'default' || !want ? this.registry.defaultRenderOn : want;
     const slot = await new Promise<string>((resolve, reject) => {
-      const waiter: Waiter = { want: resolved, prefer: options.prefer, label: options.label, onPosition: options.onPosition ?? (() => undefined), grant: resolve };
-      this.waiting.push(waiter); this.pump();
+      const waiter: Waiter = { want: resolved, prefer: options.prefer, label: options.label, rank: options.rank ?? Date.now(), onPosition: options.onPosition ?? (() => undefined), grant: resolve };
+      this.waiting.push(waiter); this.waiting.sort((a, b) => a.rank - b.rank); this.pump();
       if (this.waiting.includes(waiter) && options.stopped) {
         const timer = setInterval(() => {
           if (!this.waiting.includes(waiter)) return void clearInterval(timer);

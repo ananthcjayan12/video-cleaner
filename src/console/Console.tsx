@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModelSelect } from '../ModelSelect';
-import { api, connectInstagram, takeConnectResult, type ComputersData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type Niche, type SystemStatus } from '../api';
+import { api, connectInstagram, takeConnectResult, type ComputersData, type QueueData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type Niche, type SystemStatus } from '../api';
 import { LookPreview } from '../phone/LookPreview';
 import { BrandSetup } from './BrandSetup';
 import { PipelinesPage } from './Pipelines';
@@ -665,6 +665,38 @@ function KeyField({ configured, value, onChange, onSave, check }: { configured: 
   );
 }
 
+/* ---------- Work queue on this computer (server/governor.ts) ---------- */
+const LANE_LABEL: Record<string, string> = { now: 'you are waiting', reel: 'reel', background: 'background' };
+const minutes = (seconds: number) => seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`;
+function QueueCard() {
+  const [queue, setQueue] = useState<QueueData | null>(null);
+  useEffect(() => {
+    const load = () => void api.queue().then(setQueue).catch(() => undefined);
+    load(); const timer = setInterval(load, 5000); return () => clearInterval(timer);
+  }, []);
+  if (!queue) return null;
+  const { cpu, reels } = queue;
+  const item = (q: { label: string; cores?: number | 'all'; lane?: string; seconds: number }, i: number, waiting = false) => (
+    <li key={i}><b>{q.label}</b> <small className="oc-muted">{q.cores ? `${q.cores === 'all' ? 'all cores' : `${q.cores} core${q.cores === 1 ? '' : 's'}`} · ` : ''}{q.lane ? `${LANE_LABEL[q.lane] ?? q.lane} · ` : ''}{waiting ? 'waiting ' : ''}{minutes(q.seconds)}</small></li>
+  );
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head">
+        <h2>Work queue <small className="oc-muted">this server</small></h2>
+        <span className="oc-pill">{cpu.used}/{cpu.usable} cores busy{cpu.outside ? ` · ${cpu.outside} used by other programs` : ''}</span>
+        {queue.draining && <span className="oc-status warn">Pausing for an app update</span>}
+      </div>
+      <p className="oc-muted">Start as many reels as you like (for example before you sleep): {reels.places} are made at a time and the rest wait in line, oldest first. Heavy work (cutting, captions, drawing, final video) waits for free cores on this {cpu.cores}-core server, so it never chokes; AI writing, pictures, voices and the face keep going meanwhile.</p>
+      <div className="oc-queue">
+        <div><h3>Reels in progress ({reels.active.length}/{reels.places})</h3>{reels.active.length ? <ul>{reels.active.map((q, i) => item(q, i))}</ul> : <p className="oc-muted">None</p>}
+          {reels.waiting.length > 0 && <><h3>Reels in line ({reels.waiting.length})</h3><ol>{reels.waiting.map((q, i) => item(q, i, true))}</ol></>}</div>
+        <div><h3>Using the cores now</h3>{cpu.running.length ? <ul>{cpu.running.map((q, i) => item(q, i))}</ul> : <p className="oc-muted">Idle</p>}
+          {cpu.waiting.length > 0 && <><h3>Waiting for cores ({cpu.waiting.length})</h3><ol>{cpu.waiting.map((q, i) => item(q, i, true))}</ol></>}</div>
+      </div>
+    </section>
+  );
+}
+
 /* ---------- Computers (render computers: this laptop + any number of nodes) ---------- */
 const ENCODER_LABEL: Record<string, string> = { quicksync: 'Intel Quick Sync', videotoolbox: 'Apple VideoToolbox', x264: 'CPU (x264)' };
 const OS_LABEL: Record<string, string> = { darwin: 'Mac', linux: 'Linux', win32: 'Windows' };
@@ -681,6 +713,7 @@ function ComputersPage({ act }: { act: (work: () => Promise<string>) => Promise<
     <>
       <header className="oc-head"><h1>Computers</h1></header>
       <p className="oc-muted">Reels are rendered one at a time per computer. This laptop keeps all reels, accounts and settings; other computers render (cutting, captions, the final video and stick-figure videos) and send the result back. When a reel names one computer, that computer also makes the reel's ChatGPT pictures and draws its stick scenes, if it shows "ChatGPT" below (Chrome signed in to ChatGPT, with Claude in Chrome).</p>
+      <QueueCard />
       <section className="oc-card">
         <div className="oc-card-head"><h2>Where reels render</h2>{data.waiting > 0 && <span className="oc-pill">{data.waiting} waiting</span>}</div>
         <p className="oc-muted">Each customer has its own render computer: Customers → the customer → Render computer. New accounts use this laptop (hub).</p>

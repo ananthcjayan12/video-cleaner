@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { cpuWork } from './governor.js';
 
 /** Loudness of the cleaned voice and of the final reel mix (reel-sound.ts uses the same). */
 export const REEL_VOICE_LUFS = -13;
@@ -23,7 +24,11 @@ export async function findDeepFilter() {
   return null;
 }
 
+/** DeepFilterNet and the mastering passes use every core: they wait in the shared queue (server/governor.ts). */
 function run(bin: string, args: string[]) {
+  return cpuWork(`voice cleaning (${path.basename(bin)})`, /deep/i.test(path.basename(bin)) ? 'all' : 1, () => runNow(bin, args));
+}
+function runNow(bin: string, args: string[]) {
   return new Promise<string>((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = ''; child.stderr.on('data', (chunk) => { err += String(chunk); }); child.stdout.on('data', () => undefined);

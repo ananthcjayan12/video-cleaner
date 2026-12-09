@@ -1,7 +1,7 @@
 import { motionSoundEncoding, type MotionSoundCue } from './motion-sfx.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { cpuWork } from './governor.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -52,16 +52,8 @@ export function validateMotionCode(code: string): string[] {
   return issues;
 }
 
-// Capturing frames is CPU bound, so only a couple of graphics render at once; each gets a share of the cores.
-// Waiting graphics (and the AI design step, which is network bound) do not hold a slot.
-const MAX_PARALLEL_RENDERS = Math.max(1, Math.min(3, Math.floor(os.cpus().length / 4)));
-let activeRenders = 0; const waiting: Array<() => void> = [];
-async function withRenderSlot<T>(task: () => Promise<T>): Promise<T> {
-  if (activeRenders >= MAX_PARALLEL_RENDERS) await new Promise<void>((resolve) => waiting.push(resolve));
-  activeRenders += 1;
-  try { return await task(); } finally { activeRenders -= 1; waiting.shift()?.(); }
-}
-
+// Capturing frames is CPU bound: graphics wait for this computer's cores in the shared queue (server/governor.ts);
+// waiting graphics (and the AI design step, which is network bound) do not hold any.
 function encodeAlphaWebm(ffmpegBin: string, framesDir: string, fps: number, outputPath: string, signal?: AbortSignal, soundEffects: MotionSoundCue[] = [], duration = 1) {
   const audio = motionSoundEncoding(soundEffects, duration);
   // Remotion's own VP9 stitch uses libvpx's slowest preset (~30 s for 4 s of video); this is visually equivalent for flat graphics.
@@ -96,7 +88,7 @@ export async function renderMotionScene(input: MotionRenderInput): Promise<{ out
     '',
   ].join('\n'));
 
-  return withRenderSlot(async () => {
+  return cpuWork('motion graphic', 'all', async (cores) => {
     const [{ bundle }, { renderFrames, selectComposition, makeCancelSignal }] = await Promise.all([import('@remotion/bundler'), import('@remotion/renderer')]);
     const stopped = () => new Error('Render stopped');
     if (input.signal?.aborted) throw stopped();
@@ -114,7 +106,7 @@ export async function renderMotionScene(input: MotionRenderInput): Promise<{ out
       const composition = await selectComposition({ serveUrl, id: 'Scene', inputProps: input.props, browserExecutable });
       await renderFrames({
         composition, serveUrl, inputProps: input.props, browserExecutable, outputDir: framesDir, imageFormat: 'png', cancelSignal,
-        concurrency: Math.max(2, Math.floor(os.cpus().length / MAX_PARALLEL_RENDERS)),
+        concurrency: cores,
         onStart: () => undefined, onFrameUpdate: (rendered) => input.onProgress?.(0.9 * rendered / frames),
       });
       await fs.mkdir(path.dirname(input.outputPath), { recursive: true });
@@ -126,5 +118,5 @@ export async function renderMotionScene(input: MotionRenderInput): Promise<{ out
     } catch (error) { if (input.signal?.aborted) throw stopped(); throw error; } finally { input.signal?.removeEventListener('abort', cancel); await Promise.all([fs.rm(framesDir, { recursive: true, force: true }), fs.rm(bundleDir, { recursive: true, force: true })]); }
     input.onProgress?.(1);
     return { outputPath: input.outputPath, frames };
-  });
+  }, { signal: input.signal, retryCrash: true });
 }

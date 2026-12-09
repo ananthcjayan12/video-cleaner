@@ -107,6 +107,7 @@ import { openPassword } from './member-passwords.js';
 import { addExtraReels, limitThisMonth, addMember, allowedProfiles, createWorkspace, effectiveProfile, loadWorkspaces, memberAuth, memberRoute, normalizeUsername, PERSONAL_WORKSPACE, reelsThisMonth, removeMember, REEL_SPEEDS, reelSpeedValue, workspaceReelSpeed, saveWorkspaces, sessionUsername, updateWorkspace, type SessionUser, type Workspace } from './workspaces.js';
 import { verifyAccessJwt } from './access.js';
 import { deployHookRoute } from './deploy-hook.js';
+import { cpuWork, draining, governor, reelLine, setDrain, startRenicer, waitWhileDraining, workLane } from './governor.js';
 import { generateImagesCodexFirst } from './codex-first-images.js';
 import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHere, HOST_KIND, runBrowserSession, setChatGptRouter, type BrowserEngine, type ChatGptImageRequest } from './chatgpt-images.js';
 import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, readCookie, SESSION_COOKIE, SESSION_DAYS, verifySession } from './auth.js';
@@ -925,7 +926,11 @@ async function checkpointFingerprint(options: { project: Project; plan?: BrollPl
   const payload = { pipeline: 7, signatures, mode: options.mode, segments: options.segments, encodingArgs: options.encodingArgs, fps: options.fps, width: options.project.media.width, height: options.project.media.height, color: [options.project.media.colorPrimaries, options.project.media.colorTransfer, options.project.media.colorSpace], scenes: activeScenes.map((scene) => ({ id: scene.id, start: scene.sourceStart, end: scene.sourceEnd, template: scene.displayTemplate || options.plan?.settings.displayTemplate, file: scene.videoFile || scene.imageFile })) };
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 24);
 }
+/** Exports are encodes someone is waiting for: the 'now' lane of the shared queue, with the whole computer (server/governor.ts). */
 function runTrackedExportProcess(projectId: string, command: string, args: string[], onProgress?: (seconds: number, speed: string, frame: number) => void) {
+  return cpuWork('export', 'all', () => runTrackedExportProcessNow(projectId, command, args, onProgress), { lane: 'now', stopped: () => Boolean(exportJobs.get(projectId)?.stopRequested) });
+}
+function runTrackedExportProcessNow(projectId: string, command: string, args: string[], onProgress?: (seconds: number, speed: string, frame: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const child = spawn(command, ['-hide_banner', '-y', '-nostats', '-progress', 'pipe:1', ...args], { shell: false, windowsHide: true }); exportProcesses.set(projectId, child); let stdoutBuffer = ''; let stderr = ''; let speed = ''; let frame = 0; let seconds = 0; let settled = false;
     const finish = (error?: Error) => { if (settled) return; settled = true; if (exportProcesses.get(projectId) === child) exportProcesses.delete(projectId); error ? reject(error) : resolve(); };
@@ -2473,8 +2478,10 @@ app.get('/api/projects/:id/usage', route(async (req, res) => {
 /** Run (or resume) a reel in its account's context, and tell the phone how it ended. */
 function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnType<typeof projectUsageContext>>) {
   autoJobs.set(project.id, job);
-  void runWithUsage(context, () => runAutoReel(project, job)).then(() => { job.state = 'completed'; }).catch((error) => { job.state = job.stopRequested ? 'stopped' : 'failed'; job.error = error instanceof Error ? error.message : String(error); })
+  // The reel lane of the shared CPU queue, oldest reel first (server/governor.ts).
+  void runWithUsage(context, () => workLane('reel', () => runAutoReel(project, job), { rank: job.startedAt || Date.now(), label: project.name })).then(() => { job.state = 'completed'; }).catch((error) => { job.state = job.stopRequested ? 'stopped' : 'failed'; job.error = error instanceof Error ? error.message : String(error); })
     .finally(async () => {
+      reelLine.release(project.id);
       job.finishedAt = Date.now(); job.queuePosition = undefined; job.cost = await reelCost(project).catch(() => undefined); void persistAutoJob(project, job);
       const workspaceId = projectWorkspaceId(project); const url = `/#reel-${project.id}`;
       if (job.state === 'completed') void notify(workspaceId, { title: 'Your reel is ready', body: `${project.name}: save it and post.`, url, tag: `reel-${project.id}` });
@@ -2502,7 +2509,7 @@ async function backfillPhonePreviews() {
     const job = await loadAutoJob(project).catch(() => null);
     if (!job || job.state !== 'completed' || !job.outputPath || job.previewUrl?.includes('-preview.mp4')) continue;
     if (!(await fs.stat(job.outputPath).catch(() => null))) continue;
-    try { await addPhonePreview(project, job, settings.ffmpegBin); await persistAutoJob(project, job); console.log(`Phone preview made for ${project.id}`); }
+    try { await workLane('background', () => addPhonePreview(project, job, settings.ffmpegBin!)); await persistAutoJob(project, job); console.log(`Phone preview made for ${project.id}`); }
     catch (error) { console.error(`Preview for ${project.id} failed:`, error); }
   }
 }
@@ -2519,6 +2526,30 @@ async function resumeAutoJobs() {
 }
 
 const RENDER_STAGES = new Set<AutoStageId>(['edit', 'captions', 'compose']);
+/**
+ * Before each reel step (server/governor.ts): wait while an app update is pending, and hold one of the reel line's
+ * places (a few reels in progress at once, the others wait, oldest first). A reel waiting for your review gives its
+ * place up until you answer.
+ */
+async function reelTurn(project: Project, job: AutoJob, item: AutoJob['stages'][number]) {
+  if (item.id === 'review') { reelLine.release(project.id); return; }
+  if (draining()) {
+    item.detail = 'Waiting for an app update (a few minutes)…'; void persistAutoJob(project, job);
+    await waitWhileDraining(() => Boolean(job.stopRequested)); item.detail = undefined;
+  }
+  if (reelLine.holds(project.id)) return;
+  await reelLine.acquire(project.id, { label: project.name, rank: job.startedAt || Date.now(), stopped: () => Boolean(job.stopRequested), onWait: (ahead) => {
+    job.queuePosition = ahead; item.detail = `In line: ${ahead} reel${ahead === 1 ? '' : 's'} ahead (${reelLine.capacity} are made at a time)…`; void persistAutoJob(project, job);
+  } });
+  job.queuePosition = undefined; item.detail = undefined;
+}
+/** Work in progress that an app restart would interrupt: reel steps (not reviews), queued or running heavy work, exports. */
+function busyWork() {
+  let steps = 0;
+  for (const job of autoJobs.values()) if (job.state === 'running' && job.stages.some((item) => item.state === 'running' && item.id !== 'review')) steps += 1;
+  const cpu = governor.snapshot(); const exports = [...exportJobs.values()].filter((job) => job.state === 'running').length;
+  return { steps, heavy: cpu.running.length + cpu.waiting.length, exports, renders: renderPool.busyCount(), total: steps + cpu.running.length + cpu.waiting.length + exports + renderPool.busyCount() };
+}
 /** Music bed + sound effects on a finished auto reel and its phone preview (sound only; the picture is copied). */
 type AutoStageRunner = <T>(id: AutoStageId, work: (note: (detail: string) => void) => Promise<T>, restore?: () => Promise<T>) => Promise<T | undefined>;
 const HYBRID_BASE_SCRIPT = path.join(path.dirname(AUTO_EDIT_SCRIPT), 'hybrid_base.py');
@@ -3160,11 +3191,12 @@ async function runAutoReel(project: Project, job: AutoJob) {
     };
     // On a render computer: run only the step the hub sent, then hand the result back (StageHandoff).
     if (IS_NODE && job.only) { if (id !== job.only) return undefined; throw new StageHandoff(await runHere(() => undefined), item.detail); }
+    if (!IS_NODE) await reelTurn(project, job, item);
     if (!RENDER_STAGES.has(id)) return runHere(() => undefined);
     // Render steps: one at a time per computer, on this laptop or a render computer (owner console → Computers).
     const want = job.options.renderOn && job.options.renderOn !== 'default' ? job.options.renderOn : await accountRenderOn(project);
     const waitingFor = want === 'auto' || want === 'hub' ? '' : await nodeName(want);
-    const lease = await renderPool.acquire(want, { prefer: job.renderNode, label: `${project.name} · ${item.label}`, stopped: () => Boolean(job.stopRequested), onPosition: (ahead) => {
+    const lease = await renderPool.acquire(want, { prefer: job.renderNode, rank: job.startedAt, label: `${project.name} · ${item.label}`, stopped: () => Boolean(job.stopRequested), onPosition: (ahead) => {
       job.queuePosition = ahead || undefined;
       item.detail = !ahead ? undefined : waitingFor ? `Waiting for ${waitingFor} (online and free)…` : `Waiting for ${ahead} reel${ahead === 1 ? '' : 's'} ahead to finish…`;
       void persistAutoJob(project, job);
@@ -4265,7 +4297,8 @@ async function startStickRender(project: Project, input?: unknown, options: { he
     const output = path.join(exportsDir(project), `stick-reel-${renderId}.mp4`);
     const creditsPath = path.join(exportsDir(project), `stick-reel-${renderId}-credits.txt`);
     await fs.mkdir(exportsDir(project), { recursive: true });
-    const done = (async () => {
+    // A stick reel waits in the reel lane of the shared CPU queue, in the order it was asked for (server/governor.ts).
+    const done = workLane('reel', async () => {
       let release = () => undefined as void;
       try {
         // One render per computer: this laptop or a render computer (owner console → Computers).
@@ -4308,7 +4341,7 @@ async function startStickRender(project: Project, input?: unknown, options: { he
         await fs.rm(temporary, { force: true }).catch(() => undefined);
         if (stickRenderAborts.get(project.id) === abort) { stickRenderAborts.delete(project.id); stickRenderOn.delete(project.id); }
       }
-    })().then(() => {
+    }, { rank: Date.now(), label: `${project.name} · stick reel` }).then(() => {
       // Post caption for Instagram, refreshed with every finished render (its sound credits change with the render).
       if (job.state !== 'ready' || !projects.has(project.id)) return;
       // Jithu reels get their thumbnail image (made while the video rendered, or now if that failed).
@@ -5145,6 +5178,18 @@ app.put('/api/admin/computers/:nodeId', route(async (req, res) => {
   await updateRegistry({ nodeId: routeParam(req.params.nodeId), enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined, name: typeof body.name === 'string' ? body.name : undefined, remove: body.remove === true }); res.json({ ok: true });
 }));
 app.put('/api/admin/render-default', route(async (req, res) => { requireAdmin(res); await updateRegistry({ defaultRenderOn: String(req.body?.renderOn ?? 'auto') }); res.json({ ok: true }); }));
+// The work queue (server/governor.ts): what runs, what waits, and the reel line.
+app.get('/api/admin/queue', route(async (_req, res) => {
+  requireAdmin(res);
+  res.json({ cpu: governor.snapshot(), reels: reelLine.snapshot(), draining: draining(), busy: busyWork() });
+}));
+// App updates (scripts/auto-update.sh, from this computer only): stop starting new reel steps for a while and say what
+// is still running; the update restarts the app once nothing is, and the reels carry on from their next step.
+app.post('/api/system/drain', route(async (req, res) => {
+  if (isRemoteRequest(req) || req.header('cf-connecting-ip')) return void res.status(403).json({ error: 'Only from this computer.' });
+  const minutes = Math.max(0, Math.min(60, Number(req.body?.minutes ?? 20) || 0)); setDrain(minutes);
+  res.json({ draining: draining(), busy: busyWork().total, detail: busyWork() });
+}));
 app.get('/api/render-choices', route(async (_req, res) => { requireAdmin(res); res.json(await renderChoices()); }));
 
 /** On a render computer: read a reel's files again after they were copied from the hub. */
@@ -5211,6 +5256,7 @@ for (const project of projects.values()) {
   } catch { /* leave the project as-is */ }
 }
 // A second copy of the app (a test on another port) shares the projects folder and must not pick up the live app's reels.
+startRenicer(); // Linux: the programs the app starts run at a lower priority than the website (server/governor.ts)
 if (!process.env.VIDEO_CLEANER_NO_RESUME && !IS_NODE) { await resumeAutoJobs(); void backfillPhonePreviews(); }
 if (IS_NODE) startNodeAgent({ hubUrl: HUB_URL, token: NODE_TOKEN, roots: localRoots(), handlers: nodeHandlers, info: async () => {
   const settings = await resolvedSettings();

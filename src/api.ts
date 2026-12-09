@@ -191,6 +191,13 @@ export type MotionScenePatch = {
 
 export type ComputerInfo = { platform: string; arch: string; cpus: number; cpuModel: string; memoryGb: number; hostname: string; encoder: string; version: string; busy?: boolean; chatgpt?: boolean; chatgptEngines?: string[] };
 export type Computer = { id: string; name: string; hub: boolean; enabled: boolean; online: boolean; busy: boolean; info: ComputerInfo | null; lastSeen: number | null; createdAt?: string; tasks: Array<{ kind: string; projectId?: string; detail?: string; progress?: number }> };
+/** The work queue on this computer (server/governor.ts). */
+export type QueueItem = { label: string; cores?: number | 'all'; lane?: 'now' | 'reel' | 'background'; seconds: number };
+export type QueueData = {
+  cpu: { cores: number; usable: number; outside: number; used: number; running: QueueItem[]; waiting: QueueItem[] };
+  reels: { places: number; active: QueueItem[]; waiting: QueueItem[] };
+  draining: boolean; busy: { steps: number; heavy: number; exports: number; renders: number; total: number };
+};
 export type ComputersData = { defaultRenderOn: string; waiting: number; computers: Computer[]; publicUrl: string };
 export type RenderChoices = { defaultRenderOn: string; options: Array<{ id: string; name: string; online?: boolean }> };
 /** Owner only: work in another account's stick studio ("My face + my voice" uses the account with the cloned voice). */
@@ -367,6 +374,7 @@ export const api = {
   console: () => request<ConsoleData>('/api/admin/console'),
   codexUsage: () => request<CodexUsage>('/api/admin/codex-usage'),
   computers: () => request<ComputersData>('/api/admin/computers'),
+  queue: () => request<QueueData>('/api/admin/queue'),
   guides: () => request<{ guides: FreeGuide[] }>('/api/admin/guides'),
   createGuideIdea: (idea: string, notes: string) => request<FreeGuide>('/api/admin/guides', { method: 'POST', body: JSON.stringify({ idea, notes }) }),
   createGuidePdf: (file: File, notes: string) => request<FreeGuide>(`/api/admin/guides?name=${encodeURIComponent(file.name)}&notes=${encodeURIComponent(notes)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/pdf' } }),

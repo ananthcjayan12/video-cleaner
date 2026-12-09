@@ -38,23 +38,38 @@ OLD=$(git rev-parse HEAD); NEW=$(git rev-parse "origin/$BRANCH")
 [ "$OLD" = "$NEW" ] && { rm -f "$WAIT_FILE"; exit 0; }
 git merge-base --is-ancestor "$OLD" "$NEW" || { log "skip: this server has commits that are not on GitHub $BRANCH (push or reset them by hand)"; exit 0; }
 
-# Wait while a reel is rendering (auto/job.json state "running", not at review); after MAX_WAIT_MIN go ahead anyway
-# (a stuck job must not block updates forever; running reels resume after a restart).
-PROJECTS=$(node -e 'try{const c=require(process.argv[1]);process.stdout.write(c.projectsDir||"")}catch{}' "$HOME/.video-cleaner/config.json" 2>/dev/null)
-PROJECTS="${PROJECTS:-${PROJECTS_DIR:-$HOME/VideoCleaner/projects}}"
-# A job that is "running" but sitting at the "review" step is waiting for a person, not rendering: it does not count.
-busy=$(node -e '
-  const fs = require("fs"); let n = 0;
-  for (const f of process.argv.slice(1)) {
-    try { const j = JSON.parse(fs.readFileSync(f, "utf8")); const s = (j.stages || []).find((x) => x.state === "running");
-      if (j.state === "running" && !(s && s.id === "review")) n++; } catch {}
-  }
-  console.log(n);' "$PROJECTS"/*/auto/job.json 2>/dev/null || echo 0)
-if [ "$busy" -gt 0 ]; then
-  [ -f "$WAIT_FILE" ] || date +%s > "$WAIT_FILE"
-  waited=$(( ($(date +%s) - $(cat "$WAIT_FILE")) / 60 ))
-  if [ "$waited" -lt "$MAX_WAIT_MIN" ]; then log "waiting: $busy reel(s) rendering (${waited} min) before updating to ${NEW:0:7}"; exit 0; fi
-  log "waited ${waited} min for $busy reel(s); updating anyway"
+# Wait for a quiet moment. Apps with the work queue (server/governor.ts): ask it to stop starting new reel steps
+# ("drain"), wait here until running steps, renders and exports are done (reels carry on from their next step after
+# the restart), at most MAX_WAIT_MIN in all. Older apps: wait while any auto/job.json is "running" (not at review).
+drain() { curl -fs -m 10 -X POST -H 'Content-Type: application/json' -d "{\"minutes\":${1:-20}}" "http://127.0.0.1:$PORT/api/system/drain" 2>/dev/null; }
+busy_from() { node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{try{const b=JSON.parse(t).busy;process.stdout.write(String(Number.isFinite(b)?b:""))}catch{}})'; }
+[ -f "$WAIT_FILE" ] || date +%s > "$WAIT_FILE"
+waited() { echo $(( ($(date +%s) - $(cat "$WAIT_FILE")) / 60 )); }
+busy=$(drain 20 | busy_from)
+if [ -n "$busy" ]; then
+  # Loop here (the timer's own runs skip while this holds the lock); stay under the unit's 45 min start timeout.
+  started=$(date +%s)
+  while [ "$busy" -gt 0 ] && [ "$(waited)" -lt "$MAX_WAIT_MIN" ]; do
+    if [ $(( $(date +%s) - started )) -ge 2400 ]; then log "still draining: $busy job(s) after $(waited) min; next run carries on"; drain 30 >/dev/null; exit 0; fi
+    log "draining: $busy job(s) still running ($(waited) min) before updating to ${NEW:0:7}"
+    sleep 20; busy=$(drain 20 | busy_from); busy=${busy:-0}
+  done
+  [ "$busy" -gt 0 ] && log "waited $(waited) min for $busy job(s); updating anyway"
+else
+  PROJECTS=$(node -e 'try{const c=require(process.argv[1]);process.stdout.write(c.projectsDir||"")}catch{}' "$HOME/.video-cleaner/config.json" 2>/dev/null)
+  PROJECTS="${PROJECTS:-${PROJECTS_DIR:-$HOME/VideoCleaner/projects}}"
+  # A job that is "running" but sitting at the "review" step is waiting for a person, not rendering: it does not count.
+  busy=$(node -e '
+    const fs = require("fs"); let n = 0;
+    for (const f of process.argv.slice(1)) {
+      try { const j = JSON.parse(fs.readFileSync(f, "utf8")); const s = (j.stages || []).find((x) => x.state === "running");
+        if (j.state === "running" && !(s && s.id === "review")) n++; } catch {}
+    }
+    console.log(n);' "$PROJECTS"/*/auto/job.json 2>/dev/null || echo 0)
+  if [ "$busy" -gt 0 ]; then
+    if [ "$(waited)" -lt "$MAX_WAIT_MIN" ]; then log "waiting: $busy reel(s) rendering ($(waited) min) before updating to ${NEW:0:7}"; exit 0; fi
+    log "waited $(waited) min for $busy reel(s); updating anyway"
+  fi
 fi
 rm -f "$WAIT_FILE"
 

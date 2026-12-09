@@ -2,6 +2,7 @@ import type { PackLook } from './niche-packs.js';
 import { captionStates } from './captions.js';
 import { motionStates, type ReelGraphic } from './reel-motion.js';
 import type { BrandTheme, Freebie } from './brand-theme.js';
+import { cpuWork } from './governor.js';
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -218,8 +219,14 @@ export function placeBroll(words: Word[], ranges: EditRange[], scenes: Array<{ i
   return placed;
 }
 
-/** Run a Python helper; it prints one JSON line at the end. Progress lines go to onLine. */
+/**
+ * Run a Python helper; it prints one JSON line at the end. Progress lines go to onLine.
+ * The helpers (cut, compose, hybrid base) are FFmpeg-heavy: each waits for the whole computer (server/governor.ts).
+ */
 export function runPython(pythonBin: string, script: string, args: string[], onLine?: (line: string) => void, signal?: AbortSignal) {
+  return cpuWork(path.basename(script), 'all', () => runPythonNow(pythonBin, script, args, onLine, signal), { signal });
+}
+function runPythonNow(pythonBin: string, script: string, args: string[], onLine?: (line: string) => void, signal?: AbortSignal) {
   return new Promise<any>((resolve, reject) => {
     const child = spawn(pythonBin, ['-I', script, ...args], { stdio: ['ignore', 'pipe', 'pipe'], signal });
     let out = ''; let err = '';
@@ -267,11 +274,11 @@ export async function renderCaptionLayer(options: { look?: PackLook; phrases: Ca
   options.signal?.addEventListener('abort', cancel, { once: true });
   const framesDir = options.outputPath.replace(/\.txt$/, '') + '-frames';
   await fs.rm(framesDir, { recursive: true, force: true }); await fs.mkdir(framesDir, { recursive: true });
-  await renderFrames({
+  await cpuWork('captions', 'all', (cores) => renderFrames({
     composition, serveUrl, inputProps, imageFormat: 'png', outputDir: framesDir, imageSequencePattern: 'state-[frame].[ext]',
-    concurrency: Math.max(2, Math.min(4, os.cpus().length)), browserExecutable, cancelSignal, muted: true,
+    concurrency: cores, browserExecutable, cancelSignal, muted: true,
     onStart: () => undefined, onFrameUpdate: (done) => options.onProgress?.(done / times.length),
-  });
+  }), { signal: options.signal, retryCrash: true });
   const files = (await fs.readdir(framesDir)).filter((name) => name.endsWith('.png')).sort();
   if (files.length !== times.length) throw new Error(`Caption render made ${files.length} of ${times.length} images`);
   // Concat list: each run of identical frames is one image with its duration; the last entry is repeated (FFmpeg rule).
@@ -310,11 +317,11 @@ export async function renderMotionLayer(options: { theme: BrandTheme; graphics: 
   const composition = await selectComposition({ serveUrl, id: 'ReelGraphicsStates', inputProps, browserExecutable });
   const framesDir = options.outputPath.replace(/\.txt$/, '') + '-frames';
   await fs.rm(framesDir, { recursive: true, force: true }); await fs.mkdir(framesDir, { recursive: true });
-  await renderFrames({
+  await cpuWork('motion layer', 'all', (cores) => renderFrames({
     composition, serveUrl, inputProps, imageFormat: 'png', outputDir: framesDir, imageSequencePattern: 'state-[frame].[ext]',
-    concurrency: Math.max(2, Math.min(4, os.cpus().length)), browserExecutable, muted: true,
+    concurrency: cores, browserExecutable, muted: true,
     onStart: () => undefined, onFrameUpdate: (done) => options.onProgress?.(done / times.length),
-  });
+  }), { retryCrash: true });
   const files = (await fs.readdir(framesDir)).filter((name) => name.endsWith('.png')).sort();
   if (files.length !== times.length) throw new Error(`Motion layer render made ${files.length} of ${times.length} images`);
   const lines = ['ffconcat version 1.0'];
@@ -378,7 +385,7 @@ async function renderPdfScrollNow(options: { freebie: Freebie; theme: BrandTheme
     const browserExecutable = options.chromeBin || null;
     const composition = await selectComposition({ serveUrl, id: 'PdfScroll', inputProps, browserExecutable });
     const partial = path.join(tmp, 'scroll.mp4');
-    await renderMedia({ composition, serveUrl, codec: 'h264', crf: 18, outputLocation: partial, inputProps, browserExecutable, muted: true, concurrency: Math.max(2, Math.min(4, os.cpus().length)) });
+    await cpuWork('PDF scroll', 'all', (cores) => renderMedia({ composition, serveUrl, codec: 'h264', crf: 18, outputLocation: partial, inputProps, browserExecutable, muted: true, concurrency: cores }), { retryCrash: true });
     await fs.copyFile(partial, output);
     return output;
   } finally { await fs.rm(tmp, { recursive: true, force: true }); }
@@ -403,14 +410,14 @@ async function coverBrowser(chromeBin: string | null) {
  * The full-quality file is still what "Save video" downloads.
  */
 export function makePreviewVideo(ffmpegBin: string, input: string, output: string, signal?: AbortSignal) {
-  return new Promise<string>((resolve, reject) => {
+  return cpuWork('phone preview', 2, (cores) => new Promise<string>((resolve, reject) => {
     const args = ['-hide_banner', '-v', 'error', '-y', '-i', input, '-vf', "scale='if(gt(iw,ih),1280,720)':-2", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27',
-      '-maxrate', '2500k', '-bufsize', '5000k', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', output];
+      '-maxrate', '2500k', '-bufsize', '5000k', '-pix_fmt', 'yuv420p', '-threads', String(cores), '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', output];
     const child = spawn(ffmpegBin, args, { stdio: ['ignore', 'ignore', 'pipe'], signal });
     let err = ''; child.stderr.on('data', (chunk) => { err += String(chunk); });
     child.on('error', reject);
     child.on('close', (code) => code === 0 ? resolve(output) : reject(new Error(`Preview encode failed (${code}): ${err.slice(-300)}`)));
-  });
+  }), { signal });
 }
 
 /** Render the reel cover (1080x1920 JPEG) from a frame of the speaker and the headline text. */
@@ -423,6 +430,6 @@ export async function renderThumbnail(options: { look?: PackLook; framePath: str
   const puppeteerInstance = await coverBrowser(browserExecutable).catch(() => undefined);
   const composition = await selectComposition({ serveUrl, id: 'Thumbnail', inputProps, browserExecutable, puppeteerInstance });
   await fs.mkdir(path.dirname(options.outputPath), { recursive: true });
-  await renderStill({ composition, serveUrl, inputProps, output: options.outputPath, imageFormat: 'jpeg', jpegQuality: 92, browserExecutable, overwrite: true, puppeteerInstance });
+  await cpuWork('cover picture', 1, () => renderStill({ composition, serveUrl, inputProps, output: options.outputPath, imageFormat: 'jpeg', jpegQuality: 92, browserExecutable, overwrite: true, puppeteerInstance }));
   return options.outputPath;
 }

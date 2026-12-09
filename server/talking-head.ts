@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { cpuWork } from './governor.js';
 
 /**
  * AI Talking-Head generator powered by Modal InfiniteTalk (narrator/infinitetalk_modal.py).
@@ -201,10 +202,11 @@ export async function lookMotion(lookPath: string): Promise<{ natural: boolean; 
 /** Fine moving film grain on a face clip, in place (the clip keeps its sound). */
 async function addGrain(ffmpegBin: string, file: string, strength: number) {
   const temp = file.replace(/\.mp4$/, '.grain.mp4');
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', file, '-vf', `noise=alls=${strength}:allf=t,format=yuv420p`, '-c:v', 'libx264', '-crf', '16', '-preset', 'medium', '-c:a', 'copy', temp]);
+  // Every face slice comes back from Modal at about the same time: one core each, in the shared queue (server/governor.ts).
+  await cpuWork('face grain', 1, (cores) => new Promise<void>((resolve, reject) => {
+    const child = spawn(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', file, '-vf', `noise=alls=${strength}:allf=t,format=yuv420p`, '-c:v', 'libx264', '-crf', '16', '-preset', 'medium', '-threads', String(cores), '-c:a', 'copy', temp]);
     child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}`))));
-  });
+  }));
   await fs.rename(temp, file);
 }
 

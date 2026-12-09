@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { cpuWork, heldCores } from './governor.js';
 import path from 'node:path';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { formatSfxCredits, resolveOpenverseSfx, type OpenverseSfxEntry } from './openverse-sfx.js';
@@ -720,7 +721,11 @@ export async function resolveSingleSfx(
   return null;
 }
 
-export async function renderStickReel(options: {
+/** Drawing a stick video takes the whole computer: it waits in the shared queue (server/governor.ts). */
+export function renderStickReel(options: Parameters<typeof renderStickReelNow>[0]) {
+  return cpuWork('stick drawing', 'all', () => renderStickReelNow(options), { signal: options.signal });
+}
+async function renderStickReelNow(options: {
   project: Project;
   draft: StickDraft;
   visual: string;
@@ -846,6 +851,7 @@ export async function renderStickReel(options: {
     ...(process.platform === 'darwin' && process.env.VIDEO_CLEANER_NO_HW_ENCODE !== '1' ? { hardwareAcceleration: 'if-possible' as const } : {}),
     muted: true,
     scale,
+    concurrency: heldCores() ?? null,
     chromiumOptions: withGl ? { gl: withGl } : undefined,
     outputLocation: drawn,
     cancelSignal: cancel.cancelSignal,
@@ -945,7 +951,11 @@ export async function renderStickReel(options: {
  * Hybrid reels: draw ONLY the given frame ranges (bare, no audio), back to back in one video at 1080x1920.
  * One bundle and one composition, one Remotion pass per range. Hybrid reels take only the picture from it.
  */
-export async function renderStickRanges(options: {
+/** Drawing a stick video takes the whole computer: it waits in the shared queue (server/governor.ts). */
+export function renderStickRanges(options: Parameters<typeof renderStickRangesNow>[0]) {
+  return cpuWork('stick drawing', 'all', () => renderStickRangesNow(options), { signal: options.signal });
+}
+async function renderStickRangesNow(options: {
   project: Project; draft: StickDraft; ranges: Array<{ from: number; to: number }>; output: string; chromeBin?: string | null;
   ffmpeg: (args: string[]) => Promise<unknown>; progress: (value: number, stage?: string) => void; signal?: AbortSignal; assetBase?: string; accent?: string;
 }) {
@@ -975,7 +985,7 @@ export async function renderStickRanges(options: {
     const frameRange: [number, number] = [Math.min(range.from, last), Math.min(range.to, last)];
     const part = output.replace(/\.mp4$/, `.part${i + 1}.mp4`);
     const draw = (withGl: typeof gl) => renderMedia({
-      serveUrl, composition, inputProps, browserExecutable, codec: 'h264', muted: true, scale, frameRange,
+      serveUrl, composition, inputProps, browserExecutable, codec: 'h264', muted: true, scale, frameRange, concurrency: heldCores() ?? null,
       ...(process.platform === 'darwin' && process.env.VIDEO_CLEANER_NO_HW_ENCODE !== '1' ? { hardwareAcceleration: 'if-possible' as const } : {}),
       chromiumOptions: withGl ? { gl: withGl } : undefined, outputLocation: part, cancelSignal: cancel.cancelSignal,
       onProgress: ({ progress: f }) => progress(0.05 + ((doneFrames + f * (frameRange[1] - frameRange[0] + 1)) / total) * 0.8, `Drawing stick moment ${i + 1} of ${ranges.length} (${Math.round(f * 100)}%)…`),
