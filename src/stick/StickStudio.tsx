@@ -498,7 +498,7 @@ export function StickStudio() {
                   <strong>What goes in the reel</strong>
                   <small className="muted">{photoFirst ? 'It opens on a strong photo; the rest is realistic photos with your face a few short times.' : 'It always opens with a stick-figure scene as the hook.'}</small>
                   <div className="pr-field">Your talking face<div className="pr-chips">
-                    {(photoFirst ? [4, 5, 6] : [2, 3, 4, 6]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.faces ?? faceDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ faces: n })}>{n} short times</button>)}
+                    {(photoFirst ? [2, 3, 4, 5, 6] : [2, 3, 4, 6]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.faces ?? faceDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ faces: n })}>{n} short times</button>)}
                   </div></div>
                   <div className="pr-field">Each face moment<div className="pr-chips">
                     {(['shortest', 'short'] as const).map((id) => { const { minSec, maxSec } = FACE_SECONDS[id](photoFirst); return (
