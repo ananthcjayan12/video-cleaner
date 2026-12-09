@@ -27,7 +27,7 @@ exec 9> "$STATE_DIR/auto-update.lock"; flock -n 9 || exit 0
 ctl() { if [ "$SCOPE" = system ]; then sudo -n systemctl "$@"; else systemctl --user "$@"; fi; }
 build() { npm run build >> "$LOG" 2>&1; }
 answers() { # the app answers locally (local requests need no login)
-  for _ in $(seq 1 30); do curl -fsS -o /dev/null -m 5 "http://127.0.0.1:$PORT/" && return 0; sleep 2; done; return 1
+  for _ in $(seq 1 30); do curl -fs -o /dev/null -m 5 "http://127.0.0.1:$PORT/" && return 0; sleep 2; done; return 1
 }
 
 cd "$REPO" || { log "ERROR: no repo at $REPO"; exit 1; }
