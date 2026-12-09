@@ -1,0 +1,191 @@
+{
+ "title": "@ananthu.automates: the plan to reel 50",
+ "goal": "Be seen as the person who connects AI and free software into one working system for a business, without ever saying it. Each series introduces a free open-source tool that replaces costly software. After reel 50, the course and setup services should feel like the obvious next step.",
+ "sections": [
+  {
+   "title": "What the first 12 reels taught us (public numbers, 9 Dec 2026)",
+   "points": [
+    "CRM part 1, \"best salesman quit with 400 customer numbers\": 48,404 views, 1,124 shares, 477 comments. Owner-loss story + number + \"send this to a business owner\".",
+    "HR software ₹50,000 a year? 2,676 views, 73 shares: a big yearly cost every business already pays works.",
+    "\"Staff leaves, customer chats go too\": 2,681 views, the same \"staff took control\" fear.",
+    "CRM parts 2–5 got 1,075–2,681 views: feature and setup parts don't travel, so every part must be its own pain story.",
+    "ERPNext 1–3 (Tally renewal, ₹500 server, customisation): 593–788 views. Tool-first and install hooks are weak.",
+    "WhatsApp quick replies: 194 views. Productivity tips don't hit; loss does.",
+    "\"Custom X quotation before you sign\" was used twice (642, 1,075 views): don't reuse it.",
+    "All 12 reels had the same format (stick figure with face, screens, 90–110 s, \"comment PDF\"): topic and hook made the difference.",
+    "The hit went up at 10:27 PM; the others mostly in the morning or afternoon. Worth testing 9:30–10:30 PM."
+   ]
+  },
+  {
+   "title": "Show, don't tell: how the reels build integrator trust",
+   "points": [
+    "Two systems talking in every reel: FB ad → CRM, WhatsApp → CRM, bill → review request. Show the arrow between them.",
+    "The growing business map: one recurring picture of a business with its systems around it. Each series adds a piece. Show it for 2 seconds near the end.",
+    "Look first, then fix: audits (\"I watched one business's week\", \"I gave 30 chats to Claude\").",
+    "Judgment, not hype: when not to use AI, the risks, \"backup first, test copy, then real data\", honest costs.",
+    "Real screens and real numbers, never generic \"AI magic\" visuals.",
+    "The same method across business types (textile, clinic, real estate, pharmacy): a skill, not a trick.",
+    "His own business runs on it: building in public.",
+    "Words: \"I connected\", \"this business's system\", \"the flow\". Never \"AI integrator\", \"agency\", \"hire me\" or \"DM for services\"."
+   ]
+  },
+  {
+   "title": "Series rules",
+   "points": [
+    "Part 1 = the biggest pain the tool fixes, told as an owner story with a number. It brings new viewers.",
+    "Every later part is a separate pain that stands on its own (most people find part 3 first).",
+    "The setup part (\"with Claude Code in an hour\") comes last. Expect low reach; it is for PDF leads.",
+    "Cover: the pain text big, the series tag small. At most one part of a series per day; mix series.",
+    "Every reel ends with \"comment PDF\" plus \"send this to a business owner who…\"."
+   ]
+  },
+  {
+   "title": "Say on camera (stay honest)",
+   "points": [
+    "Licence: \"free community edition; a few advanced features are paid\". Never \"100% free\" for Chatwoot, Metabase, Activepieces, DocuSeal or Documenso.",
+    "WhatsApp: \"the software is ₹0, but Meta charges per message: about 86 paise per offer message, 11.5 paise per reminder, plus GST; after 1,000 free replies a month, replies cost too\".",
+    "Never connect the business number to a QR-scan \"free WhatsApp API\" (Baileys, Evolution API, WAHA): WhatsApp can ban the number.",
+    "Private AI: \"your files stay on your server; the question goes to the AI company unless you run a local model\".",
+    "Malayalam speech: \"AI still mishears about 1 in 3 Malayalam words on calls, so it always repeats the booking back\".",
+    "E-sign: fine for quotations, offer letters, consent forms. Not for property sale agreements, power of attorney or wills (Aadhaar eSign or paper, stamp duty may apply).",
+    "Server and upkeep: \"free software still needs a ₹1,000-a-month server, backups and updates, and someone has to do them\".",
+    "Vaultwarden is a community-built server that works with the official Bitwarden apps, not Bitwarden's own product.",
+    "Community connectors (Tally MCP, Chatwoot MCP): \"works today, may break after an update\".",
+    "GST: e-invoice and e-way bill from ERPNext use paid GST API credits."
+   ]
+  },
+  {
+   "title": "The money maths (5-staff business, per year)",
+   "points": [
+    "Zoho-style paid stack: ≈ ₹1.67 lakh with GST (Zoho Books 17,988 + Zoho CRM 48,000 + AiSensy 18,000 + greytHR 29,940 + Workspace 16,200 + Meta messages 11,599, ex-GST).",
+    "Open source + server + email: ≈ ₹47,000–51,000 with GST. Maintenance labour not counted, and probably the biggest real cost.",
+    "Honest headline: about ₹1 lakh a year saved, before you pay someone to maintain it.",
+    "Against a cheap Indian stack (Vyapar + free plans, ≈ ₹30,400), open source saves almost no cash: its value is no per-user fees, owner-controlled data and AI access.",
+    "A festival offer to 2,000 old customers costs ₹1,726 + GST per blast on any software.",
+    "Don't promise a \"₹0 server\": Oracle halved its free tier in June 2026. Use renewal prices, not promo prices.",
+    "Deadline: Indian WhatsApp API accounts must switch to INR billing by 31 Dec 2026, or Meta stops delivering messages from 1 Jan 2027."
+   ]
+  },
+  {
+   "title": "Tools to skip or relabel (2026)",
+   "points": [
+    "Cal.com: closed source since 14 Apr 2026; its free Cal.diy is \"non-production\" with no teams or reminders → Easy!Appointments.",
+    "Bitwarden self-hosted for a team needs the Enterprise plan → Vaultwarden + official Bitwarden apps.",
+    "n8n is fair-code, not open source (fine for building client workflows, not for white-labelling) → Activepieces.",
+    "Open WebUI has a branding clause; Dify can't be multi-tenant → AnythingLLM for private AI.",
+    "Dead or stale: Flowise (shut Aug 2026), Botpress self-host, Vocode, Papercups, Helpy, Crater, Focalboard, old Fedena (2013).",
+    "Not open source: Akaunting (BSL), Invoice Ninja (Elastic), NocoDB, Planka, Outline, Typebot.",
+    "Odoo Community: GST return filing and payroll are Enterprise-only → ERPNext + India Compliance, Frappe HR.",
+    "Chatwoot's AI agent (Captain), roles and branding are paid on self-host ($19/agent/month)."
+   ]
+  },
+  {
+   "title": "After reel 50: the course follows the series",
+   "points": [
+    "1. Customer system: CRM + one inbox (Frappe CRM, Chatwoot).",
+    "2. A staff-proof business: logins, access, staff exit (Vaultwarden).",
+    "3. Talk to your books: Claude connected to ERPNext / Tally.",
+    "4. Money control: credit, discounts, stock, payroll, dashboards (ERPNext, India Payroll, Metabase).",
+    "5. A private AI that knows your business (AnythingLLM).",
+    "6. Automations that connect everything (Activepieces).",
+    "7. Bookings, documents and bills (Easy!Appointments, DocuSeal, Paperless-ngx).",
+    "8. The method: choosing tools, licences, the exit plan, connecting them with Claude Code / Codex.",
+    "Before then: every \"PDF\" DM asks for business type and WhatsApp number; leads go into Ananthu's own Frappe CRM. Count the \"can you set this up for me?\" DMs."
+   ]
+  },
+  {
+   "title": "Review points",
+   "points": [
+    "After reel 25: which series have the highest share rate? Give those more parts.",
+    "Track for every reel: views, likes, comments, shares, saves (from Ananthu's Insights), \"PDF\" comments and setup DMs.",
+    "Never reuse a hook that got under 1,000 views. Retell the winners for a new business type."
+   ]
+  }
+ ],
+ "scriptRules": [
+  "Open with the owner's loss or money: a relatable owner story with a number in the first line. Speak to every kind of business (shops, clinics, restaurants, offices, institutes), not only shops; don't invent a business name or town unless the corrections give one. Never open with the tool's name.",
+  "This part must make sense on its own, even if it is part of a series.",
+  "Show two systems connected (the arrow between them), on real screens.",
+  "Never say \"AI integrator\", \"agency\", \"hire me\" or \"DM for services\". Show the skill, don't claim it.",
+  "Be honest about costs and limits (licence, paid features, Meta message charges, server and upkeep).",
+  "End with \"comment PDF\" for the steps and prompts, plus \"send this to a business owner who…\"."
+ ],
+ "series": [
+  { "name": "Customer system", "tool": "Frappe CRM", "pain": "Staff leave with the customer numbers; leads nobody calls", "replaces": "Zoho CRM ≈ ₹48,000/yr for 5 users", "licence": "AGPL", "status": "Done (CRM 1–5)" },
+  { "name": "Free ERP", "tool": "ERPNext + India Compliance", "pain": "Tally renewal every year; GST billing, stock", "replaces": "Tally Gold ₹67,500 + ₹13,500/yr", "licence": "GPL", "status": "Done (ERPNext 1–3)" },
+  { "name": "Free HR", "tool": "Frappe HR", "pain": "HR software ₹50,000 a year", "replaces": "greytHR ≈ ₹29,940/yr", "licence": "GPL", "status": "Done (1 reel)" },
+  { "name": "One inbox", "tool": "Chatwoot + WhatsApp Cloud API", "pain": "3 staff, 3 phones, 3 prices; the Insta DM waited 6 hours", "replaces": "AiSensy ₹16–18k, Wati ≈ ₹32k a year", "licence": "MIT core, AI agent paid", "status": "Next" },
+  { "name": "Staff-proof logins", "tool": "Vaultwarden", "pain": "The staff member who ran Instagram quit; logins in the cashier's WhatsApp", "replaces": "Bitwarden Teams ≈ ₹22,800/yr", "licence": "AGPL (unofficial)", "status": "Planned" },
+  { "name": "Talk to your accounts", "tool": "Frappe MCP / Frappe Assistant Core, Tally MCP", "pain": "In the Gulf, I want today's dues and low stock without opening the office computer", "replaces": "Builds on ERPNext and Tally", "licence": "AGPL / MIT (community)", "status": "New: strongest integrator signal" },
+  { "name": "Owner's dashboard", "tool": "Metabase", "pain": "I only know this month's sales when the accountant sends Excel", "replaces": "Metabase Starter ≈ ₹1.14 lakh/yr, Power BI", "licence": "AGPL core", "status": "Planned" },
+  { "name": "Automations", "tool": "Activepieces", "pain": "Every enquiry copied into Excel by hand; no Google reviews", "replaces": "Zapier ≈ ₹20–24k/yr", "licence": "MIT core", "status": "Planned" },
+  { "name": "Private AI", "tool": "AnythingLLM", "pain": "Staff ask me the same 20 questions every day", "replaces": "ChatGPT Business ≈ ₹1.14 lakh/yr for 5 seats", "licence": "MIT", "status": "Planned" },
+  { "name": "Bookings", "tool": "Easy!Appointments (+ Activepieces reminders)", "pain": "Patients call 20 times a day; Saturday double bookings", "replaces": "Calendly ≈ ₹11,800, Practo Ray ₹12–18k", "licence": "GPL", "status": "Replaces Cal.com" },
+  { "name": "Payroll", "tool": "Frappe HR + India Payroll", "pain": "Salary day takes two days; PF and ESI files by hand", "replaces": "greytHR ₹29,940, RazorpayX Payroll ₹41,988", "licence": "GPL", "status": "New" },
+  { "name": "E-sign", "tool": "DocuSeal (or Documenso)", "pain": "\"I never agreed to that price\"", "replaces": "DocuSeal Pro ≈ ₹22,800/user/yr, Zoho Sign", "licence": "AGPL core", "status": "Planned" },
+  { "name": "Bills shoebox", "tool": "Paperless-ngx + paperless-gpt", "pain": "GST bills in a shoebox and WhatsApp; filing week is a search party", "replaces": "Manual data entry", "licence": "GPL / MIT", "status": "New" },
+  { "name": "Restaurant & counter POS", "tool": "URY / POS Next", "pain": "Waiters write orders on paper; net goes, billing stops", "replaces": "Petpooja ≈ ₹12,000, Gofrugal ₹9–25k", "licence": "AGPL", "status": "New" },
+  { "name": "Social posting", "tool": "Postiz", "pain": "Post the Onam offer to Insta, FB and YouTube at once", "replaces": "Buffer / Hootsuite", "licence": "AGPL", "status": "New" },
+  { "name": "Micro-business billing", "tool": "Frappe Books (web)", "pain": "I only need simple GST bills and reports", "replaces": "Vyapar ₹3.4–4.6k", "licence": "AGPL", "status": "Bank" },
+  { "name": "Clinic software", "tool": "Marley Health (or govt eSushrut@Clinic)", "pain": "Patients lose old prescriptions", "replaces": "Practo Ray, Eka Care ₹17k–1 lakh", "licence": "GPL", "status": "Bank" },
+  { "name": "Voice receptionist", "tool": "Dograh + Sarvam", "pain": "I miss calls at rush hour", "replaces": "Vapi / Retell", "licence": "BSD-2", "status": "Experimental" }
+ ],
+ "phases": [
+  { "id": "p1", "title": "Reels 13–24: the staff-proof business" },
+  { "id": "p2", "title": "Reels 25–37: the owner in control" },
+  { "id": "p3", "title": "Reels 38–50: the connected business" },
+  { "id": "bank", "title": "Topic bank (after 50, or swap in)", "note": "Ready topics to swap in when a series does well or a slot needs a change." }
+ ],
+ "items": [
+  { "id": "r13", "n": 13, "phase": "p1", "series": "Trailer", "hook": "Your business pays ₹1.2 lakh a year for software? The ₹0 swap for each (Tally, CRM, HR, WhatsApp tool, e-sign)", "business": "any", "signal": "First look at the business map", "hookType": "money", "say": ["About ₹1 lakh saved, before paying someone to maintain it", "Meta still charges per WhatsApp message"], "status": "todo" },
+  { "id": "r14", "n": 14, "phase": "p1", "series": "WhatsApp deadline", "tool": "WhatsApp Business API", "hook": "From 1 January your business's WhatsApp offers may stop: switch WhatsApp API billing to rupees before 31 December", "business": "any business using a WhatsApp tool", "signal": "Knows the platform rules before they hurt", "hookType": "loss", "say": ["Check the deadline in your Meta Business settings"], "status": "todo" },
+  { "id": "r15", "n": 15, "phase": "p1", "series": "One inbox 1", "tool": "Chatwoot", "hook": "An Instagram DM asked the price; nobody replied for 6 hours", "business": "boutique", "signal": "Instagram DM + WhatsApp + FB in one inbox", "hookType": "loss", "say": ["Free community edition; the AI agent is paid"], "status": "todo" },
+  { "id": "r16", "n": 16, "phase": "p1", "series": "One inbox 2", "tool": "Chatwoot", "hook": "3 staff, 3 phones, 3 different prices", "business": "mobile shop", "signal": "One business number, every chat in one place", "hookType": "loss", "say": ["Uses the official WhatsApp API: Meta charges per message"], "status": "todo" },
+  { "id": "r17", "n": 17, "phase": "p1", "series": "Staff-proof logins 1", "tool": "Vaultwarden", "hook": "The staff member who ran the Instagram page quit, and the login went too", "business": "any", "signal": "Business-owned logins", "hookType": "loss", "say": ["Vaultwarden is community-built, works with the official Bitwarden apps"], "status": "todo" },
+  { "id": "r18", "n": 18, "phase": "p1", "series": "One inbox 3", "tool": "Chatwoot + AnythingLLM", "hook": "New staff give the right prices from week one", "business": "furniture", "signal": "Saved replies + an AI that learned from the business's past chats (Chatwoot bot webhook → AnythingLLM)", "hookType": "loss", "say": ["Chatwoot's own AI agent is paid; this uses a free AI connected to it"], "status": "todo" },
+  { "id": "r19", "n": 19, "phase": "p1", "series": "Comment answer", "tool": "Frappe CRM", "hook": "\"Will this work for my clinic?\": the CRM set up for a clinic", "business": "clinic", "signal": "Same method, new business", "hookType": "question", "status": "todo" },
+  { "id": "r20", "n": 20, "phase": "p1", "series": "Staff-proof logins 2", "tool": "Vaultwarden", "hook": "The GST portal and bank passwords are in the cashier's WhatsApp", "business": "any", "signal": "Access by role (test the sharing before scripting)", "hookType": "loss", "status": "todo" },
+  { "id": "r21", "n": 21, "phase": "p1", "series": "One inbox 4", "tool": "Chatwoot", "hook": "Set up in an hour with Claude Code, connected to the CRM", "business": "any", "signal": "Two tools wired together", "hookType": "build", "say": ["Meta charges per message", "Never connect the business number to a QR-scan \"free WhatsApp API\""], "status": "todo" },
+  { "id": "r22", "n": 22, "phase": "p1", "series": "Staff-proof logins 3", "tool": "Vaultwarden", "hook": "You're abroad: give access without telling the password, and remove it the day staff leave", "business": "any", "signal": "A staff exit checklist (process design)", "hookType": "loss", "status": "todo" },
+  { "id": "r23", "n": 23, "phase": "p1", "series": "Audit 1", "hook": "I watched one business's week: 5 places money leaks", "business": "textile", "signal": "Diagnosis first", "hookType": "audit", "status": "todo" },
+  { "id": "r24", "n": 24, "phase": "p1", "series": "Build in public", "tool": "Activepieces + Frappe CRM", "hook": "My Instagram comments go into my CRM by themselves", "business": "own business", "signal": "Runs his own business on it", "hookType": "build", "status": "todo" },
+  { "id": "r25", "n": 25, "phase": "p2", "series": "Talk to your accounts 1", "tool": "ERPNext + Claude (Frappe MCP / Frappe Assistant Core)", "hook": "In the Gulf: ask Claude today's dues and low stock, straight from your ERPNext", "business": "any", "signal": "Claude connected to the business's own books, changes need approval", "hookType": "loss", "status": "todo" },
+  { "id": "r26", "n": 26, "phase": "p2", "series": "Talk to your accounts 2", "tool": "Tally + Claude (Tally MCP)", "hook": "Still on Tally? Ask it in plain words: who owes me money this month?", "business": "any business on Tally", "signal": "AI connected to software the business already has", "hookType": "question", "say": ["Community connector: works today, may break after an update", "Needs Tally Silver or Gold"], "status": "todo" },
+  { "id": "r27", "n": 27, "phase": "p2", "series": "Owner's dashboard 1", "tool": "Metabase", "hook": "Sales, cash and stock on your phone at 9 every night", "business": "any", "signal": "ERPNext → dashboard → email on the phone", "hookType": "loss", "say": ["Free edition; runs in the phone's browser"], "status": "todo" },
+  { "id": "r28", "n": 28, "phase": "p2", "series": "Money leaks 1", "tool": "ERPNext + Activepieces + Razorpay", "hook": "₹2 lakh sitting in the credit book: automatic reminders with a UPI payment link", "business": "hardware", "signal": "Bills → WhatsApp reminder → payment link (built, not a built-in feature)", "hookType": "money", "say": ["Meta charges about 11.5 paise per reminder"], "status": "todo" },
+  { "id": "r29", "n": 29, "phase": "p2", "series": "Payroll", "tool": "Frappe HR + India Payroll", "hook": "Salary day takes two days: PF upload file, ESI, Professional Tax and Form 16 in one place", "business": "any business with staff", "signal": "Attendance → payroll → accounts", "hookType": "money", "say": ["Form 24Q filing uses a paid API"], "status": "todo" },
+  { "id": "r30", "n": 30, "phase": "p2", "series": "Owner's dashboard 2", "tool": "Metabase", "hook": "Which staff member actually sells?", "business": "textile", "signal": "Data from several systems on one screen", "hookType": "question", "status": "todo" },
+  { "id": "r31", "n": 31, "phase": "p2", "series": "Bills shoebox 1", "tool": "Paperless-ngx + paperless-gpt", "hook": "GST bills in a shoebox and WhatsApp: take a photo and it is filed and searchable", "business": "any", "signal": "Photo → AI reads it → filed", "hookType": "loss", "status": "todo" },
+  { "id": "r32", "n": 32, "phase": "p2", "series": "Private AI 1", "tool": "AnythingLLM", "hook": "Staff ask you the same 20 questions every day", "business": "any", "signal": "An AI that knows the business's own price list and rules", "hookType": "loss", "say": ["Files stay on your server; the question goes to the AI company"], "status": "todo" },
+  { "id": "r33", "n": 33, "phase": "p2", "series": "Judgment", "hook": "3 places where AI will cost your business money", "business": "any", "signal": "Knows when NOT to use AI", "hookType": "judgment", "status": "todo" },
+  { "id": "r34", "n": 34, "phase": "p2", "series": "Money leaks 2", "tool": "ERPNext", "hook": "A discount was given and you never knew", "business": "textile", "signal": "Approval rule", "hookType": "loss", "status": "todo" },
+  { "id": "r35", "n": 35, "phase": "p2", "series": "Private AI 2", "tool": "AnythingLLM", "hook": "Where does your price list go when you paste it into ChatGPT?", "business": "any", "signal": "Data privacy done honestly (or a local model)", "hookType": "question", "say": ["Your files stay on your server; only the question goes to the AI company unless you run a local model"], "status": "todo" },
+  { "id": "r36", "n": 36, "phase": "p2", "series": "Honest comparison", "hook": "Tally vs ERPNext, honestly: when to stay with Tally, and when cheap Indian software is the better deal", "business": "accounts", "signal": "Honest advice", "hookType": "judgment", "say": ["A cheap Indian stack (Vyapar + free plans) costs about the same as open source"], "status": "todo" },
+  { "id": "r37", "n": 37, "phase": "p2", "series": "Talk to your accounts 3", "tool": "Paperless-ngx + ERPNext + Claude", "hook": "Photograph the supplier's bill, and it is entered in ERPNext after you approve", "business": "distributor", "signal": "Three systems in one flow, a human approves", "hookType": "build", "status": "todo" },
+  { "id": "r38", "n": 38, "phase": "p3", "series": "Automations 1", "tool": "Activepieces", "hook": "Happy customers never leave a Google review: an automatic request after every bill", "business": "restaurant", "signal": "Bill → WhatsApp → review", "hookType": "loss", "status": "todo" },
+  { "id": "r39", "n": 39, "phase": "p3", "series": "Bookings 1", "tool": "Easy!Appointments + Activepieces", "hook": "Clinic no-shows: a booking link and WhatsApp reminders", "business": "dental", "signal": "Booking → reminder → CRM", "hookType": "loss", "status": "todo" },
+  { "id": "r40", "n": 40, "phase": "p3", "series": "Restaurant POS", "tool": "URY on ERPNext", "hook": "Waiters write orders on paper, and the kitchen misreads them", "business": "restaurant", "signal": "Waiter's phone → kitchen ticket → bill → accounts", "hookType": "loss", "say": ["Swiggy and Zomato orders still come on their tablet unless you pay for middleware"], "status": "todo" },
+  { "id": "r41", "n": 41, "phase": "p3", "series": "Automations 2", "tool": "Activepieces", "hook": "2,000 old customer numbers, unused: festival offers from the billing data", "business": "textile", "signal": "Billing data → campaign", "hookType": "money", "say": ["One offer to 2,000 customers costs about ₹1,726 + GST in Meta charges"], "status": "todo" },
+  { "id": "r42", "n": 42, "phase": "p3", "series": "Counter POS", "tool": "POS Next on ERPNext", "hook": "The internet went, and billing stopped with 10 customers in the queue", "business": "supermarket", "signal": "Offline billing that syncs later", "hookType": "loss", "status": "todo" },
+  { "id": "r43", "n": 43, "phase": "p3", "series": "E-sign", "tool": "DocuSeal", "hook": "\"I never agreed to that price\": quotations signed on the phone", "business": "interiors", "signal": "Quotation → e-sign → CRM", "hookType": "loss", "say": ["Not for property sale agreements, power of attorney or wills"], "status": "todo" },
+  { "id": "r44", "n": 44, "phase": "p3", "series": "Audit 2", "hook": "From first call to treatment: where a clinic loses patients", "business": "clinic", "signal": "Diagnosis first", "hookType": "audit", "status": "todo" },
+  { "id": "r45", "n": 45, "phase": "p3", "series": "The method", "hook": "How I choose software for a business: 4 questions (data, cost at 10 staff, can AI set it up, the exit plan). In 2026 alone, Cal.com closed its code and Flowise shut down", "business": "any", "signal": "The method itself (a course preview)", "hookType": "judgment", "status": "todo" },
+  { "id": "r46", "n": 46, "phase": "p3", "series": "Social posting", "tool": "Postiz", "hook": "Post the Onam offer to Instagram, Facebook and YouTube at once: how I schedule my own reels", "business": "own business", "signal": "Building in public", "hookType": "build", "status": "todo" },
+  { "id": "r47", "n": 47, "phase": "p3", "series": "Money", "hook": "What it really costs to run a whole business on free software for a year", "business": "any", "signal": "Honest numbers (₹47–51k vs ₹1.67 lakh, plus upkeep)", "hookType": "money", "say": ["Maintenance is the biggest real cost"], "status": "todo" },
+  { "id": "r48", "n": 48, "phase": "p3", "series": "Voice receptionist (experiment)", "tool": "Dograh + Sarvam", "hook": "I miss calls at rush hour, and each one is a lost customer: an after-hours AI receptionist", "business": "clinic", "signal": "Calls → booking → CRM", "hookType": "loss", "say": ["AI still mishears about 1 in 3 Malayalam words, so it repeats every booking back"], "status": "todo" },
+  { "id": "r49", "n": 49, "phase": "p3", "series": "One connected business", "hook": "I connected the free tools for one business: the map, and a day in that business where things run by themselves", "business": "textile", "signal": "The full system in daily life", "hookType": "build", "status": "todo" },
+  { "id": "r50", "n": 50, "phase": "p3", "series": "Finale", "hook": "50 reels: the complete AI-run business map. Comment MAP for the full system PDF", "business": "any", "signal": "Everything connected: the bridge to the course", "hookType": "build", "status": "todo" },
+  { "id": "b01", "phase": "bank", "series": "Retell", "tool": "Frappe CRM", "hook": "\"Best salesman quit\" for a real-estate agency", "business": "real estate", "signal": "Same system, new business", "hookType": "loss", "status": "todo" },
+  { "id": "b02", "phase": "bank", "series": "Money leaks 3", "tool": "ERPNext + Activepieces", "hook": "Out of stock, and the customer walked out: a low-stock alert on WhatsApp", "business": "pharmacy", "signal": "Stock → WhatsApp alert", "hookType": "loss", "status": "todo" },
+  { "id": "b03", "phase": "bank", "series": "Owner's dashboard 3", "tool": "Metabase", "hook": "Stock that hasn't moved in 90 days is money on the shelf", "business": "hardware", "signal": "A report that pays for itself", "hookType": "money", "status": "todo" },
+  { "id": "b04", "phase": "bank", "series": "Bookings 2", "tool": "Easy!Appointments", "hook": "Double bookings at the salon: one calendar for all staff", "business": "salon", "signal": "Shared booking", "hookType": "loss", "status": "todo" },
+  { "id": "b05", "phase": "bank", "series": "Micro-business billing", "tool": "Frappe Books (web)", "hook": "Just need simple GST bills? Free billing on your phone", "business": "small business (shop, clinic, tutor)", "signal": "The right size of tool", "hookType": "money", "say": ["No e-invoice or e-way bill: use ERPNext for those"], "status": "todo" },
+  { "id": "b06", "phase": "bank", "series": "Clinic software", "tool": "Marley Health", "hook": "Patients lose their old prescriptions: records the clinic owns", "business": "clinic", "signal": "Clinic records connected to billing", "hookType": "loss", "say": ["ABHA linking is partial; the government's eSushrut@Clinic is easier but not open source"], "status": "todo" },
+  { "id": "b07", "phase": "bank", "series": "Private AI 3", "tool": "AnythingLLM + ERPNext", "hook": "Set up with Claude Code, connected to the business's ERPNext prices", "business": "any", "signal": "AI wired to business data", "hookType": "build", "status": "todo" },
+  { "id": "b08", "phase": "bank", "series": "Staff SOPs", "tool": "BookStack", "hook": "Every new staff member asks how to do the day-end closing: write it once", "business": "any", "signal": "Process written down, AI can read it", "hookType": "loss", "status": "todo" },
+  { "id": "b09", "phase": "bank", "series": "Email offers", "tool": "Listmonk", "hook": "Your customers' emails are sitting unused: free offer emails in Malayalam", "business": "boutique", "signal": "Billing data → email list", "hookType": "money", "status": "todo" },
+  { "id": "b10", "phase": "bank", "series": "Tuition centre", "tool": "Frappe Education", "hook": "Fee reminders and attendance for a tuition centre, without the ₹ per student software", "business": "tuition centre", "signal": "Same method, new business", "hookType": "money", "say": ["Never install the old free Fedena (no updates since 2013)"], "status": "todo" },
+  { "id": "b11", "phase": "bank", "series": "AI news", "hook": "This week's AI release, explained for business owners", "business": "any", "signal": "Translates AI for business", "hookType": "question", "status": "todo" },
+  { "id": "b12", "phase": "bank", "series": "Comment answer", "hook": "Answer a real question from the comments", "business": "from the comment", "signal": "Same method, new business", "hookType": "question", "status": "todo" }
+ ]
+}

@@ -88,7 +88,7 @@ export const POSE_LIGHT = [
 const IDENTITY = 'The man facing the camera is the man in the attached reference photos (Jithu, a young Malayali marketing consultant). Keep his face exactly: same face shape, thick curly black hair, full black beard and moustache, skin tone, small earring, and his black rectangular glasses with orange-tinted lenses. Do not beautify, slim, age or change him; it must be clearly the same person. He wears a plain black crew-neck t-shirt.';
 
 export function jithuPosePrompt(pose: JithuPose, persona: ThumbPersona = JITHU) {
-  const identity = pose.outfit ? persona.identity.replace(/He wears [^.]*\./, `He wears ${pose.outfit}.`) : persona.identity;
+  const identity = pose.outfit ? persona.identity.replace(/(He|She) wears [^.]*\./, (_m, who) => `${who} wears ${pose.outfit}.`) : persona.identity;
   const light = pose.setting ? [pose.setting, persona.frame ?? ''].filter(Boolean).join('\n') : persona.light;
   return [`A photorealistic cinematic photo. Pose: ${pose.pose}.`, identity, light].join('\n');
 }
@@ -191,6 +191,70 @@ export const ANANTHU: ThumbPersona = {
     'badge: the small label above the headline, ALL CAPS English, at most 22 characters.',
     '- If the reel is part of a series (the title or script says Part 1/2/3, episode, "last part", "next part"): "<SERIES TOPIC> · PART <N>", e.g. "ERPNEXT · PART 2", "FREE SOFTWARE · EP 3". Use the part number from the title; never guess one.',
     '- Otherwise a 1 to 3 word topic tag that adds information, e.g. "FREE TOOL", "AI TRICK", "WHATSAPP HACK". Do not repeat the headline words.',
+  ].join('\n'),
+};
+
+// ---- Dr. Pooja (owner, 2026-12-08: "follow the same pattern of Jithu and Ananthu" for her camera reels' thumbnails).
+/** Camera and framing for every Pooja photo: the top of the picture stays clear for the headline. */
+const POOJA_FRAME = [
+  'Shot on a full-frame cinema camera, 50mm, f/2, shallow depth of field, tack-sharp on her eyes, natural skin texture. Photorealistic, not CGI, not a stock photo.',
+  'Vertical 2:3. She is the clear subject, roughly centred, framed from the chest up (or the waist up when she holds something), the top of her head at about 40% from the top of the image; the top 38% is calm, out-of-focus background with no faces or bright objects, left clear for a white headline. No text, no logos, no watermark.',
+].join('\n');
+const pplace = (where: string, light: string) => `SETTING AND LIGHT: ${where} ${light} Background soft and out of focus, a little darker than her face; colour natural with warm skin, rich blacks, no blown highlights, no haze, no neon colours.`;
+const P_CLINIC_DARK = pplace('her modern dental clinic after hours, overhead lights off (the dental chair, the operatory lamp and cabinet LED strips glow softly behind her).', 'Low-key: a soft key light camera-left, a cool rim light behind her.');
+const P_CLINIC_DAY = pplace('her bright, modern dental clinic in the morning (the dental chair and white cabinets soft behind her).', 'Soft daylight from a big window camera-left, clean and fresh.');
+const P_CONSULT = pplace('the consultation desk of her clinic (a monitor with a soft, unreadable dental X-ray, a dental model on the desk).', 'A soft key light camera-left, the room a little darker.');
+const P_RECEPTION = pplace('the reception of her clinic (reception desk, a plant, waiting chairs blurred behind her).', 'Soft daylight, calm and welcoming.');
+const P_KITCHEN = pplace('a Kerala home kitchen in the evening (steel vessels, a gas stove and a window blurred behind her).', 'Warm, soft light.');
+const P_BATHROOM = pplace('a bright, clean home bathroom with a mirror and a washbasin blurred behind her.', 'Soft, clean daylight.');
+const P_VERANDA = pplace('the veranda of a traditional Kerala house in soft daylight (red oxide floor, wooden pillars, green coconut trees beyond).', 'Soft open shade, natural and bright but not washed out.');
+const P_CAFE = pplace('a cosy Kerala tea shop / cafe in the evening (glass jars of sweets, a glass of chai, warm bulbs).', 'Warm and soft.');
+
+export const POOJA_POSES: JithuPose[] = [
+  { id: 'model-show', label: 'holding up a dental model toward the viewer, concerned (default: a problem on the teeth, stains, gaps, gum problems)', pose: 'holding a realistic dental model (typodont) up toward the camera at chest height with both hands, looking into the lens with a calm, concerned, knowing look, eyebrows slightly raised', setting: P_CLINIC_DARK },
+  { id: 'point', label: 'leaning in, pointing at the viewer (you are making this mistake)', pose: 'leaning in toward the camera and pointing her index finger straight at the viewer, eyebrows raised, a "listen to this" look', setting: P_CLINIC_DAY },
+  { id: 'thinking', label: 'hand on chin, sceptical (myths, is it true?, does it really work?)', pose: 'one hand on her chin, eyes glancing up to the side, a sceptical half smile', setting: P_CONSULT },
+  { id: 'shocked', label: 'hands on her cheeks, shocked (damage, big mistakes, "you did what?")', pose: 'both hands on her cheeks, eyes wide, shocked, lips pressed together', setting: P_CLINIC_DARK },
+  { id: 'count', label: 'counting on her fingers (3 tips, steps, a routine)', pose: 'both hands up in front of her chest, counting on her fingers and showing three fingers, explaining with energy', setting: P_CLINIC_DAY },
+  { id: 'stop', label: 'palm up saying stop (stop doing this, never do this)', pose: 'one palm raised flat toward the camera in a firm "stop" gesture, serious, slightly frowning', setting: P_CLINIC_DARK },
+  { id: 'brush', label: 'holding up a toothbrush, explaining (brushing, toothpaste, the right way)', pose: 'holding a toothbrush up beside her face toward the camera, explaining, a confident knowing look', setting: P_BATHROOM, outfit: 'teal blue V-neck dental scrubs with a thin gold chain' },
+  { id: 'brush-wrong', label: 'holding a worn-out toothbrush, unimpressed (old brush, hard brush, brushing wrong)', pose: 'holding up a worn-out toothbrush with splayed bristles between two fingers, nose slightly wrinkled, an unimpressed "really?" look', setting: P_BATHROOM },
+  { id: 'xray', label: 'holding up a dental X-ray, serious (hidden problems, cavities, root canal, wisdom teeth)', pose: 'holding a dental X-ray film up beside her face toward the light (the film soft and unreadable), looking into the camera with a serious, focused look', setting: P_CONSULT, outfit: 'a white doctor\'s coat over navy blue V-neck dental scrubs, a thin gold chain' },
+  { id: 'water', label: 'holding a steel tumbler of water, one eyebrow raised (water, fluoride, rinsing, drinking habits)', pose: 'holding a traditional Kerala steel tumbler of water up beside her face toward the camera, one eyebrow raised, a sceptical, questioning look', setting: P_KITCHEN },
+  { id: 'sweets', label: 'holding a sweet or a soft drink, sceptical (sugar, cavities, kids and chocolates, tea and coffee stains)', pose: 'holding a piece of chocolate in one hand toward the camera, shaking her head slightly with a sceptical, warning look', setting: P_CAFE, outfit: 'a plain maroon kurta with a thin gold chain' },
+  { id: 'mirror-check', label: 'holding a dental mirror and probe, ready to check (check-ups, early signs, "let me see")', pose: 'holding a dental mouth mirror and a probe up in front of her chest, ready to examine, a warm but serious look', setting: P_CLINIC_DAY, outfit: 'a white doctor\'s coat over navy blue V-neck dental scrubs, a thin gold chain' },
+  { id: 'thumbs-up', label: 'warm smile, thumbs up (good habits, it is fine, healthy teeth, it works)', pose: 'a big warm closed-mouth smile and a thumbs up toward the camera, relaxed and happy', setting: P_RECEPTION },
+  { id: 'thumbs-down', label: 'thumbs down, unimpressed (bad habits, wrong products, home remedies that harm)', pose: 'giving a firm thumbs down toward the camera, lips pressed, unimpressed', setting: P_CLINIC_DARK },
+  { id: 'whisper', label: 'whispering a tip (what nobody tells you, a simple trick)', pose: 'leaning in close to the camera with one hand raised beside her mouth as if whispering a secret, eyebrows raised, a knowing smile', setting: P_CLINIC_DARK },
+  { id: 'arms', label: 'arms crossed beside the dental chair, confident (the truth, myths busted, expert answer)', pose: 'standing beside the dental chair with her arms crossed, a confident closed-mouth smile', setting: P_CLINIC_DAY },
+  { id: 'kids', label: 'holding a small kids\' toothbrush, warm (children\'s teeth, milk teeth, parents)', pose: 'holding a small colourful kids\' toothbrush up toward the camera, a warm, kind look, slightly tilted head', setting: P_VERANDA, outfit: 'a soft pink V-neck dental scrubs top with a thin gold chain' },
+  { id: 'facepalm', label: 'facepalm, peeking through her fingers (silly habits everyone has)', pose: 'one hand over her forehead and eyes in a facepalm, peeking at the camera through her fingers, an embarrassed half grin with lips closed', setting: P_KITCHEN, outfit: 'a plain maroon kurta with a thin gold chain' },
+];
+
+export const POOJA_RULES = [
+  'HOW THE HEADLINE MUST SOUND: like a friendly Malayali dentist talking to ordinary families on camera, in the everyday Malayalam people in Kerala actually speak and type. Never like a translated, textbook or AI-written title.',
+  '- English for the words Malayalis normally say in English: BRUSH, PASTE, CLEAN, ROOT CANAL, BRACES, CAVITY, SENSITIVITY, X-RAY, FLUORIDE, DOCTOR, numbers. Written in ALL CAPS.',
+  '- Malayalam script for the everyday spoken words that carry the feeling: പല്ല്, മഞ്ഞ, വേദന, കേട്, മോണ, കുട്ടികൾ, and question tags such as ഉണ്ടോ?, ആണോ?, ഇല്ലേ?, എന്താ?, ചെയ്യല്ലേ, മതിയോ?, വേണ്ട, കാരണം.',
+  '- The tone: one short spoken hook a patient or a parent would think, e.g. "പല്ലിലെ മഞ്ഞ / എന്താ?", "BRUSH / ഇങ്ങനെ ചെയ്യല്ലേ".',
+  '- INFORMATIVE + CURIOUS: from the thumbnail alone a viewer must know WHAT the reel is about (name the problem or the habit) AND feel a gap only the reel fills: a question about their own teeth, or a surprising cause. Never a vague teaser like "കാരണം ഇതാണ്".',
+  '- 3 to 6 words in total, on 2 lines. At most about 14 characters per line, so the letters stay big.',
+  '- Start from what Dr. Pooja actually says in the script: reuse or shorten her own phrase. Do not invent a new slogan.',
+  '- NEVER: colon formulas; English questions translated word for word; formal or written Malayalam (ചെയ്യുക, താങ്കൾ, -ആകുന്നു); rare or literary words; puns; emoji.',
+  '- Health rules: only what the script says; no promises or claims ("painless", "best", "guaranteed", "100%", "cure"), no prices or offers, no numbers she did not say.',
+].join('\n');
+
+export const POOJA: ThumbPersona = {
+  id: 'pooja', name: 'Dr. Pooja', poses: POOJA_POSES, hi: 'block', frame: POOJA_FRAME,
+  identity: 'The woman facing the camera is the woman in the attached reference photos (Dr. Pooja, a Malayali dentist in her early thirties). Keep her face exactly: same face shape, skin tone, long wavy dark hair tied back loosely, small red bindi, small gold stud earrings. Do not beautify, slim, age or change her; it must be clearly the same person. Mouth closed in every photo (lips together, no teeth showing). She wears navy blue V-neck dental scrubs with a thin gold chain.',
+  light: [P_CLINIC_DARK, POOJA_FRAME].join('\n'),
+  about: () => 'this Instagram Reel. Dr. Pooja is a dentist at Smile Craft Dental Clinic in Kerala who explains teeth problems and everyday habits to ordinary Malayali families in simple spoken Malayalam',
+  scene: 'a cinematic photo of Dr. Pooja in her dental clinic',
+  rules: POOJA_RULES,
+  size: 'a big 2-line headline of 3 to 6 words, with a small label above it',
+  badgeRule: [
+    'badge: the small label above the headline, ALL CAPS English, at most 22 characters.',
+    '- If the reel is part of a series (the title or script says Part 1/2/3): "<TOPIC> · PART <N>". Use the part number from the title; never guess one.',
+    '- Otherwise a 1 to 3 word topic tag that adds information, e.g. "DENTAL TIP", "MYTH OR FACT", "KIDS\' TEETH", or the place when she names one (e.g. "ALAPPUZHA"). Do not repeat the headline words.',
   ].join('\n'),
 };
 
@@ -297,7 +361,7 @@ export function buildThumbReviewPrompt(script: string, duo: boolean, candidates:
     '',
     'Read each one aloud in your head. Throw out any that a Malayali would not actually say, that sound bookish, formal, translated from English or AI-written, that have a spelling or grammar mistake, that are not clear in one second, or that the script does not back up.',
     'Fix small things in the good ones (a more natural word, correct spelling, shorter). You may write a better one from the script if none is natural enough.',
-    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why ${persona.id === 'jithu' ? 'a Malayali clinic owner' : 'a Malayali business owner'} would stop on it), and:`,
+    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why ${persona.id === 'jithu' ? 'a Malayali clinic owner' : persona.id === 'pooja' ? 'a Malayali patient or parent' : 'a Malayali business owner'} would stop on it), and:`,
     badgeLine(persona),
     notes ? `\nThe owner's notes (follow them): ${notes}` : '',
   ].filter(Boolean).join('\n');
@@ -396,7 +460,14 @@ export function layoutLines(lines: string[], maxChars = 20) {
  * The finished thumbnail page (1080x1920): the pose photo, a shade under the headline, the headline (each line fitted
  * to the width, no line more than 1.45x another), then the cut-out Jithu on top so his hair covers the lower part of
  * the last line (less when that line is Malayalam). Without a cutout the headline ends just above his head.
+ * A photo with the head high in the frame (Pooja's count pose starts at 456 px, owner 2026-12-09: the headline came out
+ * tiny) slides down by up to 200 px, the gap above filled with a blurred copy of the photo, so the headline keeps room.
  */
+/** Where the top of the head should be at least (Jithu's and Ananthu's photos: 530 to 850 px). */
+const HEAD_ROOM = 640;
+/** The most a photo slides down (more would cut too much off the bottom: hands, a held object). */
+const MAX_PHOTO_SHIFT = 200;
+
 export function thumbnailHtml(options: { scene: string; person?: string; headTop: number; text: StickThumbText; fontsDir: string; hi?: 'blue' | 'block' }) {
   const look = options.text.look ?? (options.hi === 'blue' ? 'blue' : 'block');
   const tiltKey = options.hi === 'blue' ? '#1F5BFF' : '#E11D2E'; // Jithu's tilted stickers keep his blue key word
@@ -404,7 +475,9 @@ export function thumbnailHtml(options: { scene: string; person?: string; headTop
   const font = (name: string) => url(path.join(options.fontsDir, name)).replace(/\[/g, '%5B').replace(/\]/g, '%5D');
   const lines = layoutLines(options.text.lines);
   const overlap = !options.person ? -0.12 : MALAYALAM.test(lines.at(-1) ?? '') ? 0.14 : 0.3;
-  const headTop = Math.round(options.headTop);
+  const shift = Math.round(Math.min(MAX_PHOTO_SHIFT, Math.max(0, HEAD_ROOM - options.headTop)));
+  const headTop = Math.round(options.headTop) + shift;
+  const down = shift ? ` style="top:${shift}px"` : '';
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Head;src:url("${font('Anton-Regular.ttf')}")}
 @font-face{font-family:Mal;src:url("${font('NotoSansMalayalam[wdth,wght].ttf')}");font-weight:100 900;font-stretch:62.5% 100%}
@@ -421,13 +494,15 @@ ${{
   yellow: '.hi{color:#FFD60A;text-shadow:0 4px 0 rgba(0,0,0,.22),0 14px 36px rgba(0,0,0,.6)} .line+.line{margin-top:.06em}',
   blue: '.hi{color:#3B7BFF;text-shadow:0 4px 0 rgba(0,0,0,.18),0 14px 36px rgba(0,0,0,.55),0 0 34px rgba(59,123,255,.35)}',
 }[look]}
+.fill{filter:blur(32px) brightness(.85);transform:scale(1.25);transform-origin:50% 0}
+.down{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 180px);mask-image:linear-gradient(180deg,transparent 0,#000 180px)}
 .person{filter:drop-shadow(0 -4px 18px rgba(0,0,0,.45))}
 .badge{align-self:center;margin-bottom:26px;font-family:Head;font-size:58px;line-height:1;letter-spacing:.06em;color:#fff;padding:14px 30px 12px;border:3px solid rgba(255,255,255,.9);border-radius:999px;background:rgba(6,10,14,.55);white-space:nowrap}
 </style></head><body>
-<img class="l bg" src="${url(options.scene)}">
+${shift ? `<img class="l bg fill" src="${url(options.scene)}">` : ''}<img class="l bg${shift ? ' down' : ''}"${down} src="${url(options.scene)}">
 <div class="l shade"></div>
 <div id="head">${options.text.badge ? `<div class="badge">${escapeHtml(options.text.badge)}</div>` : ''}${lines.map((line) => `<div class="line">${headlineLineHtml(line, options.text.highlight)}</div>`).join('')}</div>
-${options.person ? `<img class="l person" src="${url(options.person)}">` : ''}
+${options.person ? `<img class="l person"${down} src="${url(options.person)}">` : ''}
 <script>
 document.fonts.ready.then(() => {
   const lines = [...document.querySelectorAll('.line')];
@@ -441,6 +516,9 @@ document.fonts.ready.then(() => {
   for (let i = 0; i < 4 && place() < 250; i++) {
     const shrink = Math.max(0.6, (${headTop} - 250) / (head.offsetHeight - last.offsetHeight * ${overlap}));
     lines.forEach((el) => { el.style.fontSize = parseFloat(el.style.fontSize) * shrink + 'px'; });
+    // The label shrinks with the headline, so it never ends up bigger than the words under it.
+    const badge = document.querySelector('.badge');
+    if (badge) { const size = Math.max(40, parseFloat(getComputedStyle(badge).fontSize) * Math.sqrt(shrink)); badge.style.fontSize = size + 'px'; badge.style.marginBottom = (size * 0.45) + 'px'; }
   }
   head.style.top = Math.max(250, place()) + 'px';
 });

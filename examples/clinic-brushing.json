@@ -1,0 +1,134 @@
+{
+  "title": "വാ തുറക്കാവോ?",
+  "clinicBrand": "smile-craft-pooja",
+  "cinemaCast": true,
+  "clinicEndCard": true,
+  "lines": [
+    {
+      "speaker": "vackachan",
+      "face": "neutral",
+      "pose": "lean_in",
+      "text": "വാ തുറക്കാവോ?"
+    },
+    {
+      "speaker": "vackachan",
+      "face": "thinking",
+      "pose": "lean_in",
+      "text": "എവിടെയാ വേദന?",
+      "duoAction": "open-mouth",
+      "pauseBefore": 0.26
+    },
+    {
+      "speaker": "jithu",
+      "face": "surprised",
+      "pose": "shrug",
+      "text": "ങ്ങാ…",
+      "duoAction": "open-mouth"
+    },
+    {
+      "speaker": "vackachan",
+      "face": "surprised",
+      "pose": "think_chin",
+      "text": "ഏഹ്?"
+    },
+    {
+      "speaker": "jithu",
+      "face": "thinking",
+      "pose": "shrug",
+      "text": "അല്ല, വാ തുറന്നോണ്ട് ഞാനെങ്ങനാ സംസാരിക്കണേ?"
+    },
+    {
+      "speaker": "vackachan",
+      "face": "neutral",
+      "pose": "present_both",
+      "text": "നീ വാ അടച്ചോ."
+    },
+    {
+      "speaker": "vackachan",
+      "face": "thinking",
+      "pose": "lean_in",
+      "text": "ഇനി പറ, നീ രാത്രി പല്ല് തേക്കാറുണ്ടോ?"
+    },
+    {
+      "speaker": "jithu",
+      "face": "smirk",
+      "pose": "thumbs_up",
+      "text": "ഉണ്ട് ഡോക്ടറേ. കൃത്യമായിട്ട് തേക്കും."
+    },
+    {
+      "speaker": "vackachan",
+      "face": "thinking",
+      "pose": "point_stage",
+      "text": "എന്നിട്ടാണോ ഈ പല്ലൊക്കെ ഇങ്ങനെ കേടായേ?"
+    },
+    {
+      "speaker": "jithu",
+      "face": "neutral",
+      "pose": "shrug",
+      "text": "അല്ല, രാവിലെ തേക്കാറില്ല."
+    },
+    {
+      "speaker": "vackachan",
+      "face": "surprised",
+      "pose": "present_both",
+      "text": "ഏഹ്?! രാവിലെ പല്ല് തേക്കൂലേ?"
+    },
+    {
+      "speaker": "jithu",
+      "face": "thinking",
+      "pose": "present_both",
+      "text": "രാത്രി തേച്ചിട്ട് പിന്നെ ഒന്നും കഴിക്കൂല്ലല്ലോ ഡോക്ടറേ. അപ്പൊ രാവിലെ വാ ക്ലീൻ അല്ലേ?"
+    },
+    {
+      "speaker": "vackachan",
+      "face": "surprised",
+      "pose": "point_stage",
+      "text": "എടാ, രാത്രി ഉറങ്ങുമ്പോ വായിൽ അണുക്കൾ ഉണ്ടാവൂല്ലേ?!"
+    },
+    {
+      "speaker": "jithu",
+      "face": "thinking",
+      "pose": "think_chin",
+      "text": "അപ്പൊ രാത്രി തേച്ചിട്ട് എന്ത് കാര്യം? രാവിലെ എണീക്കുമ്പോ പിന്നേം അണുക്കൾ വരുമല്ലോ!"
+    },
+    {
+      "speaker": "vackachan",
+      "face": "surprised",
+      "pose": "hands_on_hips",
+      "text": "[annoyed] രാവിലേം തേക്കണം, രാത്രീം തേക്കണം! അതാ നിയമം!"
+    },
+    {
+      "speaker": "jithu",
+      "face": "thinking",
+      "pose": "present_both",
+      "text": "അല്ല, ഉച്ചയ്ക്ക് ചോറ് തിന്നിട്ട് തേക്കണ്ടേ? ഉച്ചയ്ക്കാണല്ലോ നമ്മൾ ഏറ്റവും കൂടുതൽ തിന്നണേ."
+    },
+    {
+      "speaker": "vackachan",
+      "face": "surprised",
+      "pose": "point_stage",
+      "text": "[shouting] എന്നാ നീ മൂന്നു നേരവും തേച്ചോ! എന്റെ പൊന്നോ, നീ ഇപ്പൊ വാ തുറക്ക്!"
+    },
+    {
+      "speaker": "vackachan",
+      "face": "thinking",
+      "pose": "present_both",
+      "text": "നീ പോയി ഇപ്പൊത്തന്നെ പല്ല് തേച്ചിട്ട് വാ!",
+      "duoAction": "dental-handoff",
+      "pauseBefore": 2.3
+    },
+    {
+      "speaker": "jithu",
+      "face": "thinking",
+      "pose": "point_stage",
+      "text": "ഇപ്പൊ ഉച്ചയായില്ലല്ലോ ഡോക്ടറേ, രാത്രി തേച്ചാ പോരേ?",
+      "duoAction": "hold-brush",
+      "pauseBefore": 0.28
+    }
+  ],
+  "duoLook": {
+    "patient": "jagadish",
+    "doctor": "cochin-haneefa"
+  },
+  "set": "clinic-brushing-set.jpg"
+}

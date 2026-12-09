@@ -217,12 +217,17 @@ graph = ';'.join(parts) + ';' + ''.join(f'[a{i}]' for i in range(len(ranges))) +
 inputs = [arg for c in CLIPS for arg in ('-i', c['path'])]
 run(['ffmpeg', '-v', 'error', '-y', *inputs, '-filter_complex', graph, '-map', '[cut]', '-ac', '1', str(OUT / 'speech-raw.wav')])
 
-VOICE = ('highpass=f=85,lowpass=f=12500,afftdn=nr=12:nf=-28:tn=1,equalizer=f=220:t=q:w=1.2:g=1.5,'
+# A good mic (argv[9] 'studio', the account's "Good mic" switch) is only levelled: rumble cut, a gentle compressor and
+# loudnorm; the phone-mic chain's denoise, 12.5 kHz lowpass and EQ boosts dulled it (owner, 2026-12-08).
+STUDIO = len(sys.argv) > 9 and sys.argv[9] == 'studio'
+VOICE = ('highpass=f=60,acompressor=threshold=-18dB:ratio=2:attack=15:release=200:makeup=1' if STUDIO else
+         'highpass=f=85,lowpass=f=12500,afftdn=nr=12:nf=-28:tn=1,equalizer=f=220:t=q:w=1.2:g=1.5,'
          'equalizer=f=3200:t=q:w=1.2:g=2.5,acompressor=threshold=-20dB:ratio=3:attack=10:release=120:makeup=2')
-probe = run(['ffmpeg', '-hide_banner', '-i', str(OUT / 'speech-raw.wav'), '-af', VOICE + ',loudnorm=I=-15:TP=-1.5:LRA=8:print_format=json',
+LRA = 11 if STUDIO else 8
+probe = run(['ffmpeg', '-hide_banner', '-i', str(OUT / 'speech-raw.wav'), '-af', VOICE + f',loudnorm=I=-15:TP=-1.5:LRA={LRA}:print_format=json',
              '-f', 'null', '-'], capture_output=True, text=True).stderr
 m = json.loads(probe[probe.rindex('{'):probe.rindex('}') + 1])
-second = (f"loudnorm=I=-15:TP=-1.5:LRA=8:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
+second = (f"loudnorm=I=-15:TP=-1.5:LRA={LRA}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
           f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true,aresample=48000")
 run(['ffmpeg', '-v', 'error', '-y', '-i', str(OUT / 'speech-raw.wav'), '-af', VOICE + ',' + second, '-ac', '2', str(OUT / 'speech-master.wav')])
 

@@ -66,3 +66,18 @@ test('formatSfxCredits deduplicates Openverse attributions', () => {
   const text = formatSfxCredits([entry, entry]);
   assert.equal(text.split('"Shutter"').length - 1, 1);
 });
+
+test('Openverse foley: shorter search words, and longer takes when no short clip exists (Pooja, 2026-12-08)', async () => {
+  const { openverseQueryVariants, pickOpenverseCandidates, loudestMoment } = await import('./openverse-sfx.js');
+  assert.equal(loudestMoment('[x] frame:0 pts:0 pts_time:0\n[x] lavfi.astats.Overall.RMS_level=-29.1\n[x] frame:1 pts:2205 pts_time:0.1\n[x] lavfi.astats.Overall.RMS_level=-12.5\n[x] frame:2 pts:4410 pts_time:0.2\n[x] lavfi.astats.Overall.RMS_level=-40'), 0.1);
+  assert.deepEqual(openverseQueryVariants('toothpaste tube squeeze'), ['toothpaste tube squeeze', 'toothpaste tube', 'tube squeeze', 'toothpaste']);
+  assert.deepEqual(openverseQueryVariants('swallow'), ['swallow']);
+  const found = [
+    { id: 'coffee', url: 'u', duration: 7460, license: 'cc0', title: 'sipping a coffee' },
+    { id: 'bucket', url: 'u', duration: 45412, license: 'by', title: 'Bucket drop into the well with water' },
+    { id: 'lake', url: 'u', duration: 2721970, license: 'cc0', title: 'Lake river water' },
+  ];
+  assert.deepEqual(pickOpenverseCandidates(found, 5000, 'well water bucket').map((r) => r.id), ['bucket']);
+  const pour = [{ id: 'long', url: 'u', duration: 17749, license: 'by', title: 'Serving Water Slowly', tags: [{ name: 'Glass' }] }, { id: 'short', url: 'u', duration: 3000, license: 'by', title: 'Water to glass' }];
+  assert.deepEqual(pickOpenverseCandidates(pour, 5000, 'water pouring glass').map((r) => r.id), ['short', 'long']);
+});

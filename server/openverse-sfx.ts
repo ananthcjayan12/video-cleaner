@@ -48,7 +48,17 @@ async function saveIndex(index: CacheIndex) {
   await atomicWriteJson(INDEX_PATH, index);
 }
 
-/** Measure duration, RMS loudness, peak dB, and approximate peak timestamp using FFmpeg. */
+/** The start time of the loudest block in FFmpeg's astats/ametadata log (pts_time:… then …RMS_level=…), or null. */
+export function loudestMoment(log: string): number | null {
+  let time = 0; let best = -Infinity; let at: number | null = null;
+  for (const line of log.split(/\r?\n|\r/)) {
+    const t = line.match(/pts_time:([\d.]+)/); if (t) time = Number(t[1]);
+    const r = line.match(/RMS_level=(-?[\d.]+)/);
+    if (r && Number(r[1]) > best) { best = Number(r[1]); at = time; }
+  }
+  return at;
+}
+/** Measure duration, RMS loudness, peak dB, and peak timestamp (measured for takes over 2.5 s) using FFmpeg. */
 export async function analyzeAudioClip(
   filePath: string,
   runFfmpeg: (args: string[]) => Promise<{ stdout: string; stderr: string }>,
@@ -71,6 +81,13 @@ export async function analyzeAudioClip(
     if (meanMatch && Number.isFinite(Number(meanMatch[1]))) loudnessDb = Number(meanMatch[1]);
     // Short UI/foley one-shots generally peak right near the transient; risers peak later.
     peakTime = duration <= 0.6 ? Math.min(0.06, duration * 0.2) : Math.min(0.18, duration * 0.15);
+    // A longer take (a bucket dropped into a well, 45 s): find its loudest 0.1 s, so the reel plays the moment itself
+    // and not the quiet start (2026-12-08: the peak was assumed at 0.18 s for every clip).
+    if (duration > 2.5) {
+      const loud = await runFfmpeg(['-hide_banner', '-i', filePath, '-af', 'aresample=22050,asetnsamples=2205,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-']);
+      const found = loudestMoment(loud.stderr);
+      if (found !== null) peakTime = Math.min(found + 0.05, duration);
+    }
   } catch { /* keep safe defaults */ }
   return {
     duration: Math.round(duration * 1000) / 1000,
@@ -80,7 +97,7 @@ export async function analyzeAudioClip(
   };
 }
 
-type OpenverseAudioResult = {
+export type OpenverseAudioResult = {
   id?: string;
   title?: string;
   url?: string;
@@ -93,6 +110,7 @@ type OpenverseAudioResult = {
   attribution?: string;
   foreign_landing_url?: string;
   filetype?: string;
+  tags?: Array<{ name?: string }>;
 };
 
 /**
@@ -100,6 +118,49 @@ type OpenverseAudioResult = {
  * download it into `assets/sfx-cache/`, measure its loudness/peak with FFmpeg, and cache metadata.
  * Returns null gracefully when offline, rate-limited, or when no suitable short SFX is found.
  */
+/** The phrase, then shorter forms of it (first two words, last two words, the first word when it is long). */
+export function openverseQueryVariants(query: string): string[] {
+  const words = query.split(/\s+/).filter(Boolean);
+  const forms = [words.join(' ')];
+  if (words.length > 2) forms.push(words.slice(0, 2).join(' '), words.slice(-2).join(' '));
+  if (words.length > 1 && words[0].length >= 5) forms.push(words[0]);
+  return [...new Set(forms)];
+}
+/** How many of the search words a result's title and tags contain ("well water bucket" must not pick "sipping a coffee"). */
+function matchScore(item: OpenverseAudioResult, words: string[]) {
+  const hay = `${item.title ?? ''} ${(item.tags ?? []).map((t) => t.name ?? '').join(' ')}`.toLowerCase();
+  return words.filter((w) => hay.includes(w.length > 4 ? w.slice(0, -1) : w)).length; // "pouring" ~ "pour", "squeeze" ~ "squeez"
+}
+/**
+ * Usable results for `query`: those naming at least one search word, the best match first; among equal matches a clip
+ * under maxMs before a longer take (up to 60 s: only ~2.5 s around its peak is used), then free licences, then Openverse's order.
+ */
+export function pickOpenverseCandidates(results: OpenverseAudioResult[], maxMs: number, query = ''): OpenverseAudioResult[] {
+  const words = query.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+  return results
+    .map((item, order) => ({ item, order, score: words.length ? matchScore(item, words) : 1 }))
+    .filter(({ item, score }) => item.id && item.url && score > 0 && (item.duration ?? 0) <= 60_000)
+    .sort((a, b) => b.score - a.score
+      || Number((a.item.duration ?? 0) > maxMs) - Number((b.item.duration ?? 0) > maxMs)
+      || Number(!['cc0', 'pdm'].includes(a.item.license ?? '')) - Number(!['cc0', 'pdm'].includes(b.item.license ?? ''))
+      || a.order - b.order)
+    .map(({ item }) => item);
+}
+async function searchOpenverse(q: string, base: URLSearchParams): Promise<OpenverseAudioResult[] | null> {
+  const params = new URLSearchParams(base); params.set('q', q);
+  try {
+    const response = await fetch(`${OPENVERSE_API}?${params.toString()}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'video-cleaner-stick-reel/2.0' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const body = await response.json() as { results?: OpenverseAudioResult[] };
+    return Array.isArray(body.results) ? body.results : [];
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveOpenverseSfx(
   query: string,
   options: {
@@ -123,35 +184,21 @@ export async function resolveOpenverseSfx(
 
   const maxMs = Math.round((options.maxDurationSec ?? 5) * 1000);
   const params = new URLSearchParams({
-    q: clean,
     source: 'freesound',
     license: options.commercialOnly ? 'cc0,pdm' : 'cc0,by,pdm',
-    length: 'shortest',
-    page_size: '10',
+    page_size: '20',
   });
 
-  let results: OpenverseAudioResult[] = [];
-  try {
-    const response = await fetch(`${OPENVERSE_API}?${params.toString()}`, {
-      headers: { Accept: 'application/json', 'User-Agent': 'video-cleaner-stick-reel/2.0' },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) return null;
-    const body = await response.json() as { results?: OpenverseAudioResult[] };
-    results = Array.isArray(body.results) ? body.results : [];
-  } catch {
-    return null;
+  // Foley on Freesound is mostly 5-30 s takes (2026-12-08: 3 of Pooja's 4 water/toothpaste sounds were all longer
+  // than 5 s and were dropped). Short clips first; else a take up to 30 s (only ~2.5 s around its peak is used).
+  // A phrase with no results is tried again with fewer words ("toothpaste tube squeeze" -> "toothpaste tube", "tube squeeze").
+  let candidates: OpenverseAudioResult[] = [];
+  for (const q of openverseQueryVariants(clean)) {
+    const results = await searchOpenverse(q, params);
+    if (results === null) return null; // offline or refused: do not hammer the API
+    candidates = pickOpenverseCandidates(results, maxMs, clean);
+    if (candidates.length) break;
   }
-
-  // Prefer CC0 / PDM first, then shortest duration under maxMs with a valid audio URL.
-  const candidates = results
-    .filter(item => item.id && item.url && (!item.duration || item.duration <= maxMs))
-    .sort((a, b) => {
-      const aFree = a.license === 'cc0' || a.license === 'pdm' ? 0 : 1;
-      const bFree = b.license === 'cc0' || b.license === 'pdm' ? 0 : 1;
-      if (aFree !== bFree) return aFree - bFree;
-      return (a.duration ?? 2000) - (b.duration ?? 2000);
-    });
 
   const pick = candidates[0];
   if (!pick || !pick.id || !pick.url) return null;

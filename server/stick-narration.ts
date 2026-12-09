@@ -32,6 +32,26 @@ export const MALE_VOICES: Array<{ id: string; label: string }> = [
   { id: 'Sadachbia', label: 'Sadachbia · lively' },
 ];
 
+/** Gemini's female prebuilt voices (Dr. Pooja's AI reels, 2026-12-08: Sulafat; her clone is laid over it). */
+export const FEMALE_VOICES: Array<{ id: string; label: string }> = [
+  { id: 'Sulafat', label: 'Sulafat · warm (female)' },
+  { id: 'Achernar', label: 'Achernar · soft (female)' },
+  { id: 'Vindemiatrix', label: 'Vindemiatrix · gentle (female)' },
+  { id: 'Despina', label: 'Despina · smooth (female)' },
+  { id: 'Kore', label: 'Kore · firm (female)' },
+  { id: 'Leda', label: 'Leda · youthful (female)' },
+  { id: 'Aoede', label: 'Aoede · breezy (female)' },
+  { id: 'Autonoe', label: 'Autonoe · bright (female)' },
+  { id: 'Callirrhoe', label: 'Callirrhoe · easy-going (female)' },
+  { id: 'Erinome', label: 'Erinome · clear (female)' },
+  { id: 'Gacrux', label: 'Gacrux · mature (female)' },
+  { id: 'Laomedeia', label: 'Laomedeia · upbeat (female)' },
+  { id: 'Pulcherrima', label: 'Pulcherrima · forward (female)' },
+  { id: 'Zephyr', label: 'Zephyr · bright (female)' },
+];
+/** Every voice the studio offers (male first, then female). */
+export const STUDIO_VOICES = [...MALE_VOICES, ...FEMALE_VOICES];
+
 /** Script writer engine default: Claude CLI, Sonnet 5.5, high effort (owner's choice, 2026-11-26). */
 export const DEFAULT_SCRIPT_ENGINE = { provider: 'claude-cli' as const, model: 'claude-sonnet-5-5', effort: 'high' };
 
@@ -54,6 +74,12 @@ export const OLD_BUSINESS_AI_STYLE =
 
 export type StickStudioSettings = {
   niche: Niche;
+  /** 'elevenlabs': the account's cloned voice reads the script itself (ElevenLabs v4, language set), no Gemini take
+   *  underneath. The Voice Changer has no Malayalam, so it bent Gemini's Malayalam into a non-Malayali accent (Pooja, 2026-12-08). */
+  voiceEngine: 'gemini' | 'elevenlabs';
+  /** "My face + my voice" mix. 'stick' (Jithu, Ananthu): stick hook first, up to 3 stick scenes. 'photo' (Pooja, 2026-12-08):
+   *  about 10-15 s of face in 2-3 s moments, realistic photos for the rest, stick scenes rare (0-1) and never the opening. */
+  hybridStyle: 'stick' | 'photo';
   voice: string;
   voiceStyle: string;
   ttsModel: string;
@@ -86,6 +112,8 @@ export type StickStudioSettings = {
 
 export const DEFAULT_STUDIO_SETTINGS: StickStudioSettings = {
   niche: 'dental',
+  voiceEngine: 'gemini',
+  hybridStyle: 'stick',
   voice: 'Sadaltager',
   voiceStyle: DEFAULT_MALE_STYLE,
   ttsModel: process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts',
@@ -119,6 +147,8 @@ export function normalizeStudioSettings(input: Partial<StickStudioSettings> | nu
   const raw = input ?? {};
   return {
     niche: raw.niche !== undefined ? nicheValue(raw.niche) : d.niche,
+    voiceEngine: raw.voiceEngine === 'elevenlabs' ? 'elevenlabs' : 'gemini',
+    hybridStyle: raw.hybridStyle === 'photo' ? 'photo' : 'stick',
     voice: typeof raw.voice === 'string' && /^[A-Za-z]{2,30}$/.test(raw.voice) ? raw.voice : d.voice,
     voiceStyle: text(raw.voiceStyle, 1200, d.voiceStyle) || d.voiceStyle,
     ttsModel: typeof raw.ttsModel === 'string' && /^[a-z0-9.-]{3,60}$/.test(raw.ttsModel) ? raw.ttsModel : d.ttsModel,
@@ -232,6 +262,23 @@ export function clinicAngle(settings: StickStudioSettings) {
   ].join('\n');
 }
 
+/**
+ * A doctor's own account (Pooja, 2026-12-08): a reel shared for inspiration is retold by the doctor herself to patients
+ * and families. Keep the reference's hook, story and retention tricks; never the clinic-owner marketing angle
+ * (clinicAngle is Jithu's: he is a consultant talking TO clinic owners).
+ */
+export function doctorAngle(settings: StickStudioSettings) {
+  if (settings.niche === 'business-ai') return '';
+  const speaker = scriptSpeaker(settings);
+  return [
+    `WHO IS TALKING (always): the ${speaker} herself or himself, in first person, talking straight to the viewers: patients, parents and families in Kerala who follow the clinic. It is a doctor's own health reel, not marketing advice.`,
+    `- Speak as the doctor: "ഞാൻ", "എന്റെ അടുത്ത് വരുന്ന patients-ൽ", "clinic-ൽ ഞാൻ എപ്പോഴും കാണുന്നത്", "നിങ്ങളുടെ പല്ല്", "നിങ്ങളുടെ കുട്ടിക്ക്". Address the viewer as a patient or parent ("നിങ്ങൾ"), never as "Doctor" or a clinic owner.`,
+    '- Never talk about getting patients, marketing, Google reviews, Instagram growth, WhatsApp campaigns, the front desk or competing clinics. The value is health knowledge the viewer can use: what causes it, what they are doing wrong, what to do instead, when to see a dentist.',
+    "- Use the reference reel only for its topic, hook style, story shape and retention tricks (open loop, twist, pattern break, a surprising fact, a relatable everyday moment). Translate its examples into everyday Kerala life: chaya after food, kids and sweets, brushing habits, well water, a festival sadya.",
+    '- Warm, confident, caring and a little playful, like a friendly young doctor explaining to a patient in the chair. Concrete, true details instead of vague advice. Never copy the reference reel\'s lines.',
+  ].join('\n');
+}
+
 export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean }) {
   const { settings } = input;
   const persona = input.jithu ? jithuPersona(settings) : '';
@@ -242,14 +289,16 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
     ? 'Write in simple, spoken Indian English.'
     : isBusiness
       ? [
-        'Write in everyday SPOKEN Malayalam (Malayalam script), the way a normal Malayali guy talks to a friend over tea, not a press release, news reader, teacher or AI voice.',
-        'Use spoken forms, never written/bookish ones: "രീതിയിലാ" not "രീതിയിലാണ്", "ചെയ്താ മതി", "ആയിരുന്നപ്പോ", "എന്നാ", "അപ്പൊ", "എല്ലാർക്കും", "ചുമ്മാ", "തപ്പി"; never "ആകുന്നു", "ചെയ്യുന്നതാണ്", "ആയതിനാൽ", "മുഖേന". Short sentences. Talk about the AI like a helper ("അവൻ ചെയ്തോളും").',
-        'English business and tech words that Malayalis normally say in English (AI, WhatsApp, GST, staff, salary, stock, research, setup, login, download, viral, prompt, comment...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "AI-യെ", "WhatsApp-ൽ", "staff-ന്".',
-        'Do not stamp "Kerala" on everything: say "business", "shop", "clinic"; use Kerala only when it adds real meaning.',
+        'LANGUAGE: natural Manglish, the way a young Kochi guy who builds tech actually talks to a friend over a chaya, or the way top Malayali creators talk on Reels. Not a press note, a news reader, a teacher or an AI voice.',
+        'Malayalam is the base, but switch freely into English words AND short English phrases wherever a Malayali naturally would ("Simple ആണ്.", "Seriously, ഇത് free ആണ്.", "That\'s it.", "Game changer ഒന്നും അല്ല, pure common sense.", "Plot twist:"). Malayalam parts in Malayalam script, English parts in English letters. Mix, but do not write whole lines in English back to back: the voice is still a Malayali talking.',
+        'Never translate a word Malayalis say in English (software, bill, free, setup, customer, staff, salary, month, lakh, stock, WhatsApp, AI, GST, login, server, open source, owner...); join Malayalam suffixes with a hyphen: "AI-യെ", "WhatsApp-ൽ", "staff-ന്".',
+        'Spoken forms only: "രീതിയിലാ", "ചെയ്താ മതി", "ആയിരുന്നപ്പോ", "എന്നാ", "അപ്പൊ", "എല്ലാർക്കും", "ചുമ്മാ", "തപ്പി", "പണി", "സംഭവം", "പോരേ". Never bookish or teacher Malayalam: no "ആകുന്നു", "ചെയ്യുന്നതാണ്", "ആയതിനാൽ", "മുഖേന", "ഉപയോഗിക്കാവുന്നതാണ്", "ഒന്നാമതായി", "ഇനി നമുക്ക് നോക്കാം", "അതുകൊണ്ട് തന്നെ", "സുഹൃത്തുക്കളേ". Talk about the AI or the software like a helper ("അവൻ ചെയ്തോളും").',
+        'Read every line aloud in your head: would a friend really say it like that across the table? If it sounds written, rewrite it.',
+        'Do not stamp "Kerala" on everything; use it only when it adds real meaning.',
         'Numbers as digits.',
       ].join(' ')
       : [
-        `Write in everyday spoken Kerala Malayalam (Malayalam script), the way a ${persona ? 'young marketing consultant talks to the clinic owners he helps' : `${scriptSpeaker(settings)} talks to friends`}, not bookish or formal Malayalam.`,
+        `Write in everyday spoken Kerala Malayalam (Malayalam script), the way a ${persona ? 'young marketing consultant talks to the clinic owners he helps' : `${scriptSpeaker(settings)} talks to her or his patients and followers`}, not bookish or formal Malayalam.`,
         'English words that Malayalis normally say in English (doctor, clinic, reel, appointment, follow, cavity, X-ray, brushing...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "Doctors-നും", "reel-ൽ", "clinic-ലേക്ക്".',
         'Numbers as digits.',
       ].join(' ');
@@ -260,32 +309,44 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
       ? [
         'TOPIC: the reel is about the SAME topic as the reference reel below. Do not switch to a different subject.',
         input.sourceText,
-        clinicAngle(settings),
+        persona ? clinicAngle(settings) : doctorAngle(settings),
         input.concept.trim() ? `CREATOR'S CHANGES FOR OUR VERSION (apply them, but stay on the reference reel's topic):\n${input.concept.trim()}` : '',
       ]
-      : [`CONCEPT FROM THE CREATOR:\n${input.concept.trim()}`]),
+      : [`CONCEPT FROM THE CREATOR:\n${input.concept.trim()}`, persona || isBusiness ? '' : doctorAngle(settings)]),
     `LENGTH: about ${seconds} seconds spoken, roughly ${words} words in total.`,
     language,
     isBusiness
       ? [
-        'SHAPE: pick the ONE pattern below that fits the concept best (from our study of 15 viral AI/business reels, Dec 2026), then tell it as one flowing story with "but / so" links. Numbered points ("മൂന്ന് കാര്യം. ഒന്ന്... രണ്ട്... മൂന്ന്...") are welcome when there are steps or tools, but each point must lead into the next.',
-        'A. Salary replacement: "N jobs you pay a ₹X salary for that AI can do". One concrete local role per point (billing, WhatsApp replies, Instagram posts, Malayalam→Arabic for Gulf customers). Real rupee number in line 1.',
-        'B. While you sleep / at 2 AM: a specific time, the shop is closed or you are busy, and the AI already did the job (booked the appointment, answered the chat, finished the research). Show the result, then how.',
-        'C. Just dropped / X killed Y: a new AI feature from the last few days, framed around ONE business pain (GST invoices, bank reconciliation, Excel stock). Only use it if the concept is real news.',
-        'D. Proof first, how second: line 1 is the finished result with its number ("22 creators, 15 viral reels, one report"), line 2 reveals AI made it while you did something else, then the steps.',
-        'E. What NOT to do: a fear/safety list (e.g. customer data you must never paste into ChatGPT). Built for shares, so end with a share line, not a keyword.',
-        'Every pattern: line 1 hooks in under 3 seconds with something concrete (a number, a time, a rupee amount, a finished result), never a vague question or "hello friends". Include one surprising, specific detail (a real number or observation) as the twist. Give real value inside the reel itself, so the viewer learns something even without commenting. End on a short, clever takeaway, not a lecture.',
+        'STORY METHOD (owner, 2026-12-09, from Tuan Le\'s "psychology behind addictive storytelling": the 5 steps every viral video gets people through). Use all five:',
+        '1. STOP (format + pattern break): use a familiar Reels format the viewer already likes (pick ONE from the list below), then break their prediction once with something they cannot guess. Familiar shape, unpredictable inside.',
+        '2. STAY (open a question in the first 2 seconds, answer it at the end): line 1 opens a curiosity gap, disbelief or a "that\'s me" moment AND tells the viewer where we are and who this is (a kind of business, a moment, a rupee figure), e.g. a receptionist with 3 phones at 9 PM, an owner in Dubai who cannot see today\'s dues. Hold the real answer until near the end; answer too early and they leave. Never lead with the tool or product name in the first 3 lines: the moment it looks like a product, the brain files it as an ad. Give one quick authority cue early, shown not claimed (what I set up, what I saw, what I tested), never a title.',
+        '3. FEEL (words you can picture, about their life): every line must be something the viewer can see in their head: a person, a place, an object, a time, a number. Close-your-eyes test: if a line paints nothing, rewrite it. Make it about the owner\'s life, not features: ask "why does the owner care?" twice and talk at that level (sleeping without worry, a Sunday off, staff who cannot hold the business hostage, money saved for their kid\'s fees), not "it has a dashboard".',
+        '4. FINISH (every setup pays off): anything you show early must matter later (Chekhov\'s gun): the 3 phones, the ₹ figure, the 9 PM moment come back at the end. Every line gives NEW information; cut filler and repetition. Join beats with "but" or "therefore" ("പക്ഷേ...", "അപ്പൊ...", "അതോടെ..."), never "and then" ("പിന്നെ... പിന്നെ..."). No flat numbered list of tools: if several tools appear, each must be the answer to the problem the previous line opened.',
+        '5. SEND (worth sending to a friend): the whole reel must be easy to retell in one sentence, carry a strong emotion (surprise or a laugh, at least one genuinely funny or cheeky line), and make the person who shares it look smart or caring. Ask yourself: what does the sharer get to say about themselves by sending this?',
+        'FLOW (owner, 2026-12-09: "sentences look like points"): it must sound like ONE person telling ONE story in one go, not a list read out line by line. Every line grows out of the line before it: it answers the question that line raised, shows what happened because of it, reacts to it ("ഹ, അവിടെയാ കളി", "സത്യം പറഞ്ഞാ...", "എന്ന് വെച്ചാ..."), or calls back to something from earlier. A sentence may run across two lines, with the next line finishing it. Carry the opening detail (the person, the moment, the number) through the middle, so the middle is still that story. Tools are never introduced one by one in a row: each tool appears because of what just happened in the story ("അപ്പൊ ചോദ്യം, GST bill ആര് ഉണ്ടാക്കും? അവിടെയാ ERPNext."). Shuffle test: if lines 3 to the end could be swapped around and nobody would notice, it is a list; rewrite it as cause and effect.',
+        'FAMILIAR FORMATS (from our study of 15 viral AI/business reels, Dec 2026), pick the one that fits:',
+        'A. Salary replacement: "N jobs you pay a ₹X salary for that AI or free software can do". One concrete role per beat.',
+        'B. While you sleep / at 2 AM: a specific time, the business is closed or you are busy, and the system already did the job. Result first, then how.',
+        'C. Just dropped / X killed Y: a new feature or rule change from the last few days, framed around ONE business pain. Only if the concept is real news.',
+        'D. Proof first, how second: line 1 is the finished result with its number, line 2 reveals how, then the steps.',
+        'E. What NOT to do: a fear or safety list. Built for shares, so end with a share line.',
+        'F. Owner story: one owner, one painful moment, the twist, the fix on real screens, the payoff.',
+        'G. Paid vs free / myth vs truth: what they pay now vs what it really costs, with the honest catch.',
+        'NAMES: picture details come from roles, times, objects and numbers ("the receptionist", "the owner\'s brother-in-law who does the accounts", "9:40 PM", "₹3,000 every month"), not invented proper names. Only use a business name, a person\'s name or a town if the concept or the earlier parts give one.',
+        'Every number must be real, and give real value inside the reel itself, so a viewer learns something even without commenting. Be bold and playful, never preachy. End on a short, clever line that pays off the opening, not a lecture.',
       ].join('\n')
       : 'SHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a question or a relatable moment that stops the scroll in under 3 seconds. Then the problem or common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.',
     settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : (isBusiness ? `CALL TO ACTION: either the comment word ${FREEBIE_KEYWORD} for a real freebie (a PDF, template or prompt the viewer actually gets, e.g. "${FREEBIE_KEYWORD} എന്ന് comment ചെയ്താ മതി, PDF അയച്ചു തരാം"; always the word ${FREEBIE_KEYWORD}, never another word),`+' or a share line naming who to send it to ("business തുടങ്ങാൻ ആലോചിക്കുന്ന friend-ന് send ചെയ്യ്"). Never pure comment-bait: Malayalam viewers now mock "comment ചെയ്യ്" with nothing behind it. A share line plus one keyword is fine when there is a freebie.' : `End with a natural call to action (follow, save, or book; when there is a freebie: comment ${FREEBIE_KEYWORD}, never another word).`),
-    'LINES: each line is one spoken sentence or short phrase, 4-14 words, said in one breath. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.',
+    isBusiness
+      ? 'LINES: each line is one breath of the talk, 4-14 words: a sentence, or part of a longer sentence that the next line finishes. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.'
+      : 'LINES: each line is one spoken sentence or short phrase, 4-14 words, said in one breath. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.',
     isBusiness
       ? 'BUSINESS RULES: zero hype or fake revenue/profit guarantees (never "guaranteed lakhs/crores", "get rich quick", "zero risk"); explain real, buildable AI workflows and practical steps for small businesses; every number must be true.'
       : 'HEALTH RULES: no outcome guarantees, never "painless", "best", "guaranteed", "100%" or similar promises; no patient names or identifiable details; general information only, not a diagnosis.',
     settings.scriptNotes ? `CREATOR'S STANDING NOTES:\n${settings.scriptNotes}` : '',
     input.previous ? `PREVIOUS DRAFT:\nTitle: ${input.previous.title}\n${input.previous.lines.map((line, i) => `${i + 1}. ${line}`).join('\n')}` : '',
     input.feedback ? `CHANGES THE CREATOR ASKED FOR (apply them, keep what they did not mention):\n${input.feedback.trim()}` : '',
-    (isBusiness ? 'Before answering, also check: does it sound like a normal Malayali talking, not a press note or AI? Which pattern (A-E) did you use? ' : '') + 'Before answering, check: does line 1 hook? Is it one story with a twist and a payoff? Is the length right? Are English words in English letters? Then return JSON: title (short English working title, max 8 words) and lines.',
+    (isBusiness ? 'Before answering, quietly draft 3 different opening lines and keep the strongest. Then check the 5 steps: which familiar format, and where is the pattern break? Does line 1 open a question and say where we are, without the tool name? Can every line be pictured? Does the opening detail run through the middle and pay off at the end? Shuffle test: does every line depend on the one before it? Are beats joined by but/therefore, not and-then or a numbered list? Is there one line that makes people laugh or say "what?!"? Can it be retold in one sentence? Does it sound like a real Malayali talking natural Manglish, not a textbook? ' : '') + 'Before answering, check: does line 1 hook? Is it one story with a twist and a payoff? Is the length right? Are English words in English letters? Then return JSON: title (short English working title, max 8 words) and lines.',
   ].filter(Boolean).join('\n\n');
 }
 
@@ -321,6 +382,34 @@ export function cleanScript(raw: { title?: unknown; lines?: unknown }): StickScr
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 type Pcm = { samples: Int16Array; rate: number };
+
+/** ElevenLabs model that reads Malayalam itself in a cloned voice (v4: 94 languages; the Voice Changer models have no Malayalam). */
+export const ELEVEN_TTS_MODEL = 'eleven_v4';
+/** Speak through ElevenLabs instead of Gemini: this account has its own voice and chose it as the engine. */
+export const speaksWithEleven = (settings: StickStudioSettings) => settings.voiceEngine === 'elevenlabs' && Boolean(settings.cloneVoiceId);
+async function elevenLine(text: string, settings: StickStudioSettings, apiKey: string, signal?: AbortSignal): Promise<Pcm> {
+  if (!apiKey) throw new Error('No ElevenLabs API key is set (Settings → API keys), so this voice cannot be made.');
+  let lastError = '';
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 3000 * attempt));
+    if (signal?.aborted) throw new Error('Stopped.');
+    const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${settings.cloneVoiceId}?output_format=pcm_24000`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': apiKey }, signal,
+      body: JSON.stringify({ text, model_id: ELEVEN_TTS_MODEL, language_code: settings.scriptLanguage === 'english' ? 'en' : 'ml' }),
+    }).catch(error => { lastError = error instanceof Error ? error.message : String(error); return null; });
+    if (!response) continue;
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 300);
+      lastError = `ElevenLabs voice ${response.status}: ${detail}`;
+      if (response.status === 401 && /payment/i.test(detail)) throw new Error('ElevenLabs refused: there is a payment issue on the ElevenLabs account. Pay the open invoice there, then try again.');
+      if (response.status === 429 || response.status >= 500) continue;
+      throw new Error(lastError);
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return { samples: new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength - (bytes.byteLength % 2))), rate: 24000 };
+  }
+  throw new Error(lastError || 'ElevenLabs voice failed.');
+}
 
 async function ttsLine(line: string, settings: StickStudioSettings, apiKey: string, signal?: AbortSignal): Promise<Pcm> {
   const body = {
@@ -430,18 +519,19 @@ export async function speakWhole(text: string, speak: (text: string) => Promise<
  * single takes were cut short by Gemini.
  */
 export async function narrateScript(options: {
-  lines: string[]; settings: StickStudioSettings; apiKey: string; outWav: string;
+  lines: string[]; settings: StickStudioSettings; apiKey: string; outWav: string; elevenLabsApiKey?: string;
   progress?: (done: number, total: number) => void; signal?: AbortSignal;
 }): Promise<{ seconds: number }> {
   const { lines, settings } = options;
-  if (!options.apiKey) throw new Error('Add a Gemini API key in Settings to make the AI voice.');
+  const eleven = speaksWithEleven(settings);
+  if (!eleven && !options.apiKey) throw new Error('Add a Gemini API key in Settings to make the AI voice.');
   if (!lines.length) throw new Error('The script has no lines.');
   const chunks = narrationChunks(lines);
   const voice = { ...settings, voiceStyle: `${settings.voiceStyle} ${pauseInstruction(settings.lineGapMs)}` };
   const clips: Pcm[] = [];
   for (const [index, chunk] of chunks.entries()) {
     options.progress?.(index, chunks.length);
-    clips.push(...await speakWhole(chunk, (text) => ttsLine(text, voice, options.apiKey, options.signal)));
+    clips.push(...await speakWhole(chunk, (text) => (eleven ? elevenLine(text, settings, options.elevenLabsApiKey ?? '', options.signal) : ttsLine(text, voice, options.apiKey, options.signal))));
   }
   options.progress?.(chunks.length, chunks.length);
   const rate = clips[0].rate;
@@ -453,12 +543,12 @@ export async function narrateScript(options: {
   await fs.mkdir(path.dirname(options.outWav), { recursive: true });
   await fs.writeFile(options.outWav, wavBytes(joined, rate));
   const seconds = total / rate;
-  await recordUsage({ kind: 'tts', provider: 'gemini', model: settings.ttsModel, audioSeconds: seconds, task: 'stick narration' });
+  await recordUsage({ kind: 'tts', provider: eleven ? 'elevenlabs' : 'gemini', model: eleven ? ELEVEN_TTS_MODEL : settings.ttsModel, audioSeconds: seconds, task: 'stick narration' });
   return { seconds };
 }
 
 /** One spoken sample line for the voice picker. */
-export async function previewVoice(options: { settings: StickStudioSettings; apiKey: string; line?: string; outWav: string }) {
+export async function previewVoice(options: { settings: StickStudioSettings; apiKey: string; line?: string; outWav: string; elevenLabsApiKey?: string }) {
   const isBusiness = options.settings.niche === 'business-ai';
   const defaultLine = options.settings.scriptLanguage === 'english'
     ? (isBusiness
@@ -468,11 +558,12 @@ export async function previewVoice(options: { settings: StickStudioSettings; api
       ? 'രാത്രി 7 മണി കഴിഞ്ഞാൽ നിങ്ങളുടെ shop-ലേക്ക് വരുന്ന calls miss ആവുന്നുണ്ടോ? അതിനുള്ള AI fix ഇതാണ്.'
       : 'ദിവസവും രണ്ടു നേരം brush ചെയ്തിട്ടും cavity വരുന്നുണ്ടോ? അതിന്റെ കാരണം ഇതാണ്.');
   const line = options.line?.trim() || defaultLine;
-  if (!options.apiKey) throw new Error('Add a Gemini API key in Settings to hear the voice.');
-  const pcm = await ttsLine(line.slice(0, 300), options.settings, options.apiKey);
+  const eleven = speaksWithEleven(options.settings);
+  if (!eleven && !options.apiKey) throw new Error('Add a Gemini API key in Settings to hear the voice.');
+  const pcm = eleven ? await elevenLine(line.slice(0, 300), options.settings, options.elevenLabsApiKey ?? '') : await ttsLine(line.slice(0, 300), options.settings, options.apiKey);
   await fs.mkdir(path.dirname(options.outWav), { recursive: true });
   await fs.writeFile(options.outWav, wavBytes(trimSilence(pcm.samples, pcm.rate), pcm.rate));
-  await recordUsage({ kind: 'tts', provider: 'gemini', model: options.settings.ttsModel, audioSeconds: pcm.samples.length / pcm.rate, task: 'voice preview' });
+  await recordUsage({ kind: 'tts', provider: eleven ? 'elevenlabs' : 'gemini', model: eleven ? ELEVEN_TTS_MODEL : options.settings.ttsModel, audioSeconds: pcm.samples.length / pcm.rate, task: 'voice preview' });
 }
 
 // ---------------------------------------------------------------- narration jobs

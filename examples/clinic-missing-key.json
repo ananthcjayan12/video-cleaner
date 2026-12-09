@@ -1,0 +1,14 @@
+{
+  "title": "താക്കോൽ ആരുടെ കയ്യിലാ?",
+  "clinicBrand": "smile-craft-pooja",
+  "cinemaCast": true,
+  "tracker": ["താക്കോൽ", "അന്വേഷണം", "ബുക്കിങ്"],
+  "lines": [
+    {"speaker":"jithu","face":"thinking","pose":"think_chin","card":"താക്കോൽ കാണാനില്ല!","text":"വക്കച്ചാ, ക്ലിനിക്കിന്റെ താക്കോൽ എവിടെ? എനിക്ക് നാളെ പല്ല് കാണിക്കണം."},
+    {"speaker":"vackachan","offscreen":true,"text":"നീ പല്ല് കാണിക്കാൻ പോവാണോ, അതോ ഷട്ടർ പൊക്കാൻ പോവാണോ?"},
+    {"speaker":"jithu","pose":"shrug","face":"surprised","text":"അപ്പോ ആദ്യം സ്ലോട്ട് തുറക്കണം എന്ന് പറഞ്ഞതോ?"},
+    {"speaker":"vackachan","pose":"phone_call","face":"smirk","card":"{{clinicName}}","text":"എടാ, സ്ലോട്ട് എന്നാൽ സമയം! എഴുപുന്നയിലെ ഡോക്ടർ പൂജാസ് സ്മൈൽക്രാഫ്റ്റിൽ വിളിച്ച് സൗകര്യമുള്ള സമയം ചോദിക്ക്."},
+    {"speaker":"jithu","face":"happy","pose":"phone_call","card":"{{place}} · {{phone}}","text":"നമ്പർ കിട്ടി. അപ്പോ ഈ താക്കോൽ എന്തിനാ?"},
+    {"speaker":"vackachan","face":"smirk","pose":"point_stage","card":"{{phone}}","text":"അത് നിന്റെ സ്കൂട്ടറിന്റെയാ. അത് ഇവിടെ വെച്ചിട്ട് നീ എങ്ങനെ ക്ലിനിക്കിൽ പോകും?"}
+  ]
+}

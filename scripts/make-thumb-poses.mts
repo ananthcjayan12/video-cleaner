@@ -6,11 +6,11 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { generateWithAgentCli } from '../server/broll.ts';
-import { ANANTHU, JITHU, jithuPosePrompt, personaPoseDir } from '../server/stick-thumbnail.ts';
+import { ANANTHU, JITHU, POOJA, jithuPosePrompt, personaPoseDir } from '../server/stick-thumbnail.ts';
 
 const [id, ...references] = process.argv.slice(2);
-const persona = [ANANTHU, JITHU].find((p) => p.id === id);
-if (!persona || !references.length) { console.error('usage: make-thumb-poses.ts <ananthu|jithu> <reference.png>...'); process.exit(1); }
+const persona = [ANANTHU, JITHU, POOJA].find((p) => p.id === id);
+if (!persona || !references.length) { console.error('usage: make-thumb-poses.ts <ananthu|jithu|pooja> <reference.png>...'); process.exit(1); }
 // OUT_DIR: make them somewhere else first (a review folder), so none is used before the owner has looked at it.
 const dir = process.env.OUT_DIR || personaPoseDir(persona); await fs.mkdir(dir, { recursive: true });
 const live = personaPoseDir(persona);

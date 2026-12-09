@@ -21,6 +21,8 @@ import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from '
 type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
   /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
   myFace?: string; faces?: number; sticks?: number; pictures?: boolean; guide?: boolean;
+  /** Started from a content plan topic: marked "Making" (with its reel) when the reel starts. */
+  planItem?: { account: string; id: string };
   /** The owner's own clips/photos for the hybrid reel; note = where to use it ('' = the director decides). */
   media?: OwnItem[];
   /** "Tell the director" (optional, after the voice is approved): notes + screenshots for the planner. */
@@ -37,6 +39,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const loadFlow = (): Flow => { try { return { concept: '', seconds: 0, ...JSON.parse(localStorage.getItem(FLOW_KEY) || '{}') }; } catch { return { concept: '', seconds: 0 }; } };
 /** ?start=myface:<account> or ?start=ai from the Home screen. */
 const startFrom = (value: string | null) => { if (!value) return null; const face = value.match(/^myface:([\w-]{1,64})$/); return face ? { myFace: face[1] } : value === 'ai' ? { myFace: undefined } : null; };
+/** ?plan=<account>:<topic id> from the phone content plan. */
+const planFrom = (value: string | null) => { const m = value?.match(/^([\w-]{1,64}):([\w-]{1,64})$/); return m ? { account: m[1], id: m[2] } : null; };
 const wordsOf = (lines: string[]) => lines.join(' ').split(/\s+/).filter(Boolean).length;
 
 export function StickStudio() {
@@ -44,6 +48,8 @@ export function StickStudio() {
   const [flow, setFlowState] = useState<Flow>(() => {
     const params = new URLSearchParams(window.location.search); const shared = params.get('link'); const start = startFrom(params.get('start'));
     if (shared) return { concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared };
+    const planned = planFrom(params.get('plan'));
+    if (planned) { const next: Flow = { concept: '', seconds: loadFlow().seconds, mode: 'idea', myFace: planned.account, planItem: planned }; localStorage.setItem(FLOW_KEY, JSON.stringify(next)); return next; }
     if (start) { const next: Flow = { concept: '', seconds: loadFlow().seconds, mode: 'idea', ...(start.myFace ? { myFace: start.myFace } : {}) }; localStorage.setItem(FLOW_KEY, JSON.stringify(next)); return next; }
     return loadFlow();
   });
@@ -62,6 +68,7 @@ export function StickStudio() {
       window.history.replaceState(null, '', '/?mode=stick-reel');
       return 'write';
     }
+    if (planFrom(new URLSearchParams(window.location.search).get('plan'))) { localStorage.removeItem(PROJECT_KEY); localStorage.removeItem(AUTO_KEY); return 'script'; }
     if (new URLSearchParams(window.location.search).get('ready')) { localStorage.removeItem(PROJECT_KEY); localStorage.removeItem(AUTO_KEY); return 'home'; }
     if (startFrom(new URLSearchParams(window.location.search).get('start'))) {
       // Opened from a Home button ("My face + my voice", "Stick-figure reel"): straight to writing a new reel.
@@ -154,6 +161,18 @@ export function StickStudio() {
     setFlow({ sourceJobId: job.id, source: undefined, concept: '' });
   });
 
+  /** Instagram often refuses links from the server: the person saves the reel and uploads the video instead. */
+  const uploadReference = async () => {
+    const [file] = await chooseFiles('video/*,.mov,.mp4,.m4v,.webm,.mkv', false); // the chooser must open inside the tap
+    if (!file) return;
+    await act('Uploading…', async () => {
+      const [uploadId] = await uploadAll([file], setBusy);
+      setSourceStage('Starting…');
+      const { job } = await api.fetchSource('', uploadId);
+      setFlow({ sourceJobId: job.id, source: undefined, concept: '' });
+    });
+  };
+
   const useSource = flow.mode === 'link' && flow.source;
   const writeScript = (withFeedback?: boolean) => act('Starting…', async () => {
     const { job } = await api.writeScript({ concept: flow.concept, seconds, ...(flow.duo && !flow.myFace ? { duo: true, cinema: flow.cinema } : {}), ...(useSource ? { source: flow.source } : {}), ...(withFeedback && flow.script ? { feedback, previous: flow.script } : {}) });
@@ -168,12 +187,15 @@ export function StickStudio() {
     const { job } = await api.narrate(script, Boolean(flow.myFace));
     setNarration(job);
     setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined });
+    // A planned topic remembers its approved script, so the next part of its series continues the same story.
+    if (flow.planItem) void api.updatePlanItem(flow.planItem.account, flow.planItem.id, { script: { title: script.title, lines: script.lines } }).catch(() => undefined);
     show('voice');
   });
 
   async function startVideo(uploadId: string, brief?: string) {
     const project = await api.createStick(uploadId);
     localStorage.setItem(PROJECT_KEY, project.id);
+    markPlanned(project.id);
     const studio = info?.settings;
     const current = await api.stick(project.id);
     // This voice already has a reel (planned, in progress or done): just open it.
@@ -192,12 +214,16 @@ export function StickStudio() {
     setProjectId(project.id); show('reel');
   }
 
+  /** Photo-first accounts (Pooja, 2026-12-08): about 10-15 s of face, realistic photos for the rest, stick scenes rare. */
+  const photoFirst = info?.settings.hybridStyle === 'photo';
+  const faceDefault = photoFirst ? 5 : 4; const stickDefault = photoFirst ? 0 : 3;
   /** "My face + my voice": the approved cloned voice -> hybrid AI reel; its progress shows in the reel page. */
   const startHybrid = () => act('Starting the reel…', async () => {
     if (!flow.narrationJobId) return;
     const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
-      hybrid: { talking: { count: flow.faces ?? 4 }, broll: { on: flow.pictures ?? true }, stick: { maxScenes: flow.sticks ?? 3 } },
+      hybrid: { talking: { count: flow.faces ?? faceDefault }, broll: { on: flow.pictures ?? true }, stick: { maxScenes: flow.sticks ?? stickDefault } },
       media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director), guide: flow.guide === true ? true : flow.guide === false ? false : 'auto' });
+    markPlanned(id);
     const keep: Flow = { concept: '', seconds: flow.seconds };
     localStorage.setItem(FLOW_KEY, JSON.stringify(keep)); setFlowState(keep);
     window.location.href = `/?phone=1#reel-${encodeURIComponent(id)}`;
@@ -247,6 +273,22 @@ export function StickStudio() {
     window.history.replaceState(null, '', '/?mode=stick-reel');
     void api.readyScripts().then((r) => { const item = r.scripts.find((s_) => s_.id === id); if (item) openReady(item); else setError('That script already has a reel (see My reels), or it was removed.'); }).catch((err) => setError(message(err)));
   }, []);
+  // Opened from the content plan (?plan=<account>:<topic>): write the script from the plan's brief straight away.
+  useEffect(() => {
+    const planned = planFrom(new URLSearchParams(window.location.search).get('plan')); if (!planned) return;
+    window.history.replaceState(null, '', '/?mode=stick-reel');
+    void act('Writing the script…', async () => {
+      const brief = await api.planBrief(planned.account, planned.id);
+      const myFace = brief.myFace ? planned.account : undefined;
+      setStudioAccount(myFace ?? '');
+      const { job } = await api.writeScript({ concept: brief.concept, seconds: brief.seconds });
+      setFlow({ mode: 'idea', concept: brief.concept, seconds: brief.seconds, myFace, planItem: planned, faces: brief.mix.faces, sticks: brief.mix.sticks, pictures: brief.mix.pictures,
+        scriptJobId: job.id, script: undefined, narrationJobId: undefined, uploadId: undefined, voiceUrl: undefined });
+      show('script');
+    }).then(() => undefined);
+  }, []);
+  /** Tell the content plan which reel its topic became. */
+  const markPlanned = (projectId: string) => { const planned = flow.planItem; if (planned) void api.updatePlanItem(planned.account, planned.id, { status: 'making', projectId, ...(flow.script ? { script: { title: flow.script.title, lines: flow.script.lines } } : {}) }).catch(() => undefined); };
   function newReel() {
     stopFlowJobs();
     localStorage.removeItem(PROJECT_KEY); localStorage.removeItem(AUTO_KEY);
@@ -257,7 +299,7 @@ export function StickStudio() {
 
   const soloVoice = info?.voices.find((v) => v.id === info.settings.voice)?.label ?? info?.settings.voice ?? '';
   const faceAccount = info?.faceVoiceAccounts?.find((account) => account.id === flow.myFace);
-  const voiceLabel = flow.myFace ? (faceAccount && !faceAccount.clonedVoice ? `${faceAccount.name}'s usual Gemini voice (${info?.settings.voice ?? ''})` : 'Your own voice (Gemini → your ElevenLabs clone)') : flow.script?.cinema ? 'Clinic cinema cast · ElevenLabs' : flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
+  const voiceLabel = flow.myFace ? (faceAccount && !faceAccount.clonedVoice ? `${faceAccount.name}'s usual Gemini voice (${info?.settings.voice ?? ''})` : (info?.settings.voiceEngine === 'elevenlabs' ? 'Your own voice (ElevenLabs v4)' : 'Your own voice (Gemini → your ElevenLabs clone)')) : flow.script?.cinema ? 'Clinic cinema cast · ElevenLabs' : flow.script?.duo?.length ? `Jithu: Gemini ${info?.settings.voice ?? ''} · Vackachan: ElevenLabs v3` : soloVoice;
   const header = (title: string, onBack?: () => void, backLabel = 'Back') => (
     <>
       <div className="pr-top">
@@ -338,6 +380,7 @@ export function StickStudio() {
                 <input type="url" inputMode="url" value={flow.link ?? ''} placeholder="https://www.instagram.com/reel/…" onChange={(e) => setFlow({ link: e.target.value, source: undefined })} />
               </label>
               {!flow.source && <button type="button" className="pr-btn small" disabled={!flow.link?.trim() || Boolean(flow.sourceJobId) || Boolean(busy)} onClick={() => void fetchLink()}>{flow.sourceJobId ? 'Reading…' : 'Read this reel'}</button>}
+              {!flow.source && !flow.sourceJobId && <small className="muted">Instagram not working? Save the reel to your phone, then <button type="button" className="pr-btn small text" style={{ padding: 0, minHeight: 0, display: 'inline' }} disabled={Boolean(busy)} onClick={() => void uploadReference()}>upload the reel video</button>.</small>}
               {flow.sourceJobId && <><div className="pr-bar"><i style={{ width: '55%' }} /></div><div className="pr-row" style={{ justifyContent: 'space-between' }}><small className="muted">{sourceStage || 'Working…'} Usually under a minute.</small><button type="button" className="pr-btn small danger" onClick={stopLink}>Stop</button></div></>}
               {flow.source && (
                 <div className="st-source">
@@ -376,7 +419,7 @@ export function StickStudio() {
             <section className="pr-card">
               <div className="pr-bar"><i style={{ width: '60%' }} /></div>
               <small className="muted">The AI is writing about {seconds} s of {info?.settings.scriptLanguage === 'english' ? 'English' : 'Malayalam'}. Usually under a minute.</small>
-              {flow.scriptJobId ? <button type="button" className="pr-btn small danger" onClick={stopScript}>Stop</button> : <button type="button" className="pr-btn small" onClick={() => void writeScript(false)}>Try again</button>}
+              {flow.scriptJobId ? <button type="button" className="pr-btn small danger" onClick={stopScript}>Stop</button> : <button type="button" className="pr-btn small" disabled={Boolean(busy) || !flow.concept.trim()} onClick={() => void writeScript(false)}>{busy || 'Try again'}</button>}
             </section>
           )}
           {flow.script && (
@@ -447,12 +490,12 @@ export function StickStudio() {
               {flow.myFace ? (
                 <section className="pr-card pr-options">
                   <strong>What goes in the reel</strong>
-                  <small className="muted">It always opens with a stick-figure scene as the hook.</small>
+                  <small className="muted">{photoFirst ? 'It opens on a strong photo. Your face 2-3 s each time (about 10-15 s in all); the rest is realistic photos.' : 'It always opens with a stick-figure scene as the hook.'}</small>
                   <div className="pr-field">Your talking face<div className="pr-chips">
-                    {[2, 3, 4, 6].map((n) => <button key={n} type="button" className={`pr-chip${(flow.faces ?? 4) === n ? ' on' : ''}`} onClick={() => setFlow({ faces: n })}>{n} short times</button>)}
+                    {(photoFirst ? [4, 5, 6] : [2, 3, 4, 6]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.faces ?? faceDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ faces: n })}>{n} short times</button>)}
                   </div></div>
-                  <div className="pr-field">Stick-figure scenes (with the hook)<div className="pr-chips">
-                    {[1, 2, 3, 5].map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? 3) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n}</button>)}
+                  <div className="pr-field">{photoFirst ? 'Stick-figure scenes (rare)' : 'Stick-figure scenes (with the hook)'}<div className="pr-chips">
+                    {(photoFirst ? [0, 1] : [1, 2, 3, 5]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? stickDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n === 0 ? 'None' : n}</button>)}
                   </div></div>
                   <div className="pr-field">Pictures (Codex; ChatGPT if it fails)<div className="pr-chips">
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? ' on' : ''}`} onClick={() => setFlow({ pictures: true })}>On</button>

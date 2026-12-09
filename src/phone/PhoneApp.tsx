@@ -5,6 +5,7 @@ import { AccountsPanel } from '../Accounts';
 import { RecordScreen } from './Record';
 import { NewReel } from './NewReel';
 import { CoverEditor, ReelScreen } from './ReelScreen';
+import { ContentPlanPage } from './ContentPlan';
 import { pushState, registerWorker, turnOffPush, turnOnPush, type PushState } from './notify';
 import { chooseFiles, VIDEO_ACCEPT } from '../device-files';
 import './phone.css';
@@ -13,10 +14,11 @@ import './phone.css';
  * PractiReel phone app: Home (what to say this week), Ideas, My reels, Profile. Routes live in the URL hash so a
  * notification can open a reel directly (#reel-<id>) and the back button works.
  */
-type Route = { name: 'home' | 'ideas' | 'reels' | 'profile' | 'accounts' | 'new' } | { name: 'record'; ideaId?: string } | { name: 'reel' | 'cover'; id: string };
+type Route = { name: 'home' | 'ideas' | 'reels' | 'profile' | 'accounts' | 'new' } | { name: 'record'; ideaId?: string } | { name: 'reel' | 'cover'; id: string } | { name: 'plan'; account: string };
 function parseRoute(hash: string): Route {
   const value = hash.replace(/^#/, '');
   const reel = value.match(/^(reel|cover)-(.+)$/); if (reel) return { name: reel[1] as 'reel' | 'cover', id: decodeURIComponent(reel[2]) };
+  const plan = value.match(/^plan-([\w-]{1,64})$/); if (plan) return { name: 'plan', account: plan[1] };
   const record = value.match(/^record(?:-(.+))?$/); if (record) return { name: 'record', ideaId: record[1] ? decodeURIComponent(record[1]) : undefined };
   return ['ideas', 'reels', 'profile', 'accounts', 'new'].includes(value) ? { name: value as 'ideas' } : { name: 'home' };
 }
@@ -62,13 +64,14 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   if (route.name === 'new') page = <NewReel me={me} pending={pending} onStarted={(id) => { setPending(null); void refresh(); window.location.replace(`#reel-${id}`); }} onCancel={() => { setPending(null); go('home'); }} />;
   else if (route.name === 'reel') page = <ReelScreen id={route.id} me={me} onToast={setToast} onChanged={refresh} />;
   else if (route.name === 'cover') page = <CoverEditor id={route.id} onToast={setToast} owner={me?.role === 'admin'} />;
+  else if (route.name === 'plan') page = <ContentPlanPage account={route.account} onToast={setToast} />;
   else if (route.name === 'ideas') page = <IdeasPage ideas={ideas} />;
   else if (route.name === 'reels') page = <ReelsPage projects={projects} onChanged={() => void refresh()} onToast={setToast} />;
   else if (route.name === 'profile') page = <ProfilePage me={me} onToast={setToast} />;
   else if (route.name === 'accounts' && me?.role === 'admin') page = <div className="pr-page"><button className="pr-back" type="button" onClick={() => go('profile')}>‹ Profile</button><AccountsPanel onClose={() => { void api.me().then(onMe); go('profile'); }} /></div>;
   else page = <HomePage me={me} workspaceName={workspace?.name} credits={workspace} ideas={ideas} projects={projects} onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} />;
 
-  const tab = route.name === 'reel' || route.name === 'cover' ? 'reels' : route.name === 'accounts' || route.name === 'new' ? (route.name === 'new' ? 'home' : 'profile') : route.name;
+  const tab = route.name === 'reel' || route.name === 'cover' ? 'reels' : route.name === 'accounts' || route.name === 'new' ? (route.name === 'new' ? 'home' : 'profile') : route.name === 'plan' ? 'home' : route.name;
   return (
     <div className="pr">
       {page}
@@ -101,6 +104,16 @@ function HomePage({ me, workspaceName, credits, ideas, projects, onUpload, onUpl
   const stick = me?.role === 'admin' || Boolean(me?.workspace?.stickReels);
   const [faces, setFaces] = useState<Array<{ id: string; name: string }>>([]);
   useEffect(() => { if (stick) void api.studio().then((info) => setFaces(info.faceVoiceAccounts ?? [])).catch(() => undefined); }, [stick]);
+  // Content plans of those accounts (Ananthu's 50 reels): one card each, opens the plan.
+  const [plans, setPlans] = useState<Array<{ account: string; name: string; next?: string; done: number; total: number }>>([]);
+  useEffect(() => {
+    if (!faces.length) return;
+    void Promise.all(faces.map((face) => api.contentPlan(face.id).then(({ plan }) => {
+      if (!plan) return null;
+      const numbered = plan.items.filter((item) => item.n); const next = numbered.find((item) => item.status === 'todo');
+      return { account: face.id, name: face.name, next: next ? `Reel ${next.n}: ${next.hook}` : undefined, done: numbered.filter((item) => item.status === 'posted').length, total: numbered.length };
+    }).catch(() => null))).then((rows) => setPlans(rows.filter((row): row is NonNullable<typeof row> => Boolean(row))));
+  }, [faces]);
   const [ready, setReady] = useState<Array<{ id: string; title: string; lines: string[] }>>([]);
   useEffect(() => { if (stick) void api.readyScripts().then((r) => setReady(r.scripts)).catch(() => undefined); }, [stick]);
   const name = me?.role === 'member' ? (workspaceName ?? '') : '';
@@ -123,6 +136,12 @@ function HomePage({ me, workspaceName, credits, ideas, projects, onUpload, onUpl
       ))}
       <section className="pr-section">
         <span className="pr-label">Make a reel</span>
+        {plans.map((row) => (
+          <a key={`plan-${row.account}`} className="pr-make primary" href={`#plan-${encodeURIComponent(row.account)}`}>
+            <span className="icon" aria-hidden="true">📋</span>
+            <span><strong>Content plan{faces.length > 1 ? ` · ${row.name}` : ''} ({row.done}/{row.total} posted)</strong><small>{row.next ? `Next: ${row.next}` : 'Every planned reel is done.'} Pick a topic, add corrections, choose the video type, write the script.</small></span>
+          </a>
+        ))}
         {ready.map((item) => (
           <a key={item.id} className="pr-make primary" href={`/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`}>
             <span className="icon" aria-hidden="true">📝</span>

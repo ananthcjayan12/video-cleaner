@@ -1,5 +1,5 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
-import { ANANTHU, availablePoses, cleanHeadline, composeStickThumbnail, JITHU, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
+import { ANANTHU, POOJA, availablePoses, cleanHeadline, composeStickThumbnail, JITHU, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, healthState, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
@@ -7,7 +7,8 @@ import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs } from './stick-source.js';
-import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, MALE_VOICES, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
+import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
@@ -1052,7 +1053,7 @@ app.get('/api/projects/:id/guide.pdf', route(async (req, res) => {
  */
 async function guideSigner(project: Project) {
   const workspaceId = projectWorkspaceId(project);
-  const [clinic, workspace, persona] = await Promise.all([loadClinic(workspaceId).catch(() => ({} as Awaited<ReturnType<typeof loadClinic>>)), workspaceFor(workspaceId), thumbPersonaFor(project)]);
+  const [clinic, workspace, persona] = await Promise.all([loadClinic(workspaceId).catch(() => ({} as Awaited<ReturnType<typeof loadClinic>>)), workspaceFor(workspaceId), guidePersonaFor(project)]);
   return { who: whoSlug(persona?.id || workspaceId), author: persona?.name || clinic.doctorName || clinic.clinicName || workspace.name || 'PractiReel', instagram: persona?.instagram || clinic.instagram };
 }
 /** The reel's Instagram cover, so people on the PDF page see which reel it is: the pose thumbnail, else the cover. */
@@ -2374,7 +2375,8 @@ app.post('/api/projects/:id/instagram', route(async (req, res) => {
     try {
       // The video and cover are sent once and reused when the post is moved or tried again.
       const videoMediaId = post.videoMediaId ?? await client.uploadFile(job.outputPath!);
-      const cover = job.package?.thumbnailPath && await fs.stat(job.package.thumbnailPath).then(() => job.package!.thumbnailPath!, () => undefined);
+      // The pose thumbnail when the reel has one (Ananthu, Jithu, Pooja), else the package's cover.
+      const cover = await reelCoverFile(project);
       const coverMediaId = post.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
       Object.assign(post, { videoMediaId, coverMediaId });
       const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor };
@@ -2413,7 +2415,7 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
       if (job.state === 'completed') void notify(workspaceId, { title: 'Your reel is ready', body: `${project.name}: save it and post.`, url, tag: `reel-${project.id}` });
       // Its PDF on the catalogue (catalogue.srshti.co.in/<who>/<slug>) with the reel's cover: the link for the comment DM.
       // Automatic for the owner's and Jithu's reels; a clinic's goes on with its "Get a link" button.
-      if (job.state === 'completed' && (await fs.stat(guidePdf(project.workDir)).catch(() => null)) && await thumbPersonaFor(project)) {
+      if (job.state === 'completed' && (await fs.stat(guidePdf(project.workDir)).catch(() => null)) && await guidePersonaFor(project)) {
         const log = (line: string) => console.log(`[guide ${project.id}] ${line}`);
         void publishGuideFor(project, log).catch((error) => log(`could not go on the catalogue: ${error instanceof Error ? error.message : String(error)}`));
       }
@@ -2921,6 +2923,7 @@ function startReelCover(project: Project, job: AutoJob) {
   const log = (line: string) => console.log(`[reel ${project.id}] ${line}`);
   const work = (async () => {
     if (await fs.stat(coverFile(project.workDir)).then((stat) => stat.size > 0, () => false)) return;
+    if (await ownThumbReel(project)) return; // pose-thumbnail accounts (Pooja, 2026-12-08) get that instead of the ChatGPT cover
     const settings = await resolvedSettings();
     const request = await coverRequestForReel(project, undefined, log);
     if (!request) return;
@@ -3068,6 +3071,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
   const dir = path.join(project.workDir, 'auto'); await fs.mkdir(dir, { recursive: true });
   const [W, H] = reelSize(project); const portrait = H >= W;
   const pack = await projectPack(project);
+  const studioMic = Boolean((await workspaceFor(projectWorkspaceId(project))).studioMic); // good mic: only level the voice
   // restore: how to get a finished stage's result back when a reel resumes after a restart.
   const stage = async <T>(id: AutoStageId, work: (note: (detail: string) => void) => Promise<T>, restore?: () => Promise<T>): Promise<T | undefined> => {
     let item = job.stages.find((s) => s.id === id);
@@ -3314,13 +3318,13 @@ async function runAutoReel(project: Project, job: AutoJob) {
     const clips = syncProjectTimeline(project).map((clip) => ({ path: clip.sourcePath, start: clip.timelineStart, end: clip.timelineEnd, audio: clip.audioPath ?? '', color: colorVideoFilter(clip.media, false) }));
     await fs.writeFile(path.join(dir, 'clips.json'), JSON.stringify(clips));
     note(clips.length > 1 ? `Cutting and grading shots from ${clips.length} clips…` : 'Cutting and grading shots…');
-    const result = await runPython(python, AUTO_EDIT_SCRIPT, [path.join(dir, 'clips.json'), path.join(dir, 'words.json'), path.join(dir, 'keep.json'), dir, String(W), String(H), '-', '1.07']);
+    const result = await runPython(python, AUTO_EDIT_SCRIPT, [path.join(dir, 'clips.json'), path.join(dir, 'words.json'), path.join(dir, 'keep.json'), dir, String(W), String(H), '-', '1.07', studioMic ? 'studio' : 'full']);
     await muxBase(settings.ffmpegBin!, dir, true); // picture + mastered voice, the input of the later steps (made here so a render computer sends it back)
     job.finalSeconds = result.duration; note(`${result.clips > 1 ? `${result.clips} clips · ` : ''}${result.cuts} cuts · ${result.shots} shots · ${Math.round(result.duration)} s`);
     return result as { duration: number };
   }, async () => ({ duration: job.finalSeconds! }));
   const duration = edited!.duration;
-  if (settings.voiceIsolation) { // cleaner, louder voice (DeepFilterNet, local); the plain voice stays if it fails
+  if (settings.voiceIsolation && !studioMic) { // cleaner, louder voice (DeepFilterNet, local); the plain voice stays if it fails
     await withTask('voice', () => isolateReelVoice({ ffmpegBin: settings.ffmpegBin!, autoDir: dir, log: (line) => console.log(`[voice ${project.id}] ${line}`) }))
       .catch((error) => console.error(`Voice isolation for ${project.id} failed (reel keeps the plain voice):`, error));
   }
@@ -3456,6 +3460,26 @@ async function readyScripts(res: express.Response) {
     .filter((item) => { const made = [...projects.values()].some((project) => project.name.trim() === item.title.trim()); if (made) void fs.rm(path.join(readyScriptsDir(), `${item.id}.json`), { force: true }).catch(() => undefined); return !made; });
   return all.filter((item) => user.role === 'admin' || item.myFace === user.workspaceId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+// Content plan of an account (e.g. Ananthu's 50 reels): topics with corrections, video type and "Write script".
+// The owner passes ?as=<account>; a member always gets their own account (studioContext).
+app.get('/api/content-plan', studioRoute(async (_req, res, ctx) => {
+  res.json({ plan: await loadContentPlan(ctx.workspace.id), account: ctx.workspace.id, videoTypes: VIDEO_TYPES, seconds: PLAN_SECONDS });
+}));
+app.put('/api/content-plan/items/:id', studioRoute(async (req, res, ctx) => {
+  const item = await updatePlanItem(ctx.workspace.id, routeParam(req.params.id), req.body ?? {});
+  if (!item) return void res.status(404).json({ error: 'That topic is not in the plan.' });
+  res.json({ item });
+}));
+/** The script brief for one topic: what Stick Studio sends to the script writer, plus the reel mix for the video type. */
+app.get('/api/content-plan/items/:id/brief', studioRoute(async (req, res, ctx) => {
+  const plan = await loadContentPlan(ctx.workspace.id); const item = plan?.items.find((entry) => entry.id === routeParam(req.params.id));
+  if (!plan || !item) return void res.status(404).json({ error: 'That topic is not in the plan.' });
+  const type = VIDEO_TYPES.find((entry) => entry.id === (req.query.type ?? item.videoType)) ?? VIDEO_TYPES[0];
+  const seconds = PLAN_SECONDS.find((value) => value === Number(req.query.seconds ?? item.seconds)) ?? 60;
+  const studio = await loadStudioSettings(ctx.account);
+  res.json({ concept: buildBrief(plan, item, type, seconds), title: item.hook, seconds, myFace: Boolean(studio.faceLook), account: ctx.workspace.id,
+    mix: { faces: type.faces, sticks: type.sticks, pictures: type.pictures }, videoType: type.id });
+}));
 app.get('/api/stick/ready-scripts', studioRoute(async (_req, res) => { res.json({ scripts: await readyScripts(res) }); }));
 app.delete('/api/stick/ready-scripts/:id', studioRoute(async (req, res) => {
   const id = routeParam(req.params.id); if (!(await readyScripts(res)).some((item) => item.id === id)) return void res.status(404).json({ error: 'That script is gone.' });
@@ -3464,7 +3488,7 @@ app.delete('/api/stick/ready-scripts/:id', studioRoute(async (req, res) => {
 app.get('/api/stick/studio', studioRoute(async (_req, res, ctx) => {
   const settings = await resolvedSettings(); const script = stepText(settings, 'script');
   res.json({
-    settings: await loadStudioSettings(ctx.account), niches: NICHES, businessStyle: BUSINESS_AI_STYLE, voices: MALE_VOICES, themes: STICK_THEMES, facePacks: (await listStickFacePacks()).filter((pack) => !ctx.account || pack === accountFacePack(ctx.account.id)), account: ctx.account ? { id: ctx.workspace.id, name: ctx.workspace.name, niche: ctx.workspace.niche } : undefined,
+    settings: await loadStudioSettings(ctx.account), niches: NICHES, businessStyle: BUSINESS_AI_STYLE, voices: STUDIO_VOICES, themes: STICK_THEMES, facePacks: (await listStickFacePacks()).filter((pack) => !ctx.account || pack === accountFacePack(ctx.account.id)), account: ctx.account ? { id: ctx.workspace.id, name: ctx.workspace.name, niche: ctx.workspace.niche } : undefined,
     scriptEngine: { provider: script.provider, model: script.model || 'default', effort: script.effort || 'default' }, geminiReady: Boolean(settings.geminiApiKey),
     cinemaCastReady: Boolean(await loadCinemaCast(ctx.workspace.id)), faceVoiceAccounts: await faceVoiceAccounts(res), elevenLabsReady: Boolean(settings.elevenLabsApiKey),
   });
@@ -3552,8 +3576,13 @@ const scriptJobs = new Map<string, ScriptJob>();
 app.post('/api/stick/source', studioRoute(async (req, res, ctx) => {
   const input = typeof req.body?.url === 'string' ? req.body.url.slice(0, 1000) : '';
   const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
+  // "Upload the reel video" (when Instagram will not share the link): the uploaded copy is read, then deleted.
+  const upload = typeof req.body?.uploadId === 'string' ? await readUpload(await uploadsDir(), req.body.uploadId) : undefined;
+  if (upload && upload.kind !== 'video') throw new Error('Upload the reel as a video file.');
+  const file = upload ? await completedUploadPath(await uploadsDir(), upload.id, 'video') : undefined;
   const job = newSourceJob(); res.status(202).json({ job: { ...job, abort: undefined } });
-  void fetchReelSource({ input, workDir: path.join(ctx.dir, 'sources', job.id), ffmpeg: settings.ffmpegBin, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', progress: (stage) => { job.stage = stage; }, signal: job.abort!.signal })
+  void fetchReelSource({ input, file, workDir: path.join(ctx.dir, 'sources', job.id), ffmpeg: settings.ffmpegBin, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', progress: (stage) => { job.stage = stage; }, signal: job.abort!.signal })
+    .finally(() => { if (file) void fs.rm(path.dirname(file), { recursive: true, force: true }).catch(() => undefined); })
     .then((source) => { if (job.state === 'running') Object.assign(job, { state: 'ready', stage: 'Done', source }); }, (error) => { if (job.state === 'running') Object.assign(job, { state: 'failed', stage: 'Failed', error: error instanceof Error ? error.message : String(error) }); });
 }));
 app.get('/api/stick/source/:jobId', studioRoute(async (req, res, ctx) => {
@@ -3592,7 +3621,7 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
 app.post('/api/stick/voice-preview', studioRoute(async (req, res, ctx) => {
   const settings = await resolvedSettings(); const studio = { ...await loadStudioSettings(ctx.account), ...(typeof req.body?.voice === 'string' && /^[A-Za-z]{2,30}$/.test(req.body.voice) ? { voice: req.body.voice } : {}), ...(typeof req.body?.voiceStyle === 'string' && req.body.voiceStyle.trim() ? { voiceStyle: req.body.voiceStyle.trim().slice(0, 1200) } : {}) };
   const id = randomUUID(); const file = path.join(ctx.dir, 'previews', `${id}.wav`);
-  await previewVoice({ settings: studio, apiKey: settings.geminiApiKey, line: typeof req.body?.line === 'string' ? req.body.line : undefined, outWav: file });
+  await previewVoice({ settings: studio, apiKey: settings.geminiApiKey, elevenLabsApiKey: settings.elevenLabsApiKey, line: typeof req.body?.line === 'string' ? req.body.line : undefined, outWav: file });
   res.json({ url: `/api/stick/voice-preview/${id}.wav` });
 }));
 app.get('/api/stick/voice-preview/:file', studioRoute(async (req, res, ctx) => {
@@ -3609,8 +3638,10 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   const myVoice = req.body?.myVoice === true && !script.duo?.length;
   if (myVoice && !studio.faceLook) throw new Error('This account has no talking-head face set.');
   // No cloned voice (Jithu): the avatar speaks with the studio's Gemini voice, no Voice Changer, no firm filter.
-  const cloned = myVoice && Boolean(studio.cloneVoiceId);
-  if (cloned && !settings.elevenLabsApiKey) throw new Error('No ElevenLabs API key is set, so your own voice cannot be made.');
+  // Her own voice read straight by ElevenLabs (Pooja, 2026-12-08): no Gemini take and no Voice Changer (it has no Malayalam).
+  const direct = !script.duo?.length && speaksWithEleven(studio);
+  const cloned = myVoice && Boolean(studio.cloneVoiceId) && !direct;
+  if ((cloned || direct) && !settings.elevenLabsApiKey) throw new Error('No ElevenLabs API key is set, so your own voice cannot be made.');
   const job = newNarrationJob();
   res.status(202).json({ job: { ...job, abort: undefined } });
   void (async () => {
@@ -3626,7 +3657,7 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
           cacheDir: path.join(ctx.dir, 'duo-takes'), outWav: wav, progress: (stage, done) => { job.stage = stage; job.progress = Math.max(0.05, done * 0.9); },
           log: (message) => console.log(`[stick duo] ${job.id}: ${message}`) });
         await fs.writeFile(path.join(work, 'duo.json'), JSON.stringify({ scenes: dialogue.scenes, words: dialogue.words, seconds: dialogue.seconds }));
-      } else await narrateScript({ lines: script.lines, settings: studio, apiKey: settings.geminiApiKey, outWav: wav, signal: job.abort!.signal, progress: (done, total) => { job.progress = Math.max(0.1, done / total * (myVoice ? 0.6 : 0.9)); job.stage = done < total ? (total > 1 ? `Recording part ${done + 1} of ${total}…` : 'Recording the voice…') : 'Finishing the voice…'; } });
+      } else await narrateScript({ lines: script.lines, settings: studio, apiKey: settings.geminiApiKey, elevenLabsApiKey: settings.elevenLabsApiKey, outWav: wav, signal: job.abort!.signal, progress: (done, total) => { job.progress = Math.max(0.1, done / total * (myVoice ? 0.6 : 0.9)); job.stage = done < total ? (total > 1 ? `Recording part ${done + 1} of ${total}…` : 'Recording the voice…') : 'Finishing the voice…'; } });
       let voiced = wav;
       if (cloned) {
         // Gemini's take -> the account's own cloned voice (ElevenLabs Voice Changer).
@@ -3640,7 +3671,7 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
       // Own voice: sped to the reel speed now (owner, 2026-12-03), so talking head, effects and timing are all built at it.
       const reelSpeed = myVoice ? await defaultReelSpeed(ctx.workspace.id) : 1;
       const tempoValue = (!script.duo?.length ? studio.speed : 1) * reelSpeed;
-      const filters = [...(cloned ? [FIRM_VOICE_FILTER] : []), ...(Math.abs(tempoValue - 1) > 0.005 ? [`atempo=${tempoValue.toFixed(3)}`] : [])];
+      const filters = [...(cloned || direct ? [FIRM_VOICE_FILTER] : []), ...(Math.abs(tempoValue - 1) > 0.005 ? [`atempo=${tempoValue.toFixed(3)}`] : [])];
       const tempo = filters.length ? ['-af', filters.join(',')] : [];
       await run(ffmpegBin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', voiced, ...tempo, '-ar', '48000', '-c:a', 'aac', '-b:a', '160k', m4a], undefined, 120_000);
       await fs.writeFile(path.join(work, 'script.json'), JSON.stringify(myVoice ? { ...script, myVoice: true } : script, null, 2));
@@ -3828,7 +3859,8 @@ async function isJithuReel(project: Project, draft?: StickDraft) {
  * Whose thumbnail a reel gets: Jithu reels -> Jithu; the owner's own business-AI account (workspace "ananthu", hybrid
  * "My face + my voice" reels) -> Ananthu (owner, 2026-12-03). Other reels keep the normal cover.
  */
-const OWN_THUMB_WORKSPACES: Record<string, ThumbPersona> = { ananthu: ANANTHU };
+// Dr. Pooja's camera reels too (owner, 2026-12-08: the same thumbnails as Jithu's and Ananthu's).
+const OWN_THUMB_WORKSPACES: Record<string, ThumbPersona> = { ananthu: ANANTHU, 'smile-craft-pooja': POOJA };
 /** A "face + voice" (hybrid) reel: an Auto Reel with the hybrid switch. */
 async function isHybridReel(project: Project) {
   const job = autoJobs.get(project.id) ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
@@ -3844,6 +3876,8 @@ async function thumbPersonaFor(project: Project): Promise<ThumbPersona | null> {
   if (await isJithuReel(project)) return JITHU;
   return OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] ?? null;
 }
+/** Whose PDF guide a reel makes on its own: Jithu's and Ananthu's reels (Pooja has pose thumbnails only; her PDFs stay as they were). */
+async function guidePersonaFor(project: Project) { const persona = await thumbPersonaFor(project); return persona === POOJA ? null : persona; }
 /** Set a headline on its pose photo and save it as the reel's thumbnail (a new file each time, the old one removed). */
 async function setStickThumb(project: Project, thumb: StickThumb, text: StickThumbText) {
   const persona = (await thumbPersonaFor(project)) ?? JITHU;
@@ -4220,7 +4254,7 @@ async function startStickRender(project: Project, input?: unknown, options: { he
       })().catch(() => undefined);
       // The PDF the reel promises ("comment PLAN for the plan"): made in our design and put on Jithu's page, once.
       void (async () => {
-        if (!(await thumbPersonaFor(project)) || await fs.stat(guidePdf(project.workDir)).catch(() => null) || guideRuns.has(project.id)) return;
+        if (!(await guidePersonaFor(project)) || await fs.stat(guidePdf(project.workDir)).catch(() => null) || guideRuns.has(project.id)) return;
         if (promisesFreebie(await reelAskText(project))) startGuide(project);
       })().catch(() => undefined);
       void (async () => {
@@ -4378,7 +4412,10 @@ app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
   const project = existing ?? await newProjectFrom([await withDuration(upload.file, media)], ctx.workspace.id, title || undefined);
   const context = await projectUsageContext(project);
   const raw = (req.body?.hybrid && typeof req.body.hybrid === 'object' ? req.body.hybrid : {}) as Record<string, Record<string, unknown>>;
-  const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(raw.talking ?? {}), look: studio.faceLook } });
+  // Photo-first accounts (Pooja): face moments of 2-3.2 s (4-6 of them = about 10-15 s), no stick hook, at most 1 stick scene.
+  const photoFirst = studio.hybridStyle === 'photo';
+  const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(raw.talking ?? {}), look: studio.faceLook, ...(photoFirst ? { minSec: 2, maxSec: 3.2 } : {}) },
+    ...(photoFirst ? { stick: { ...(raw.stick ?? {}), hook: false, maxScenes: Math.min(1, Number(raw.stick?.maxScenes ?? 0) || 0) } } : {}) });
   const own = await ownMediaFor(project, req.body?.media);
   await saveDirectorFromBody(project, req.body?.director ?? { notes: '' }); // pressing again with no notes clears old ones
   if (own.length) hybrid.own = own;

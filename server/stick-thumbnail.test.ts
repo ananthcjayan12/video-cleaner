@@ -48,6 +48,16 @@ test('headline HTML shapes Malayalam and blue words; page layers Jithu over the 
   assert.doesNotMatch(thumbnailHtml({ scene: '/tmp/s.jpg', headTop: 660, text, fontsDir: '/f' }), /class="l person"/);
 });
 
+test('a photo with the head high in the frame slides down so the headline keeps its room', () => {
+  const text = { lines: ['ഏത് CROWN', 'വേണം?'], highlight: ['ഏത്'], pose: 'count', badge: 'TIER LIST' };
+  const high = thumbnailHtml({ scene: '/tmp/s.jpg', person: '/tmp/p.png', headTop: 456, text, fontsDir: '/f' });
+  assert.match(high, /class="l bg fill"/); assert.match(high, /class="l bg down" style="top:184px"/); assert.match(high, /class="l person" style="top:184px"/);
+  assert.match(high, /640 \+ last\.offsetHeight/);
+  assert.match(thumbnailHtml({ scene: '/tmp/s.jpg', person: '/tmp/p.png', headTop: 320, text, fontsDir: '/f' }), /style="top:200px"/); // at most 200 px
+  const low = thumbnailHtml({ scene: '/tmp/s.jpg', person: '/tmp/p.png', headTop: 700, text, fontsDir: '/f' });
+  assert.doesNotMatch(low, /class="l bg fill"|style="top:/);
+});
+
 test('script text: duo rows by speaker, solo plain words; poses only when their photo exists', async () => {
   const words = [{ start: 0, text: 'Doctor,' }, { start: 0.5, text: 'listen.' }, { start: 2, text: 'Enthaado!' }];
   assert.equal(stickScriptText({ style: 'vackachan-jithu', scenes: [{ at: 0, speaker: 'jithu' }, { at: 1.5, speaker: 'vackachan' }], words }), 'JITHU: Doctor, listen.\nVACKACHAN: Enthaado!');
@@ -113,4 +123,16 @@ test('thumbnail variety: recent photos are skipped, the look rotates, photos car
   assert.match(call, /orange-tinted lenses/); assert.match(call, /navy blue t-shirt/); assert.match(call, /reception of a bright/); assert.doesNotMatch(call, /operatory lamp/);
   assert.match(posePrompt(JITHU_POSES[0], JITHU), /after hours/); // the clinic set keeps its own light
   assert.equal(new Set(JITHU_POSES.map((p) => p.id)).size, JITHU_POSES.length);
+});
+
+test('Pooja persona: her own clothes per pose, dental poses, health rules for the headline', async () => {
+  const { POOJA, POOJA_POSES, jithuPosePrompt, buildThumbReviewPrompt } = await import('./stick-thumbnail.js');
+  const brush = POOJA_POSES.find((pose) => pose.id === 'brush')!;
+  const prompt = jithuPosePrompt(brush, POOJA);
+  assert.match(prompt, /She wears teal blue V-neck dental scrubs/);
+  assert.doesNotMatch(prompt, /navy blue V-neck dental scrubs/);
+  assert.match(jithuPosePrompt(POOJA_POSES[0], POOJA), /She wears navy blue V-neck dental scrubs/);
+  assert.ok(new Set(POOJA_POSES.map((pose) => pose.id)).size === POOJA_POSES.length);
+  assert.match(POOJA.rules, /no promises/);
+  assert.match(buildThumbReviewPrompt('script', false, [{ lines: ['a', 'b'], highlight: [] }], undefined, POOJA), /a Malayali patient or parent/);
 });

@@ -221,7 +221,7 @@ export async function makeDuoDialogue(options: {
   const take = (line: DuoLine): Promise<Take> => line.speaker === 'jithu' && !jithuEleven
     ? cached([studio.ttsModel, jithuVoice, studio.voiceStyle, studio.speed, line.text], () => withTemp(async (dir) => {
       const wav = path.join(dir, 'voice.wav'); const paced = path.join(dir, 'paced.wav');
-      await previewVoice({ settings: { ...studio, voice: jithuVoice }, apiKey: options.geminiApiKey, line: spokenText(line.text), outWav: wav });
+      await previewVoice({ settings: { ...studio, voice: jithuVoice, voiceEngine: 'gemini' }, apiKey: options.geminiApiKey, line: spokenText(line.text), outWav: wav });
       await ffmpeg(['-v', 'error', '-i', wav, ...tempo(), paced]);
       return { audio: await pcmOf(paced, dir), words: await align(paced, spokenText(line.text)) };
     }))
@@ -265,7 +265,7 @@ export async function makeDuoDialogue(options: {
     const texts = indexes.map((i) => spokenText(lines[i].text));
     const whole = await cached(['one-take', studio.ttsModel, jithuVoice, studio.voiceStyle, studio.lineGapMs, studio.speed, texts], () => withTemp(async (dir) => {
       const wav = path.join(dir, 'narration.wav'); const paced = path.join(dir, 'paced.wav');
-      await narrateScript({ lines: texts, settings: { ...studio, voice: jithuVoice }, apiKey: options.geminiApiKey, outWav: wav });
+      await narrateScript({ lines: texts, settings: { ...studio, voice: jithuVoice, voiceEngine: 'gemini' }, apiKey: options.geminiApiKey, outWav: wav });
       await ffmpeg(['-v', 'error', '-i', wav, ...tempo(), '-ar', '24000', '-ac', '1', paced]);
       return { audio: await pcmOf(paced, dir), words: await align(paced, texts.join('\n')) };
     }));

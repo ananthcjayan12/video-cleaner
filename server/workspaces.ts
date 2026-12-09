@@ -24,6 +24,8 @@ export type Workspace = { id: string; name: string; profile: EngineProfile; nich
   renderOn?: string;
   /** The account's logins may redo a finished reel from any step (owner console; owner, 2026-12-03). */
   redoSteps?: boolean;
+  /** Recorded on a good mic: the edit step only levels the voice (no denoise, EQ or voice cleaning; owner, 2026-12-08, Pooja). */
+  studioMic?: boolean;
   /** Cartoon cut-aways in this account's camera reels (owner console; owner, 2026-12-03: Pixar ~40% + stick, on for Pooja). */
   cutaways?: import('./cutaway-switches.js').CutawaySwitches;
   /** The account's Instagram handle; finished reels are scheduled to that channel through PostPilot. */
@@ -106,7 +108,7 @@ export function createWorkspace(data: WorkspaceFile, input: { name: string; prof
   data.workspaces.push(workspace);
   return workspace;
 }
-export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; cutaways?: unknown; instagram?: unknown }) {
+export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; studioMic?: unknown; cutaways?: unknown; instagram?: unknown }) {
   const workspace = data.workspaces.find((w) => w.id === id); if (!workspace) throw new Error('Account not found.');
   if (typeof patch.name === 'string' && patch.name.trim()) workspace.name = patch.name.trim().slice(0, 80);
   if (patch.profile !== undefined) workspace.profile = profileValue(patch.profile);
@@ -114,6 +116,7 @@ export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?:
   if (patch.reelsPerMonth !== undefined) workspace.reelsPerMonth = reelLimit(patch.reelsPerMonth);
   if (typeof patch.stickReels === 'boolean') workspace.stickReels = patch.stickReels || undefined;
   if (typeof patch.redoSteps === 'boolean') workspace.redoSteps = patch.redoSteps || undefined;
+  if (typeof patch.studioMic === 'boolean') workspace.studioMic = patch.studioMic || undefined;
   if (patch.cutaways !== undefined) workspace.cutaways = cutawaySwitchesFrom(patch.cutaways); // both off -> undefined
   if (typeof patch.renderOn === 'string') { if (!/^(hub|auto|node-[a-z0-9-]{1,40})$/.test(patch.renderOn)) throw new Error('Unknown computer.'); workspace.renderOn = patch.renderOn === 'hub' ? undefined : patch.renderOn; }
   if (patch.reelSpeed !== undefined) { const speed = reelSpeedValue(patch.reelSpeed); if (!speed) throw new Error(`Speed must be one of ${REEL_SPEEDS.join(', ')}.`); workspace.reelSpeed = speed; }

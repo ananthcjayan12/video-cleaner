@@ -53,6 +53,8 @@ export type ReelMotionPlan = {
   /** Where the speaker talks about one of the clinic's free PDFs (wordId to endWordId, both said). */
   pdf?: { keyword: string; wordId: string; endWordId: string };
   transitions: Array<{ sceneId: string; kind: BrollTransition; title?: string }>;
+  /** Real-world sounds for what is said (Openverse search `query`; `sfx` = library fallback or ''), like stick reels (owner, 2026-12-08). */
+  foley?: Array<{ wordId: string; query: string } & Sfx>;
   createdAt: string;
 };
 
@@ -99,6 +101,7 @@ const SCHEMA = obj({
   cta: obj({ wordId: S, keyword: S, line: S, sfx: S, mascot: S }, ['wordId', 'keyword', 'line', 'sfx']),
   pdf: obj({ keyword: S, wordId: S, endWordId: S }),
   transitions: { type: 'array', items: obj({ sceneId: S, kind: { type: 'string', enum: BROLL_TRANSITIONS }, title: S }, ['sceneId', 'kind']) },
+  foley: { type: 'array', items: obj({ wordId: S, query: S, sfx: S }) },
 });
 
 export function buildMotionPrompt(options: { words: Array<{ id: string; text: string; at: number }>; broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string; category?: 'healthcare' | 'business'; hybrid?: HybridVisual[]; notes?: string } & MotionExtras) {
@@ -129,6 +132,19 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     'VISUAL TIMELINE:',
     ...hybrid.map((v) => `- ${v.start.toFixed(1)}-${v.end.toFixed(1)} s: ${look(v)}`),
   ] : [];
+  // Camera reels get the same rich graphics as the AI reels (owner, 2026-12-08: Pooja's reels like Ananthu's and Jithu's).
+  const cameraRules = hybrid ? [] : [
+    '',
+    'Edit it like a top creator reel: every 2-3 s something changes on screen (a graphic building, a punch box or a kick), with graphics that explain, never decorate.',
+    'Extra graphic kinds (together with mythfact, counter and checklist use 5-8 graphics in total, at least 3 s apart, mixing kinds, never the same kind twice in a row; each needs its own wordIds):',
+    '  - kinetic: 2-4 huge words that slam in one by one on the chest area / middle of the frame, replacing the captions while shown. words: each {text (1 word, max 10 characters, Malayalam words in Malayalam script, never Malayalam in English letters), wordId where it is said}; strong: the index of the one word to invert (0-based). Best for the hook and a twist.',
+    '  - statement: the one key sentence of a beat in elegant italic serif in the middle of the frame, words rising in as said, replacing the captions while shown. words: 3-7 words with their wordIds, written exactly as said (Malayalam words in Malayalam script, English words in English; never Malayalam in English letters); sub: "" or a tiny label.',
+    `  - bubble: a thought bubble filling word by word with what ${isBusiness ? 'an owner' : 'a patient'} thinks/says (e.g. "${isBusiness ? 'സമയം തികയുന്നില്ല' : 'വേദന ഇല്ലല്ലോ'}"). words: 2-6 words with wordIds; strong: index of the last punch word.`,
+    '  - bars: a small bar chart that draws itself, ONLY from numbers the speaker says. title max 22 characters; bars: 2-4 {label max 10, value, shown e.g. "2 min"}; delta: "" or the change.',
+    '  - icons: 2-3 app-style tiles that pop in, then get a cross (wrong way) or a tick (right way), e.g. 🪥 Hard ✗ → 🪥 Soft ✓. icons: {emoji, label max 10, mark x|check|"", wordId}. title max 22 characters or "".',
+    '  - steps: numbered cards stacking in as each step is said (2-4 steps). title max 20, items each max 22 characters with the wordId where said.',
+    'kinetic and statement sit in the middle of the frame; all other graphics and punch boxes at the top. Never two graphics on screen at once.',
+  ];
   return [
     isBusiness
       ? 'You are the motion designer and sound designer for a vertical (9:16) talking-head Instagram reel by a Kerala AI engineer and business-automation creator, edited like a top creator reel (MrBeast / Malayalam tech & finance-creator style): something new on screen every few seconds, bold graphics that explain, never clutter.'
@@ -142,7 +158,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     isBusiness
       ? '- hook: the opening headline for the first ~3 s. tag: a short English label in capitals (e.g. "AI WORKFLOW", "BUSINESS FIX", "EP 1 · PART 1/3"). line: the main hook, max 22 characters. ribbon: a second line, max 18 characters. emoji: one fitting emoji or "". sfx: a hit or reveal.'
       : '- hook: the opening headline for the first ~3 s. tag: a short English label in capitals (e.g. "DENTAL TIPS", "MYTH BUSTER"). line: the main question, max 22 characters. ribbon: a second line, max 18 characters. emoji: one fitting emoji or "". sfx: a hit or reveal.',
-    hybrid ? '- graphics: info graphics where they explain best (see the extra kinds for this reel below):' : '- graphics: 2-4 info graphics where they explain best, at least 6 s apart:',
+    '- graphics: info graphics where they explain best (see the extra kinds for this reel below):',
     isBusiness
       ? '  - mythfact: when the speaker contrasts a broken manual habit vs the AI fix (or busts a business myth). wordId where the old way/myth is raised, factWordId where the fix/truth is given. myth and fact: max 34 characters each.'
       : '  - mythfact: when she busts a belief. wordId where the myth is raised, factWordId where she gives the truth. myth and fact: max 34 characters each.',
@@ -164,10 +180,12 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     'SOUND: every graphic, punch and kick has an sfx id. Punches and kicks name an emotion and pick from that emotion\'s list; vary them, never the same sfx twice in a row.',
     ...EMOTIONS.map((emotion) => `- ${emotion.id}: ${emotion.cue} sounds: ${emotion.sounds.join(', ')}`),
     `- hook sfx from: ${HOOK_SOUNDS.join(', ')}. graphics sfx from: ${GRAPHIC_SOUNDS.join(', ')}. cta sfx from: ${CTA_SOUNDS.join(', ')}.`,
+    `- foley: 3-6 real-world sounds for things the speaker names or acts out, played on the word (e.g. ${isBusiness ? '"phone ringing", "cash register", "keyboard typing", "clock ticking", "door bell"' : '"dental drill", "toothbrush scrubbing", "water splash", "teeth crunch apple", "clock ticking"'}). Each: wordId where it is said, query: a 2-4 word English search for a sound library, sfx: "" or a fitting library sound from the lists above. At least 3 s apart; only sounds that clearly fit the words.`,
     '',
     'B-ROLL WINDOWS:',
     ...(options.broll.length ? options.broll.map((scene) => `- ${scene.id}: ${scene.start.toFixed(1)}-${scene.end.toFixed(1)} s${scene.title ? ` (${scene.title})` : ''}`) : ['- none']),
     '',
+    ...cameraRules,
     ...hybridRules,
     ...(options.notes ? ['', `${options.notes}\n(For the on-screen text, titles, hook, punch words, checklists, sounds and captions: follow these directions over your own taste.)`] : []),
     '',
@@ -229,6 +247,8 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
   const pdfKeyword = cleanText(raw?.pdf?.keyword, 16).toUpperCase();
   const pdf = (extras.freebies ?? []).some((f) => f.keyword === pdfKeyword) && wordIds.has(raw?.pdf?.wordId) && wordIds.has(raw?.pdf?.endWordId)
     ? { keyword: pdfKeyword, wordId: raw.pdf.wordId as string, endWordId: raw.pdf.endWordId as string } : undefined;
+  const foley = list(raw?.foley).filter((f: any) => wordIds.has(f?.wordId) && cleanText(f?.query, 40).length >= 3).slice(0, 8)
+    .map((f: any) => ({ wordId: f.wordId as string, query: cleanText(f.query, 40), sfx: typeof f.sfx === 'string' && SOUND_IDS.has(f.sfx) ? f.sfx : '' }));
   return {
     version: 2,
     hook: hookLine ? { tag: cleanText(raw.hook.tag, 16).toUpperCase(), line: hookLine, ribbon: cleanText(raw.hook.ribbon, 24), emoji: cleanText(raw.hook.emoji, 4), sfx: pickSound(raw.hook.sfx, HOOK_SOUNDS) } : undefined,
@@ -236,7 +256,7 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
     cta: keyword && wordIds.has(raw?.cta?.wordId) ? { wordId: raw.cta.wordId, keyword, line: cleanText(raw.cta.line, 30), sfx: pickSound(raw.cta.sfx, CTA_SOUNDS),
       ...(mascotIds.length ? { mascot: mascotIds.includes(raw.cta.mascot) ? raw.cta.mascot : mascotIds[0] } : {}) } : undefined,
     ...(pdf ? { pdf } : {}),
-    transitions, createdAt: new Date().toISOString(),
+    transitions, ...(foley.length ? { foley } : {}), createdAt: new Date().toISOString(),
   };
 }
 
@@ -369,6 +389,7 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     // Graphics end before the next picture (same margin as covered()), so a picture never cuts one off.
     // Hybrid: a graphic stays inside its own visual, and only kinds that fit that visual are drawn.
     const visual = visualAt(start);
+    if (!hybrid && g.kind === 'focus') continue; // focus brackets are for full-screen pictures only
     if (hybrid) {
       if (!visual || visual.kind === 'stick' || visual.kind === 'own') continue;
       const midKind = MID_GRAPHICS.has(g.kind);
@@ -441,6 +462,14 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
   }
   kicks.sort((a, b) => a - b);
 
+  // Foley: the real-world sound on its word (an Openverse search, the library sound as fallback); not under the outro.
+  const foleyAt: number[] = [];
+  for (const f of plan.foley ?? []) {
+    const time = at(f.wordId);
+    if (time === undefined || time > (mascot?.start ?? duration) - 0.3 || foleyAt.some((other) => Math.abs(other - time) < 2.5)) continue;
+    foleyAt.push(time); sounds.push({ at: Math.max(0, time - 0.05), sfx: f.sfx, sfxQuery: f.query, gainScale: 0.9 });
+  }
+
   // B-roll: the planned transition, with its own sound going in and a soft one coming back; each list used in turn.
   const turn: Record<string, number> = {};
   const next = (list: BrollTransition | 'back') => { const options = TRANSITION_SOUNDS[list]; const i = turn[list] ?? 0; turn[list] = i + 1; return options[i % options.length]; };
@@ -465,8 +494,10 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
   const spaced: ReelSoundCue[] = [];
   for (const cue of sounds) {
     const prev = spaced.at(-1);
-    if (spaced.length >= 48 || (prev && cue.at - prev.at < 0.45)) continue;
-    if (prev && prev.sfx === cue.sfx) {
+    if (spaced.length >= 48) continue;
+    // A foley sound wins over a library sound right next to it (it is what the words are about).
+    if (prev && cue.at - prev.at < 0.45) { if (cue.sfxQuery && !prev.sfxQuery) spaced[spaced.length - 1] = cue; continue; }
+    if (prev && prev.sfx === cue.sfx && !cue.sfxQuery) {
       const family = EMOTIONS.find((emotion) => emotion.sounds.includes(cue.sfx))?.sounds ?? Object.values(TRANSITION_SOUNDS).find((list) => list.includes(cue.sfx)) ?? TICK_SOUNDS;
       const other = family.find((id) => id !== cue.sfx && SOUND_IDS.has(id));
       if (!other) continue;
@@ -475,7 +506,8 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     spaced.push(cue);
   }
   for (const g of graphics) { g.start = Math.round(g.start * 1000) / 1000; g.end = Math.round(g.end * 1000) / 1000; }
-  const noCaptions: Array<[number, number]> = hybrid ? [...sticks.map((v) => [v.start, v.end] as [number, number]), ...graphics.filter((g) => MID_GRAPHICS.has(g.kind)).map((g) => [g.start, g.end] as [number, number])].sort((a, b) => a[0] - b[0]) : [];
+  // Kinetic words and statement lines replace the captions while shown (camera reels too); stick scenes keep their own.
+  const noCaptions: Array<[number, number]> = [...sticks.map((v) => [v.start, v.end] as [number, number]), ...graphics.filter((g) => MID_GRAPHICS.has(g.kind)).map((g) => [g.start, g.end] as [number, number])].sort((a, b) => a[0] - b[0]);
   return { graphics: graphics.sort((a, b) => a.start - b.start), kicks, sounds: spaced, transitions, ...(noCaptions.length ? { noCaptions } : {}), ...(mascot ? { mascot } : {}) };
 }
 

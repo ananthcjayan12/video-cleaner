@@ -14,7 +14,8 @@ export type HybridBrollMode = 'full' | 'blur' | 'card';
 export type HybridSwitches = {
   talking: { on: boolean; count: number; minSec: number; maxSec: number; notBeforeSec: number; look: string };
   broll: { on: boolean; modes: HybridBrollMode[] };
-  stick: { on: boolean; maxScenes: number };
+  /** hook: the first beat is a stick scene (Jithu, Ananthu). Off for photo-first reels (Pooja, 2026-12-08): they open on a photo. */
+  stick: { on: boolean; maxScenes: number; hook: boolean };
   /** The owner's own clips and photos (2026-12-03), set by the server from uploads; the director must use each one. */
   own?: OwnMedia[];
 };
@@ -25,7 +26,7 @@ export type OwnMedia = { id: string; kind: 'video' | 'image'; file: string; name
 export const DEFAULT_HYBRID: HybridSwitches = {
   talking: { on: true, count: 4, minSec: 1.5, maxSec: 2.6, notBeforeSec: 3, look: 'ananthu-studio-v4.png' },
   broll: { on: true, modes: ['full', 'blur', 'card'] },
-  stick: { on: true, maxScenes: 3 },
+  stick: { on: true, maxScenes: 3, hook: true },
 };
 
 const num = (value: unknown, fallback: number, min: number, max: number) => {
@@ -40,9 +41,10 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
     talking: { on: t.on !== undefined ? Boolean(t.on) : d.talking.on, count: Math.round(num(t.count, d.talking.count, 1, 8)), minSec: num(t.minSec, d.talking.minSec, 1, 6),
       maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look },
     broll: { on: b.on !== undefined ? Boolean(b.on) : d.broll.on, modes: modes.length ? modes : d.broll.modes },
-    stick: { on: s.on !== undefined ? Boolean(s.on) : d.stick.on, maxScenes: Math.round(num(s.maxScenes, d.stick.maxScenes, 0, 12)) },
+    stick: { on: s.on !== undefined ? Boolean(s.on) : d.stick.on, maxScenes: Math.round(num(s.maxScenes, d.stick.maxScenes, 0, 12)), hook: s.hook !== undefined ? Boolean(s.hook) : d.stick.hook },
   };
   if (switches.talking.maxSec < switches.talking.minSec) switches.talking.maxSec = switches.talking.minSec;
+  if (!switches.stick.hook && switches.stick.maxScenes === 0) switches.stick.on = false; // photo-first with no stick scenes
   if (!switches.broll.on && !switches.stick.on && !switches.talking.on) switches.broll.on = true; // something has to fill the screen
   return switches;
 }
@@ -80,7 +82,10 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
     `Visual kinds you may use: ${allowed}. Use nothing else.`,
     sw.talking.on ? `- talking: the creator's own face talking to camera (it is an AI twin, so keep it short so nobody notices). EXACTLY ${sw.talking.count} talking beats, each ${sw.talking.minSec}-${sw.talking.maxSec} s long, spread across the reel at intervals, NONE before ${sw.talking.notBeforeSec} s, never two in a row. Pick the lines where an AI face will look MOST NATURAL (owner rule): calm, conversational lines a person says straight to camera at an even pace, such as a short personal remark, a simple direct question to the viewer, the call to action. Avoid lines with numbers, lists or long English technical terms, big emotions (shouting, laughing, shock), and any line with a pause inside it (marked \"||\" in the transcript): a pause freezes the AI face and gives it away. mode "none" = the face full screen; mode "split" = a picture on the top half and the face on the bottom half (write that picture's prompt), which hides the AI face better: use split for 1-2 of the talking beats.` : '',
     sw.broll.on ? `- broll: one AI picture that SHOWS exactly what is being said. mode = ${sw.broll.modes.join(' | ')} (full = full screen photo, made in high resolution; blur and card = the photo on a white-edged 4:5 card in the middle, over the creator's face video blurred behind it). Mix the modes, but keep "full" for the 3-5 strongest moments: card and blur pictures are made 4 to a sheet, full ones one by one. 1.5-3.5 s each. Set "look": "photo" = a hyper-realistic, original photograph (a real moment, real Indian people and places, real light, never stock or AI-looking); "screenshot" = a real-looking screenshot of the very latest phone or computer app (current 2026 interface, dark or light mode, sharp readable text written out in the prompt) for anything about apps, chats, dashboards, Instagram stats, reports or AI tools. When the line names a real tool or app (ElevenLabs, Gemini, Google Flow, Claude, Codex, Instagram, iPhone Shortcuts…), the screenshot shows THAT product's real, latest interface: name the product in the prompt and describe its actual screen (which page, what is on it), never a made-up look-alike; screens of no particular product use a made-up app name. Write "prompt" in English: for a photo who, what, where, light, camera angle; for a screenshot the product, the screen, its exact text and numbers. Photos have no logos or brand names.` : '',
-    sw.stick.on ? `- stick: an animated stick-figure explainer scene with the creator's cartoon head (good for a small story moment, a process, an owner juggling tasks, a before/after). The FIRST beat is ALWAYS a stick beat: the hook (owner rule), 2.5-6 s, an eye-catching moment that stops the scroll. Besides that opening hook, at most ${sw.stick.maxScenes} more stick beats, 2.5-6 s each. Also write "stickBrief": 2-3 sentences telling the stick-figure animator the story and the scenes you want, starting with the opening hook scene.` : 'Write "stickBrief" as an empty string.',
+    sw.stick.on && sw.stick.hook ? `- stick: an animated stick-figure explainer scene with the creator's cartoon head (good for a small story moment, a process, an owner juggling tasks, a before/after). The FIRST beat is ALWAYS a stick beat: the hook (owner rule), 2.5-6 s, an eye-catching moment that stops the scroll. Besides that opening hook, at most ${sw.stick.maxScenes} more stick beats, 2.5-6 s each. Also write "stickBrief": 2-3 sentences telling the stick-figure animator the story and the scenes you want, starting with the opening hook scene.`
+      : sw.stick.on ? `- stick: an animated stick-figure scene with the creator's cartoon head. RARE: at most ${sw.stick.maxScenes}, 2.5-6 s, never the first beat, only when a small story moment cannot be shown as a real photo; otherwise use none. This reel is photo-first. Write "stickBrief" (2-3 sentences for the animator) if you use one, else an empty string.`
+      : 'Write "stickBrief" as an empty string.',
+    !sw.stick.hook && sw.broll.on ? '- PHOTO-FIRST REEL: apart from the short talking beats, the whole reel is realistic photos (broll). Open on the strongest, most scroll-stopping photo of the reel.' : '',
     own.length ? [
       `- own: the creator's OWN real clips and photos (real footage beats any AI picture, so they matter most). Use EVERY item below at least once${own.some((m) => m.kind === 'video') ? '; a video longer than 8 s may be used twice (different clipStart)' : ''}; photos once. Set "ownId" to the item id. When an item has a NOTE, place it exactly where the note says (on the words it names); without a note, put it on the line it shows best.`,
       '  A photo beat: 1.5-3.5 s, mode full | card | blur like a broll picture. A video beat: 1.5-6 s and never longer than the clip from clipStart; mode "full" (the layout is automatic; its sound is muted under the voice-over). "clipStart" = seconds into the clip to start from (0 unless the note names a moment). For own beats prompt "" and look "none".',
@@ -157,10 +162,11 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
   const talking = segments.filter((seg) => seg.kind === 'talking').length;
   if (sw.talking.on && talking !== sw.talking.count) errors.push(`use exactly ${sw.talking.count} talking beats (now ${talking})`);
   // owner, 2026-12-02: "always add stick animation as first scene as a hook"; the hook is on top of the stick limit
-  const hook = sw.stick.on && segments[0]?.kind === 'stick';
-  if (sw.stick.on && segments.length && !hook) errors.push(`${segments[0].id}: the first beat must be a stick beat (the hook)`);
+  const hook = sw.stick.on && sw.stick.hook && segments[0]?.kind === 'stick';
+  if (sw.stick.on && sw.stick.hook && segments.length && !hook) errors.push(`${segments[0].id}: the first beat must be a stick beat (the hook)`);
   const stick = segments.filter((seg) => seg.kind === 'stick').length - (hook ? 1 : 0);
-  if (stick > sw.stick.maxScenes) errors.push(`at most ${sw.stick.maxScenes} stick beats after the opening hook (now ${stick})`);
+  if (stick > sw.stick.maxScenes) errors.push(sw.stick.hook ? `at most ${sw.stick.maxScenes} stick beats after the opening hook (now ${stick})` : `at most ${sw.stick.maxScenes} stick beats (now ${stick})`);
+  if (!sw.stick.hook && segments[0]?.kind === 'stick') errors.push(`${segments[0].id}: open on a photo, not a stick beat`);
   return { segments, errors };
 }
 

@@ -15,3 +15,12 @@ test('the script brief forbids copying and the browser copy is trimmed', () => {
   assert.equal(source.transcript.length, 6000); assert.ok(!('extra' in source));
   const brief = sourceBrief(source); assert.match(brief, /Never copy/); assert.match(brief, /- a/);
 });
+
+test('link downloads use the exit-node proxy only when it is set or listening', async () => {
+  const { linkProxy } = await import('./stick-source.js');
+  const saved = process.env.REEL_LINK_PROXY;
+  try {
+    process.env.REEL_LINK_PROXY = 'off'; assert.equal(await linkProxy(), null);
+    process.env.REEL_LINK_PROXY = 'socks5://127.0.0.1:9'; assert.equal(await linkProxy(), 'socks5://127.0.0.1:9');
+  } finally { if (saved === undefined) delete process.env.REEL_LINK_PROXY; else process.env.REEL_LINK_PROXY = saved; }
+});

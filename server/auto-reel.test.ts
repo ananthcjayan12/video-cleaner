@@ -145,3 +145,19 @@ test('a voice-over + clips job runs "Editing your clips" after the review; other
   assert.ok(ids.indexOf('montage') === ids.indexOf('review') + 1);
   assert.equal(newAutoJob({ imageProvider: 'gemini', broll: true, captions: true, review: true }).stages.find((s) => s.id === 'montage')!.state, 'skipped');
 });
+
+test('photo-first face + voice reels (Pooja): no stick hook, open on a photo, stick scenes rare', () => {
+  const words = Array.from({ length: 40 }, (_, i) => ({ id: `w${i}`, text: `w${i}`, start: i, end: i + 0.8 }));
+  const none = hybridSwitchesFrom({ talking: { count: 2, minSec: 2, maxSec: 3.2, notBeforeSec: 3 }, stick: { hook: false, maxScenes: 0 } });
+  assert.equal(none.stick.on, false); assert.equal(none.stick.hook, false);
+  const photoOpen = timeHybridBeats([
+    { startWordId: 'w0', kind: 'broll', mode: 'full', prompt: 'a glass of well water' }, { startWordId: 'w3', kind: 'talking' }, { startWordId: 'w6', kind: 'broll', mode: 'full', prompt: 'teeth' },
+    { startWordId: 'w9', kind: 'talking' }, { startWordId: 'w12', kind: 'broll', mode: 'card', prompt: 'end' },
+  ], words, 15, none);
+  assert.deepEqual(photoOpen.errors, []);
+  const one = hybridSwitchesFrom({ talking: { count: 1, minSec: 2, maxSec: 3.2 }, stick: { hook: false, maxScenes: 1 } });
+  const stickFirst = timeHybridBeats([{ startWordId: 'w0', kind: 'stick' }, { startWordId: 'w4', kind: 'talking' }, { startWordId: 'w7', kind: 'stick' }], words, 10, one);
+  assert.ok(stickFirst.errors.some((e) => /open on a photo, not a stick beat/.test(e)));
+  assert.ok(stickFirst.errors.some((e) => /at most 1 stick beats \(now 2\)/.test(e)));
+  assert.equal(hybridSwitchesFrom({}).stick.hook, true); // Jithu and Ananthu keep the stick hook
+});

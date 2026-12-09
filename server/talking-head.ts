@@ -52,6 +52,9 @@ export async function generateTalkingHead(options: {
   audioScale?: number;
   /** An AI twin of a creator (owner, 2026-12-01): lively face, no "calm" limits. */
   natural?: boolean;
+  /** Render size (default 480x832, the Wan 480p model's size); both multiples of 16. */
+  width?: number;
+  height?: number;
   modalBin?: string;
   signal?: AbortSignal;
   onLine?: (line: string) => void;
@@ -91,6 +94,7 @@ export async function generateTalkingHead(options: {
     '--prompt', prompt,
     '--audio-scale', String(audioScale),
     ...(options.natural === false ? ['--no-natural'] : ['--natural']), // owner's approved setting A by default
+    ...(options.width && options.height ? ['--width', String(options.width), '--height', String(options.height)] : []),
   ];
 
   try {
@@ -174,6 +178,36 @@ export async function lookPrompt(lookPath: string) {
   return text.trim() || DEFAULT_TALKING_HEAD_PROMPT;
 }
 
+/**
+ * How a portrait's face is rendered: <look>.motion.json next to it, e.g. {"audioScale": 0.6, "width": 720, "height": 1280}
+ * (owner, 2026-12-09, Pooja: 0.6 calms her head and keeps the lips; 720p is far less waxy than 480p stretched to 1080p,
+ * at about twice the GPU time). audioScale is how strongly the voice drives the face; calm adds the no-head-bobbing
+ * negatives and lower audio guidance (tested: weaker lips, hardly calmer); width/height must be multiples of 16; grain
+ * (0 to 20) adds fine moving film grain so the face reads like phone footage (the base step already sharpens every face).
+ * No file: the lively creator setting at 480x832, no grain.
+ */
+export async function lookMotion(lookPath: string): Promise<{ natural: boolean; audioScale?: number; width?: number; height?: number; grain?: number }> {
+  const raw = await fs.readFile(lookPath.replace(/\.(png|jpe?g|webp)$/i, '.motion.json'), 'utf8').catch(() => '');
+  let parsed: { calm?: unknown; audioScale?: unknown; width?: unknown; height?: unknown; grain?: unknown } = {};
+  try { parsed = raw.trim() ? JSON.parse(raw) as typeof parsed : {}; } catch { console.error(`[talking head] ignoring a broken ${path.basename(lookPath)} motion file`); }
+  const scale = Number(parsed.audioScale);
+  const side = (value: unknown) => { const n = Number(value); return Number.isInteger(n) && n >= 256 && n <= 1920 && n % 16 === 0 ? n : undefined; };
+  const width = side(parsed.width); const height = side(parsed.height);
+  const grain = Number(parsed.grain);
+  return { natural: parsed.calm !== true, audioScale: Number.isFinite(scale) && scale > 0 ? scale : undefined, ...(width && height ? { width, height } : {}),
+    ...(Number.isFinite(grain) && grain > 0 ? { grain: Math.min(20, grain) } : {}) };
+}
+
+/** Fine moving film grain on a face clip, in place (the clip keeps its sound). */
+async function addGrain(ffmpegBin: string, file: string, strength: number) {
+  const temp = file.replace(/\.mp4$/, '.grain.mp4');
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', file, '-vf', `noise=alls=${strength}:allf=t,format=yuv420p`, '-c:v', 'libx264', '-crf', '16', '-preset', 'medium', '-c:a', 'copy', temp]);
+    child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}`))));
+  });
+  await fs.rename(temp, file);
+}
+
 export async function renderTalkingSlices(options: {
   ffmpegBin: string; lookPath: string; narration: string; outDir: string;
   slices: Array<{ id: string; start: number; end: number }>;
@@ -181,6 +215,7 @@ export async function renderTalkingSlices(options: {
 }) {
   await fs.mkdir(options.outDir, { recursive: true });
   const prompt = options.prompt ?? await lookPrompt(options.lookPath);
+  const motion = await lookMotion(options.lookPath);
   const results = await Promise.all(options.slices.map(async (slice) => {
     const outPath = path.join(options.outDir, `${slice.id}.mp4`);
     if (await fs.stat(outPath).then((stat) => stat.size > 20_000, () => false)) return { ...slice, file: outPath }; // made before a restart
@@ -190,8 +225,9 @@ export async function renderTalkingSlices(options: {
       child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg could not cut ${slice.id}`))));
     });
     try {
-      await generateTalkingHead({ lookPath: options.lookPath, audioPath: audio, outPath, prompt, audioScale: options.audioScale ?? 0.8, natural: true, signal: options.signal,
+      await generateTalkingHead({ lookPath: options.lookPath, audioPath: audio, outPath, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, width: motion.width, height: motion.height, signal: options.signal,
         onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } });
+      if (motion.grain) await addGrain(options.ffmpegBin, outPath, motion.grain).catch((error) => console.error(`[talking head] ${slice.id} kept without grain:`, error instanceof Error ? error.message : error));
       return { ...slice, file: outPath };
     } catch (error) {
       options.onLine?.(`${slice.id} failed: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);

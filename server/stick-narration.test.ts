@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildScriptPrompt, cleanScript, DEFAULT_STUDIO_SETTINGS, normalizeStudioSettings, trimSilence, wavBytes } from './stick-narration.js';
+import { buildScriptPrompt, cleanScript, doctorAngle, DEFAULT_STUDIO_SETTINGS, normalizeStudioSettings, speaksWithEleven, trimSilence, wavBytes } from './stick-narration.js';
 import { PLANNER_SCHEMA } from './stick-planner.js';
 
 test('studio settings are clamped and unknown values fall back to defaults', () => {
@@ -65,4 +65,36 @@ test('a take Gemini cut short is made again, then read in halves; never handed b
   const clips = await speakWhole(text, async (t) => { asked.push(t); return loud(t === text ? t.length / 30 : t.length / 15); });
   assert.equal(asked.filter((t) => t === text).length, 2); assert.equal(clips.length, 2);
   await assert.rejects(speakWhole('z'.repeat(200), async (t) => loud(t.length / 40)), /kept skipping/);
+});
+
+test('ElevenLabs voice engine: only with a cloned voice; Gemini stays the default (Pooja, 2026-12-08)', () => {
+  assert.equal(normalizeStudioSettings({}).voiceEngine, 'gemini');
+  assert.equal(normalizeStudioSettings({ voiceEngine: 'other' as never }).voiceEngine, 'gemini');
+  assert.equal(speaksWithEleven(normalizeStudioSettings({ voiceEngine: 'elevenlabs' })), false);
+  assert.equal(speaksWithEleven(normalizeStudioSettings({ voiceEngine: 'elevenlabs', cloneVoiceId: '6ZpdPaLPCZJZtlcOctDN' })), true);
+  assert.equal(speaksWithEleven(normalizeStudioSettings({ cloneVoiceId: '6ZpdPaLPCZJZtlcOctDN' })), false);
+});
+
+test("a doctor's own account retells a reference reel as the doctor talking to patients, not Jithu's clinic-owner angle (Pooja, 2026-12-08)", () => {
+  const pooja = normalizeStudioSettings({ niche: 'dental', voiceStyle: 'A Malayali woman, a friendly young dentist talking to people on Instagram.' });
+  const own = buildScriptPrompt({ concept: '', settings: pooja, sourceText: 'REFERENCE REEL: enamel erosion', jithu: false });
+  assert.match(own, /WHO IS TALKING \(always\): the young dentist/);
+  assert.doesNotMatch(own, /CLINIC ANGLE/);
+  assert.match(own, /young dentist talks to her or his patients/);
+  const jithu = buildScriptPrompt({ concept: '', settings: pooja, sourceText: 'REFERENCE REEL: enamel erosion', jithu: true });
+  assert.match(jithu, /CLINIC ANGLE/); assert.doesNotMatch(jithu, /WHO IS TALKING/);
+  assert.match(buildScriptPrompt({ concept: 'kids and sweets', settings: pooja }), /WHO IS TALKING/);
+  assert.equal(doctorAngle(normalizeStudioSettings({ niche: 'business-ai' })), '');
+});
+
+test('business scripts use the 5-step story method and natural Manglish; clinic scripts do not', () => {
+  const business = buildScriptPrompt({ concept: 'Free CRM', settings: normalizeStudioSettings({ niche: 'business-ai' }) });
+  assert.match(business, /STORY METHOD/);
+  assert.match(business, /never "and then"/);
+  assert.match(business, /Never lead with the tool or product name/);
+  assert.match(business, /natural Manglish/);
+  assert.match(business, /Shuffle test/);
+  assert.doesNotMatch(business, /Numbered points .* are welcome/);
+  const clinic = buildScriptPrompt({ concept: 'Brushing', settings: DEFAULT_STUDIO_SETTINGS });
+  assert.doesNotMatch(clinic, /STORY METHOD|Manglish/);
 });

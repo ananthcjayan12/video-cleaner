@@ -1,17 +1,20 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { parseModelJson } from './text-models.js';
 import { recordUsage } from './usage.js';
 
 /**
- * "From a link": an Instagram / YouTube / Facebook / TikTok reel is downloaded with yt-dlp. Instagram links use the
- * owner's Instagram login from Chrome on this laptop (yt-dlp reads Chrome's cookies in memory for that request; nothing
- * is copied to disk). INSTAGRAM_COOKIES_BROWSER picks the browser[:profile] (default "chrome"), "off" downloads logged out.
- * shrunk, and watched by Gemini, which returns what it says and how it is built. The script writer then makes OUR
- * OWN version from that; the source video is deleted straight after.
+ * "From a link": the reel is downloaded with yt-dlp through a home connection (Tailscale exit node, see linkProxy;
+ * YouTube and Instagram block server IPs), shrunk, and watched by Gemini. A YouTube video can also be watched by Gemini
+ * straight from its link when there is no home connection. Instagram links
+ * use an Instagram login: a cookies file (instagramCookiesFile) or the signed-in Chrome on this computer
+ * (INSTAGRAM_COOKIES_BROWSER picks the browser[:profile], default "chrome"; "off" downloads logged out). Or the person
+ * uploads the reel video itself. Gemini returns what it says and how it is built; the script writer then makes OUR OWN
+ * version from that; the source video is deleted straight after.
  */
 
 export type ReelSource = {
@@ -73,53 +76,139 @@ Return JSON with:
 - visualStyle: one line on how it is shot or animated
 - transcript: everything said, word for word, in the language spoken and its own script (Malayalam in Malayalam script; English words said inside Malayalam stay in English letters). Empty if nothing is said.`;
 
-/** Download, shrink (5 min, 360p, low fps), let Gemini watch it, delete the video. */
-export async function fetchReelSource(options: {
-  input: string; workDir: string; ffmpeg: string; geminiApiKey: string; model: string; progress: (stage: string) => void; signal?: AbortSignal;
-}): Promise<ReelSource> {
-  const { url, platform } = cleanReelUrl(options.input);
-  const ytdlp = findYtDlp(); if (!ytdlp) throw new Error('yt-dlp is not installed on this computer.');
-  if (!options.geminiApiKey) throw new Error('Add a Gemini API key to read the video.');
+/** Instagram login for yt-dlp on a server with no signed-in Chrome (e.g. the cloud hub): a cookies.txt (Netscape format)
+ * exported from a browser signed in to Instagram. INSTAGRAM_COOKIES_FILE, else ~/.video-cleaner/instagram-cookies.txt. */
+export function instagramCookiesFile(): string | null {
+  const file = process.env.INSTAGRAM_COOKIES_FILE || path.join(os.homedir(), '.video-cleaner', 'instagram-cookies.txt');
+  return existsSync(file) ? file : null;
+}
+
+/**
+ * Link downloads go out through a home internet connection: YouTube and Instagram block server IPs such as the cloud
+ * hub's. A second, userspace Tailscale on the hub uses a Tailscale exit node and offers a SOCKS5 proxy
+ * (scripts/link-exit-proxy.sh); only yt-dlp uses it, the rest of the hub's traffic stays direct.
+ * REEL_LINK_PROXY sets the proxy ("off" for none); otherwise socks5://127.0.0.1:1055 is used when it is listening.
+ */
+export async function linkProxy(): Promise<string | null> {
+  const set = process.env.REEL_LINK_PROXY;
+  if (set) return set === 'off' ? null : set;
+  const open = await new Promise<boolean>((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port: 1055 });
+    const done = (ok: boolean) => { socket.destroy(); resolve(ok); };
+    socket.setTimeout(1500, () => done(false)); socket.once('connect', () => done(true)); socket.once('error', () => done(false));
+  });
+  return open ? 'socks5://127.0.0.1:1055' : null;
+}
+
+type GeminiOptions = { geminiApiKey: string; model: string; signal?: AbortSignal };
+/** Gemini watches the video (inline bytes or a public YouTube link) and returns the ASK fields. */
+async function watchWithGemini(video: Record<string, unknown>, options: GeminiOptions, extra: Record<string, unknown> = {}) {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': options.geminiApiKey }, signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(300_000)]) : AbortSignal.timeout(300_000),
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [video, { text: ASK }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', ...extra } }),
+  });
+  const body = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number }; error?: { message?: string } };
+  if (!response.ok) throw new Error('Gemini: ' + (body.error?.message || response.status));
+  await recordUsage({ kind: 'text', provider: 'gemini', model: options.model, inputTokens: body.usageMetadata?.promptTokenCount, outputTokens: body.usageMetadata?.candidatesTokenCount, task: 'read reel link' });
+  return parseModelJson((body.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? '').join('')) as Partial<Record<keyof ReelSource, unknown>>;
+}
+
+const str = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
+const list = (value: unknown, max: number) => (Array.isArray(value) ? value.map((item) => str(item, 300)).filter(Boolean).slice(0, max) : []);
+function toSource(raw: Partial<Record<keyof ReelSource, unknown>>, meta: { url: string; platform: string; title?: string; uploader?: string; durationSec?: number; caption?: string }): ReelSource {
+  return {
+    url: meta.url, platform: meta.platform, title: str(meta.title, 200), uploader: str(meta.uploader, 100), durationSec: Math.round(meta.durationSec ?? 0), caption: str(meta.caption, 2000),
+    language: str(raw.language, 40), topic: str(raw.topic, 300), hook: str(raw.hook, 400), summary: str(raw.summary, 1200),
+    structure: list(raw.structure, 12), keyPoints: list(raw.keyPoints, 12), onScreenText: list(raw.onScreenText, 12), visualStyle: str(raw.visualStyle, 300), transcript: str(raw.transcript, 6000),
+  };
+}
+
+/** Shrink a video (5 min, 360p, low fps) in workDir so Gemini can take it inline. */
+async function shrinkForGemini(input: string, workDir: string, ffmpeg: string, signal?: AbortSignal) {
+  const small = path.join(workDir, 'small.mp4');
+  await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-t', '300', '-vf', 'scale=-2:360,fps=2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-c:a', 'aac', '-ac', '1', '-b:a', '40k', small], 300_000, signal);
+  const bytes = await fs.readFile(small);
+  if (bytes.length > 19 * 1024 * 1024) throw new Error('The video is too long to read in one go. Use a reel under 5 minutes.');
+  return bytes;
+}
+
+/** YouTube without a download: Gemini watches the public link (first 5 minutes, low resolution to keep it cheap). */
+async function watchYouTubeLink(url: string, gemini: GeminiOptions, progress: (stage: string) => void): Promise<ReelSource> {
+  progress('The AI is watching it on YouTube…');
+  // Title and channel from YouTube's public oEmbed (best effort).
+  const meta = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(15_000) })
+    .then((r) => (r.ok ? r.json() as Promise<{ title?: string; author_name?: string }> : {}), () => ({})) as { title?: string; author_name?: string };
+  const raw = await watchWithGemini({ fileData: { fileUri: url, mimeType: 'video/*' }, videoMetadata: { endOffset: '300s' } }, gemini, { mediaResolution: 'MEDIA_RESOLUTION_LOW' })
+    .catch((error) => { throw new Error(/permission|not found|invalid|unsupported|private/i.test(String(error?.message)) ? `YouTube would not let the AI watch this video (it may be private, unlisted or age-restricted). Try another public link, or upload the video. (${String(error?.message).slice(0, 160)})` : error?.message ?? String(error)); });
+  return toSource(raw, { url, platform: 'YouTube', title: meta.title, uploader: meta.author_name });
+}
+
+/** yt-dlp (through the exit-node proxy when there is one), shrink, Gemini watches it; the download is deleted. */
+async function downloadAndWatch(url: string, platform: string, proxy: string | null, options: { workDir: string; ffmpeg: string; progress: (stage: string) => void; signal?: AbortSignal }, gemini: GeminiOptions): Promise<ReelSource> {
+  const ytdlp = findYtDlp(); if (!ytdlp) throw new Error('yt-dlp is not installed on this computer. Upload the reel video instead.');
   await fs.mkdir(options.workDir, { recursive: true });
+  const cookies = platform === 'Instagram' ? instagramCookiesFile() : null;
+  const browser = process.env.INSTAGRAM_COOKIES_BROWSER ?? 'chrome';
+  const login = platform !== 'Instagram' ? null : cookies ? ['--cookies', cookies] : browser !== 'off' ? ['--cookies-from-browser', browser] : null;
+  const net_ = proxy ? ['--proxy', proxy, '--socket-timeout', '30'] : [];
+  options.progress(`Reading the ${platform} post${proxy ? ' (through the home connection)' : ''}…`);
+  // Public reels: logged out first (through a home IP Instagram shares them); the saved login only if that fails,
+  // because a flagged or moved login session makes Instagram answer 401 even for public reels (owner, 2026-12-08).
+  const tries = login ? [[], login] : [[]];
+  let auth: string[] = []; let metaText = ''; let lastError: unknown;
+  for (const attempt of tries) {
+    try { metaText = await run(ytdlp, ['--no-warnings', '--no-playlist', ...net_, ...attempt, '--dump-single-json', url], 120_000, options.signal); auth = attempt; break; }
+    catch (error) { lastError = error; if (options.signal?.aborted) throw error; }
+  }
+  if (!metaText) {
+    const message = lastError instanceof Error ? lastError.message : String(lastError);
+    const offline = proxy && /proxy|socks|connection refused|timed out|unreachable/i.test(message) ? ' The home connection (Tailscale exit node) did not answer: check the HP laptop or iPhone in servers.srshti.co.in.' : '';
+    if (platform === 'Instagram') throw new Error(`Instagram did not let us read this reel (it may be private).${offline} Or save the reel to your phone and tap "upload the reel video" below. (${message.slice(0, 140)})`);
+    throw new Error(/login|private|rate|not available|unavailable|bot/i.test(message) ? `${platform} would not share this video without a login (private, age-restricted or rate-limited).${offline} Try another public link, or upload the video. (${message.slice(0, 160)})` : `${message}${offline}`);
+  }
+  const meta = JSON.parse(metaText) as { title?: string; description?: string; uploader?: string; channel?: string; duration?: number };
+  if ((meta.duration ?? 0) > 20 * 60) throw new Error('That video is over 20 minutes. Use a reel or a short.');
+
+  options.progress('Downloading the video…');
+  await run(ytdlp, ['--no-warnings', '--no-playlist', '-q', ...net_, ...auth, '-f', 'best[height<=720]/bv*[height<=720]+ba/best', '--max-filesize', '400M', '-o', path.join(options.workDir, 'source.%(ext)s'), url], 600_000, options.signal);
+  const file = (await fs.readdir(options.workDir)).find((name) => name.startsWith('source.'));
+  if (!file) throw new Error('The download finished without a video file.');
+
+  options.progress('Preparing it for the AI…');
+  const bytes = await shrinkForGemini(path.join(options.workDir, file), options.workDir, options.ffmpeg, options.signal);
+  await fs.rm(path.join(options.workDir, file), { force: true });
+  options.progress('The AI is watching it…');
+  return toSource(await watchWithGemini({ inlineData: { mimeType: 'video/mp4', data: bytes.toString('base64') } }, gemini), { url, platform, title: meta.title, uploader: meta.uploader ?? meta.channel, durationSec: meta.duration, caption: meta.description });
+}
+
+/**
+ * Read a reference reel: download it with yt-dlp through the Tailscale exit-node proxy (linkProxy), shrink it and let
+ * Gemini watch it. YouTube with no proxy (or when the download fails): Gemini watches the public link itself.
+ * `file` (an uploaded copy of the reel) skips the link entirely.
+ */
+export async function fetchReelSource(options: {
+  input: string; file?: string; workDir: string; ffmpeg: string; geminiApiKey: string; model: string; progress: (stage: string) => void; signal?: AbortSignal;
+}): Promise<ReelSource> {
+  if (!options.geminiApiKey) throw new Error('Add a Gemini API key to read the video.');
+  const gemini: GeminiOptions = { geminiApiKey: options.geminiApiKey, model: options.model, signal: options.signal };
   try {
-    const browser = process.env.INSTAGRAM_COOKIES_BROWSER ?? 'chrome';
-    const auth = platform === 'Instagram' && browser !== 'off' ? ['--cookies-from-browser', browser] : [];
-    options.progress(`Reading the ${platform} post${auth.length ? ' (with your Instagram login)' : ''}…`);
-    const meta = JSON.parse(await run(ytdlp, ['--no-warnings', '--no-playlist', ...auth, '--dump-single-json', url], 120_000, options.signal).catch((error) => {
-      const message = error instanceof Error ? error.message : String(error);
-      if (auth.length && /login|empty media|cookies|private|rate|not available|unavailable/i.test(message)) throw new Error(`Instagram would not share this reel. Make sure Instagram is signed in in Chrome on the laptop (open instagram.com there and log in once), then try again. If it is signed in, the post may be private or Instagram is rate-limiting: wait a few minutes. (${message.slice(0, 140)})`);
-      throw new Error(/login|private|rate|not available|unavailable/i.test(message) ? `${platform} would not share this video without a login (private, age-restricted or rate-limited). Try another public link, or upload the video. (${message.slice(0, 160)})` : message);
-    })) as { title?: string; description?: string; uploader?: string; channel?: string; duration?: number };
-    if ((meta.duration ?? 0) > 20 * 60) throw new Error('That video is over 20 minutes. Use a reel or a short.');
-
-    options.progress('Downloading the video…');
-    await run(ytdlp, ['--no-warnings', '--no-playlist', '-q', ...auth, '-f', 'best[height<=720]/bv*[height<=720]+ba/best', '--max-filesize', '400M', '-o', path.join(options.workDir, 'source.%(ext)s'), url], 600_000, options.signal);
-    const file = (await fs.readdir(options.workDir)).find((name) => name.startsWith('source.'));
-    if (!file) throw new Error('The download finished without a video file.');
-
-    options.progress('Preparing it for the AI…');
-    const small = path.join(options.workDir, 'small.mp4');
-    await run(options.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', path.join(options.workDir, file), '-t', '300', '-vf', 'scale=-2:360,fps=2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-c:a', 'aac', '-ac', '1', '-b:a', '40k', small], 300_000, options.signal);
-    await fs.rm(path.join(options.workDir, file), { force: true });
-    const bytes = await fs.readFile(small);
-    if (bytes.length > 19 * 1024 * 1024) throw new Error('The video is too long to read in one go. Use a reel under 5 minutes.');
-
-    options.progress('The AI is watching it…');
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': options.geminiApiKey }, signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(300_000)]) : AbortSignal.timeout(300_000),
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'video/mp4', data: bytes.toString('base64') } }, { text: ASK }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } }),
-    });
-    const body = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number }; error?: { message?: string } };
-    if (!response.ok) throw new Error('Gemini: ' + (body.error?.message || response.status));
-    await recordUsage({ kind: 'text', provider: 'gemini', model: options.model, inputTokens: body.usageMetadata?.promptTokenCount, outputTokens: body.usageMetadata?.candidatesTokenCount, task: 'read reel link' });
-    const raw = parseModelJson((body.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? '').join('')) as Partial<Record<keyof ReelSource, unknown>>;
-    const str = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
-    const list = (value: unknown, max: number) => (Array.isArray(value) ? value.map((item) => str(item, 300)).filter(Boolean).slice(0, max) : []);
-    return {
-      url, platform, title: str(meta.title, 200), uploader: str(meta.uploader ?? meta.channel, 100), durationSec: Math.round(meta.duration ?? 0), caption: str(meta.description, 2000),
-      language: str(raw.language, 40), topic: str(raw.topic, 300), hook: str(raw.hook, 400), summary: str(raw.summary, 1200),
-      structure: list(raw.structure, 12), keyPoints: list(raw.keyPoints, 12), onScreenText: list(raw.onScreenText, 12), visualStyle: str(raw.visualStyle, 300), transcript: str(raw.transcript, 6000),
-    };
+    if (options.file) {
+      await fs.mkdir(options.workDir, { recursive: true });
+      options.progress('Preparing it for the AI…');
+      const bytes = await shrinkForGemini(options.file, options.workDir, options.ffmpeg, options.signal);
+      options.progress('The AI is watching it…');
+      return toSource(await watchWithGemini({ inlineData: { mimeType: 'video/mp4', data: bytes.toString('base64') } }, gemini), { url: '', platform: 'Uploaded reel' });
+    }
+    const { url, platform } = cleanReelUrl(options.input);
+    const proxy = await linkProxy();
+    if (platform === 'YouTube' && !proxy) return await watchYouTubeLink(url, gemini, options.progress);
+    try {
+      return await downloadAndWatch(url, platform, proxy, options, gemini);
+    } catch (error) {
+      // The exit node is off (phone asleep, laptop shut) or YouTube still refused: Gemini can watch a public YouTube link itself.
+      if (platform !== 'YouTube' || options.signal?.aborted) throw error;
+      return await watchYouTubeLink(url, gemini, options.progress);
+    }
   } catch (error) {
     if (options.signal?.aborted) throw new Error('Stopped.');
     throw error;
