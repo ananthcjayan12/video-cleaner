@@ -21,7 +21,7 @@ const lookText = (look?: HybridLook) => (look === 'screenshot' ? SCREENSHOT : PH
 
 export function hybridSinglePrompt(prompt: string, look?: HybridLook, wide = false) {
   // Split face beats show the picture in a wide card under the face (owner, 2026-12-09), so those are made landscape.
-  return `${prompt.trim()}\n\n${lookText(look)} ${wide ? 'Horizontal 3:2' : 'Vertical 9:16'} image, high resolution, the main subject in the middle so it can be cropped.`;
+  return `${prompt.trim()}\n\n${lookText(look)} ${wide ? 'Horizontal 3:2 (landscape) image, no text, the subject centred and filling the middle with nothing important near the edges (it is shown in a rounded landscape card)' : 'Vertical 9:16 image'}, high resolution, the main subject in the middle so it can be cropped.`;
 }
 
 export function hybridSheetPrompt(cells: Array<{ prompt: string; look?: HybridLook }>) {
