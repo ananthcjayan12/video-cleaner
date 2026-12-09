@@ -1,0 +1,54 @@
+#!/bin/bash
+# Open Google Chrome on THIS remote desktop. Installed as /usr/local/bin/chrome-here (sudo install -m 755 scripts/chrome-here /usr/local/bin/).
+# Chrome allows one running copy per profile. If it is already open on another desktop
+# (e.g. the phone's), close it there cleanly first, so it reopens here with the same logins and tabs.
+PROFILE="$HOME/.config/google-chrome"
+REAL=/usr/bin/google-chrome-stable
+
+chrome_pid() {   # pid of the Chrome using this profile, if it is running
+  local lock pid
+  lock="$(readlink "$PROFILE/SingletonLock" 2>/dev/null)"   # "<hostname>-<pid>"
+  pid="${lock##*-}"
+  # A Chrome that has exited but not been reaped yet (a zombie, state Z) still answers kill -0: it is not running.
+  if [ -n "$pid" ] && [ "$pid" != "$lock" ] && kill -0 "$pid" 2>/dev/null && [[ "$(ps -o stat= -p "$pid" 2>/dev/null)" != Z* ]]; then echo "$pid"; fi
+}
+
+pid="$(chrome_pid)"
+if [ -n "$pid" ]; then
+  # Chrome hides its environment, so look for its windows on this desktop instead.
+  # Windows here -> it's already on this desktop: just open a new window (no restart).
+  if [ -n "$DISPLAY" ] && ! xwininfo -root -tree 2>/dev/null | grep -q '("google-chrome" "Google-chrome")'; then
+    kill -TERM "$pid" 2>/dev/null
+    for _ in $(seq 1 30); do [ -n "$(chrome_pid)" ] || break; sleep 0.5; done
+    [ -n "$(chrome_pid)" ] && kill -KILL "$pid" 2>/dev/null
+    sleep 1
+  fi
+fi
+# Browsing goes out through the home connection (Tailscale exit node = HP laptop, via the tailscale-links SOCKS5
+# proxy on 127.0.0.1:1055), so ChatGPT and Instagram see a home IP, not Oracle's. Local pages stay direct.
+# CHROME_DIRECT=1 chrome-here opens it straight through Oracle instead. Only applies when Chrome starts fresh.
+PROXY=()
+WEBRTC=default
+if [ "${CHROME_DIRECT:-}" != "1" ]; then
+  PROXY=(--proxy-server="socks5://127.0.0.1:1055" --proxy-bypass-list="localhost;127.0.0.1;<local>")
+  # WebRTC (UDP) does not go through a SOCKS proxy: by default any page can read Oracle's IP (129.225.92.219) next to
+  # the home IP, and Instagram treats that as a risky login (reCAPTCHA, then back to instagram.com/?e=1348020, logged
+  # out). Only allow WebRTC through the proxy. The --force-webrtc-ip-handling-policy flag no longer works (Chrome 158);
+  # the profile setting does. It can only be written while Chrome is closed (Chrome rewrites the file).
+  WEBRTC=disable_non_proxied_udp
+fi
+if [ -z "$(chrome_pid)" ] && [ -f "$PROFILE/Default/Preferences" ]; then
+  python3 - "$PROFILE/Default/Preferences" "$WEBRTC" <<'EOF' || true
+import json, os, sys
+path, policy = sys.argv[1], sys.argv[2]
+with open(path) as f: prefs = json.load(f)
+webrtc = prefs.setdefault('webrtc', {})
+if webrtc.get('ip_handling_policy') != policy:
+    webrtc['ip_handling_policy'] = policy
+    with open(path + '.chrome-here', 'w') as f: json.dump(prefs, f, separators=(',', ':'))
+    os.replace(path + '.chrome-here', path)
+EOF
+fi
+# The server clock is UTC; websites read Chrome's time zone. A Kerala IP with a UTC browser looks like a server.
+export TZ="${CHROME_TZ:-Asia/Kolkata}"
+exec "$REAL" --password-store=basic "${PROXY[@]}" "$@"

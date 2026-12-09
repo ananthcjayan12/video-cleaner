@@ -1,0 +1,83 @@
+#!/bin/bash
+# links-exit: choose where LINK DOWNLOADS and the remote-desktop Chrome go out to the internet.
+# Only the second Tailscale (tailscale-links.service, SOCKS5 proxy 127.0.0.1:1055) changes. The server itself,
+# the PractiReel site (Cloudflare tunnel), Gemini/Claude calls and renders always stay on Oracle.
+#
+#   links-exit use hp        HP laptop at home (normal)
+#   links-exit use iphone    the iPhone (when the laptop is off; needs "Run Exit Node" on in the iPhone's Tailscale app)
+#   links-exit use oracle    no exit node: downloads go out from Oracle (YouTube/Instagram usually refuse this)
+#   links-exit status        JSON for the Server Manager app
+#   links-exit check         which route is on and what websites see
+set -uo pipefail
+CONF=/etc/default/links-exit
+HP_NODE="ananthu-hp-laptop-15-bs0xx"
+PHONE_NODE="iphone-15-plus"
+[ -r "$CONF" ] && . "$CONF"
+SOCK=/run/tailscale-links/tailscaled.sock
+PROXY=socks5h://127.0.0.1:1055
+
+if [ "$(id -u)" -ne 0 ]; then exec sudo -n "$0" "$@"; fi
+TS() { tailscale --socket="$SOCK" "$@"; }
+log() { logger -t links-exit -- "$*"; }
+
+# JSON: route + each candidate's state, from the links Tailscale's own view.
+status_json() {
+  { TS status --json 2>/dev/null || echo '{}'; } | python3 -c '
+import json,sys
+hp,phone,active=sys.argv[1].lower(),sys.argv[2].lower(),sys.argv[3]
+try: d=json.load(sys.stdin)
+except Exception: d={}
+peers=list((d.get("Peer") or {}).values())
+def find(name):
+    for p in peers:
+        if name in {p.get("HostName","").lower(), p.get("DNSName","").split(".")[0].lower()}: return p
+cur=(d.get("ExitNodeStatus") or {}).get("ID")
+out={"running": active=="active" and bool(d), "route":"oracle" if not cur else "other", "nodes":{}}
+for key,name in (("hp",hp),("iphone",phone)):
+    p=find(name)
+    out["nodes"][key]={"name":name,"online":bool(p and p.get("Online")),"offers":bool(p and p.get("ExitNodeOption"))}
+    if p and cur and p.get("ID")==cur: out["route"]=key
+print(json.dumps(out))' "$HP_NODE" "$PHONE_NODE" "$(systemctl is-active tailscale-links 2>/dev/null)"
+}
+route_now() { status_json | python3 -c 'import json,sys; print(json.load(sys.stdin)["route"])'; }
+works() { [ "$(curl -s -o /dev/null -m 10 -x "$PROXY" -w '%{http_code}' https://www.gstatic.com/generate_204)" = "204" ]; }
+seen_ip() { curl -s -m 10 -x "$PROXY" https://ipinfo.io/json 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("ip","?"), "-", d.get("org","?"), "-", d.get("city","?"))' 2>/dev/null || echo "nothing (no internet through this route)"; }
+set_route() { case "$1" in hp) TS set --exit-node="$HP_NODE" --exit-node-allow-lan-access=false ;; iphone) TS set --exit-node="$PHONE_NODE" --exit-node-allow-lan-access=false ;; *) TS set --exit-node= ;; esac; }
+
+case "${1:-check}" in
+  status) status_json ;;
+  use)
+    to="${2:-}"
+    case "$to" in hp|iphone|oracle) ;; *) echo "use hp, iphone or oracle"; exit 2 ;; esac
+    systemctl is-active --quiet tailscale-links || systemctl start tailscale-links
+    before="$(route_now)"
+    if [ "$to" != "oracle" ]; then
+      read -r online offers < <(status_json | python3 -c 'import json,sys; n=json.load(sys.stdin)["nodes"][sys.argv[1]]; print(n["online"], n["offers"])' "$to")
+      label=$([ "$to" = hp ] && echo "The HP laptop" || echo "The iPhone")
+      if [ "$online" != "True" ]; then echo "$label is offline in Tailscale. Turn it on (and open the Tailscale app on the iPhone), then try again."; exit 1; fi
+      if [ "$offers" != "True" ]; then
+        [ "$to" = iphone ] && echo "The iPhone is online, but it is not running as an exit node: iPhone → Tailscale app → Exit Node → Run Exit Node, then try again." \
+                           || echo "The HP laptop is online, but it is not offering an exit node: on the laptop run  sudo tailscale set --advertise-exit-node"
+        exit 1
+      fi
+    fi
+    set_route "$to" || { echo "Tailscale refused the change."; exit 1; }
+    if [ "$to" = "oracle" ]; then log "route: oracle"; echo "Link downloads now go out from Oracle. YouTube and Instagram usually refuse this; YouTube links still work through Gemini."; exit 0; fi
+    for i in 1 2 3 4; do works && break; sleep 3; done
+    if ! works; then
+      [ "$before" != "$to" ] && set_route "$before"
+      log "route: $to had no internet, kept $before"
+      [ "$to" = iphone ] && echo "No internet through the iPhone (mobile data or Wi-Fi off, or Run Exit Node stopped). Kept the previous route ($before)." \
+                         || echo "No internet through the HP laptop (IP forwarding off, or the laptop has no internet). Kept the previous route ($before)."
+      exit 1
+    fi
+    log "route: $to"
+    echo "Link downloads and Chrome now go through $([ "$to" = hp ] && echo "the HP laptop" || echo "the iPhone"). Websites see: $(seen_ip)"
+    ;;
+  check)
+    echo "Route for link downloads and Chrome: $(route_now)"
+    echo "Websites see (through the route): $(seen_ip)"
+    echo "Oracle's own IP (server, site, AI calls): $(curl -s -m 8 https://ifconfig.me || echo ?)"
+    ;;
+  *) echo "usage: links-exit use hp|iphone|oracle | status | check"; exit 2 ;;
+esac
