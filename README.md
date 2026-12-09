@@ -47,9 +47,10 @@ The Instagram account must be Business/Creator and, while the Meta app is in Dev
 
 ## Servers update themselves from main
 
-Every server (the Linux hub at editor.srshti.co.in, Oracle at practireels.srshti.co.in) checks GitHub `main` every 2 minutes. When it moved, the server waits until no reel is rendering, then pulls, runs `npm install` if the lockfile changed, builds and restarts. If the build fails, or the app doesn't answer after the restart, it goes back to the previous commit (`scripts/auto-update.sh`). Edits made by hand on a server are kept in `git stash`, never thrown away.
+A push to `main` reaches every server (the Linux hub at editor.srshti.co.in, Oracle at practireels.srshti.co.in) through a GitHub webhook: `POST /api/deploy-hook` checks GitHub's signature against `~/.video-cleaner/deploy-hook-secret` and starts the update at once (`server/deploy-hook.ts`). A timer also checks `main` every 15 minutes in case a webhook was missed. The server waits until no reel is rendering, then pulls, runs `npm install` if the lockfile changed, builds and restarts. If the build fails, or the app doesn't answer after the restart, it goes back to the previous commit (`scripts/auto-update.sh`). Edits made by hand on a server are kept in `git stash`, never thrown away.
 
 - Install once per server, in its checkout: `bash scripts/install-auto-update.sh` (finds the `video-cleaner` or `practireel` service).
+- Then add a GitHub webhook for that server (repo Settings → Webhooks): payload URL `https://<site>/api/deploy-hook`, content type `application/json`, the secret from `~/.video-cleaner/deploy-hook-secret`, push events only.
 - See what it did: `tail ~/.video-cleaner/auto-update.log`. Update now: `systemctl --user start practireel-update.service`.
 - Stop it: `systemctl --user disable --now practireel-update.timer`.
 

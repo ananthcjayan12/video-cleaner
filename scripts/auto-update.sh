@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PractiReel auto-update: keeps a server on GitHub main (run by the practireel-update.timer every 2 minutes).
+# PractiReel auto-update: keeps a server on GitHub main. Started by the GitHub push webhook (server/deploy-hook.ts)
+# and by practireel-update.timer every 15 minutes as a fallback.
 #
 # When origin/main has moved: wait until no reel is rendering, pull, reinstall packages if the lockfile changed,
 # build, restart the service and check that it answers. If the build or the check fails it goes back to the

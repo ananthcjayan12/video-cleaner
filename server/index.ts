@@ -106,6 +106,7 @@ import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, 
 import { openPassword } from './member-passwords.js';
 import { addExtraReels, limitThisMonth, addMember, allowedProfiles, createWorkspace, effectiveProfile, loadWorkspaces, memberAuth, memberRoute, normalizeUsername, PERSONAL_WORKSPACE, reelsThisMonth, removeMember, REEL_SPEEDS, reelSpeedValue, workspaceReelSpeed, saveWorkspaces, sessionUsername, updateWorkspace, type SessionUser, type Workspace } from './workspaces.js';
 import { verifyAccessJwt } from './access.js';
+import { deployHookRoute } from './deploy-hook.js';
 import { generateImagesCodexFirst } from './codex-first-images.js';
 import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHere, HOST_KIND, runBrowserSession, setChatGptRouter, type BrowserEngine, type ChatGptImageRequest } from './chatgpt-images.js';
 import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, readCookie, SESSION_COOKIE, SESSION_DAYS, verifySession } from './auth.js';
@@ -224,6 +225,8 @@ async function sessionUser(req: express.Request): Promise<SessionUser | null> {
 // Render computers (server/nodes.ts): they authenticate with their own token, not a login.
 configureHub({ roots: localRoots });
 app.use('/api/node', express.json({ limit: '32mb' })); // batches of small files (server/nodes.ts)
+// GitHub push webhook: checked by its signature, not the login (server/deploy-hook.ts).
+deployHookRoute(app, express);
 nodeRoutes(app, express);
 /** Home-screen app files (icon, manifest, service worker) must load before login. */
 const PUBLIC_FILES = /^\/(manifest\.webmanifest|sw\.js|icons\/[a-z0-9._-]+\.png|apple-touch-icon\.png)$/;
