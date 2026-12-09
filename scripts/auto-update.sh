@@ -37,11 +37,18 @@ OLD=$(git rev-parse HEAD); NEW=$(git rev-parse "origin/$BRANCH")
 [ "$OLD" = "$NEW" ] && { rm -f "$WAIT_FILE"; exit 0; }
 git merge-base --is-ancestor "$OLD" "$NEW" || { log "skip: this server has commits that are not on GitHub $BRANCH (push or reset them by hand)"; exit 0; }
 
-# Wait while a reel is rendering (auto/job.json state "running"); after MAX_WAIT_MIN go ahead anyway
+# Wait while a reel is rendering (auto/job.json state "running", not at review); after MAX_WAIT_MIN go ahead anyway
 # (a stuck job must not block updates forever; running reels resume after a restart).
 PROJECTS=$(node -e 'try{const c=require(process.argv[1]);process.stdout.write(c.projectsDir||"")}catch{}' "$HOME/.video-cleaner/config.json" 2>/dev/null)
 PROJECTS="${PROJECTS:-${PROJECTS_DIR:-$HOME/VideoCleaner/projects}}"
-busy=$(grep -l -s -E '"state"[[:space:]]*:[[:space:]]*"running"' "$PROJECTS"/*/auto/job.json | wc -l)
+# A job that is "running" but sitting at the "review" step is waiting for a person, not rendering: it does not count.
+busy=$(node -e '
+  const fs = require("fs"); let n = 0;
+  for (const f of process.argv.slice(1)) {
+    try { const j = JSON.parse(fs.readFileSync(f, "utf8")); const s = (j.stages || []).find((x) => x.state === "running");
+      if (j.state === "running" && !(s && s.id === "review")) n++; } catch {}
+  }
+  console.log(n);' "$PROJECTS"/*/auto/job.json 2>/dev/null || echo 0)
 if [ "$busy" -gt 0 ]; then
   [ -f "$WAIT_FILE" ] || date +%s > "$WAIT_FILE"
   waited=$(( ($(date +%s) - $(cat "$WAIT_FILE")) / 60 ))
