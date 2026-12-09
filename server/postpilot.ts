@@ -25,6 +25,8 @@ export type PostPilotPost = {
   id: string; status: string; scheduledFor?: string; lastError?: string;
   results?: Record<string, { ok: boolean; id?: string; url?: string; error?: string }>;
   targetStatuses?: Record<string, string>;
+  /** What PostPilot stored; older PostPilot versions leave it out because they do not know trial reels. */
+  instagramTrial?: InstagramTrial | null;
 };
 export type PostInput = {
   title: string; caption: string; hashtags: string; mediaId: string; thumbnailMediaId: string | null;
@@ -64,6 +66,14 @@ export function scheduleTimeValue(value: unknown, now = Date.now()) {
 export const reelTitle = (name: string) => (name.trim() || 'Reel').slice(0, 100);
 /** Hashtags as one "#a #b" line (PostPilot appends it below the caption on Instagram). */
 export const hashtagLine = (tags: string[] = []) => tags.map((tag) => tag.trim().replace(/^#*/, '#')).filter((tag) => tag.length > 1).join(' ').slice(0, 1000);
+
+/**
+ * A trial reel must stay a trial: if PostPilot did not keep the choice (an older PostPilot drops fields it does not
+ * know), stop before anything is scheduled or published, so it never goes out as a normal reel by mistake.
+ */
+export function confirmTrial(remote: PostPilotPost, trial: InstagramTrial | undefined) {
+  if (trial && remote.instagramTrial !== trial) throw new Error('PostPilot did not keep the trial reel choice, so nothing was posted. PostPilot needs updating before trial reels can be posted; you can post it as a normal reel instead.');
+}
 
 /** Fold a PostPilot post into what the reel shows. */
 export function postView(post: PostPilotPost, previous: InstagramPost): InstagramPost {

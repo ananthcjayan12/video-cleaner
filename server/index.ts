@@ -100,7 +100,7 @@ const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
-import { hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
+import { confirmTrial, hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
 import { openPassword } from './member-passwords.js';
@@ -2452,9 +2452,13 @@ app.post('/api/projects/:id/instagram', route(async (req, res) => {
       const coverMediaId = post.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
       Object.assign(post, { videoMediaId, coverMediaId });
       const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null };
-      // Draft first, then publish once: a timeout can never make two posts.
-      let remote = post.postId ? await client.updatePost(post.postId, input) : await client.createPost(input);
+      // Draft first, then publish once: a timeout can never make two posts. A trial reel is always saved as a draft
+      // first and checked, so it is only scheduled or published once PostPilot has kept the trial choice.
+      const first: PostInput = trial ? { ...input, action: 'draft', scheduledFor: undefined } : input;
+      let remote = post.postId ? await client.updatePost(post.postId, first) : await client.createPost(first);
       post.postId = remote.id;
+      confirmTrial(remote, trial);
+      if (trial && !now) { remote = await client.updatePost(remote.id, input); confirmTrial(remote, trial); }
       if (now) remote = await client.publish(remote.id);
       instagramUploads.delete(project.id); await setInstagramPost(project, postView(remote, post));
     } catch (error) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { hashtagLine, normalizeInstagramHandle, PostPilotClient, postPilotOrigin, postView, reelTitle, scheduleTimeValue, type InstagramPost } from './postpilot.js';
+import { confirmTrial, hashtagLine, normalizeInstagramHandle, PostPilotClient, postPilotOrigin, postView, reelTitle, scheduleTimeValue, type InstagramPost } from './postpilot.js';
 import { createWorkspace, memberRoute, updateWorkspace, type WorkspaceFile } from './workspaces.js';
 
 test('instagram handles come from @names and the profile links people share', () => {
@@ -97,4 +97,13 @@ test('uploads a file in parts to signed URLs and completes with the ETags', asyn
 test('a rejected key says where to make a new one', async () => {
   const fake = (async () => new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })) as typeof fetch;
   await assert.rejects(new PostPilotClient({ url: 'https://pp.example', apiKey: 'bad' }, fake).channels(), /External API access/);
+});
+
+test('a trial reel stops unless PostPilot kept the trial choice', () => {
+  const remote = { id: 'p1', status: 'draft' };
+  assert.throws(() => confirmTrial(remote, 'performance'), /did not keep the trial reel choice/);
+  assert.throws(() => confirmTrial({ ...remote, instagramTrial: null }, 'manual'), /did not keep/);
+  assert.throws(() => confirmTrial({ ...remote, instagramTrial: 'performance' }, 'manual'), /did not keep/);
+  assert.doesNotThrow(() => confirmTrial({ ...remote, instagramTrial: 'manual' }, 'manual'));
+  assert.doesNotThrow(() => confirmTrial(remote, undefined));
 });
