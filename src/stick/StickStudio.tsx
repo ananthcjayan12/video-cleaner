@@ -18,9 +18,15 @@ import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from '
  * Both end in the same pipeline: captions + AI scene plan (background) -> render -> edit & render again.
  */
 
+/** How long each talking-face moment is (owner, 2026-12-09: as short as possible so nobody notices the AI face). */
+type FaceLength = 'shortest' | 'short';
+const FACE_SECONDS: Record<FaceLength, (photoFirst: boolean) => { minSec: number; maxSec: number }> = {
+  shortest: () => ({ minSec: 1.2, maxSec: 2 }),
+  short: (photoFirst) => (photoFirst ? { minSec: 2, maxSec: 3.2 } : { minSec: 1.5, maxSec: 2.6 }),
+};
 type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
   /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
-  myFace?: string; faces?: number; sticks?: number; pictures?: boolean; guide?: boolean;
+  myFace?: string; faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; guide?: boolean;
   /** Started from a content plan topic: marked "Making" (with its reel) when the reel starts. */
   planItem?: { account: string; id: string };
   /** The owner's own clips/photos for the hybrid reel; note = where to use it ('' = the director decides). */
@@ -221,7 +227,7 @@ export function StickStudio() {
   const startHybrid = () => act('Starting the reel…', async () => {
     if (!flow.narrationJobId) return;
     const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
-      hybrid: { talking: { count: flow.faces ?? faceDefault }, broll: { on: flow.pictures ?? true }, stick: { maxScenes: flow.sticks ?? stickDefault } },
+      hybrid: { talking: { count: flow.faces ?? faceDefault, ...FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst) }, broll: { on: flow.pictures ?? true }, stick: { maxScenes: flow.sticks ?? stickDefault } },
       media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director), guide: flow.guide === true ? true : flow.guide === false ? false : 'auto' });
     markPlanned(id);
     const keep: Flow = { concept: '', seconds: flow.seconds };
@@ -490,10 +496,14 @@ export function StickStudio() {
               {flow.myFace ? (
                 <section className="pr-card pr-options">
                   <strong>What goes in the reel</strong>
-                  <small className="muted">{photoFirst ? 'It opens on a strong photo. Your face 2-3 s each time (about 10-15 s in all); the rest is realistic photos.' : 'It always opens with a stick-figure scene as the hook.'}</small>
+                  <small className="muted">{photoFirst ? 'It opens on a strong photo; the rest is realistic photos with your face a few short times.' : 'It always opens with a stick-figure scene as the hook.'}</small>
                   <div className="pr-field">Your talking face<div className="pr-chips">
                     {(photoFirst ? [4, 5, 6] : [2, 3, 4, 6]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.faces ?? faceDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ faces: n })}>{n} short times</button>)}
                   </div></div>
+                  <div className="pr-field">Each face moment<div className="pr-chips">
+                    {(['shortest', 'short'] as const).map((id) => { const { minSec, maxSec } = FACE_SECONDS[id](photoFirst); return (
+                      <button key={id} type="button" className={`pr-chip${(flow.faceLength ?? 'shortest') === id ? ' on' : ''}`} onClick={() => setFlow({ faceLength: id })}>{id === 'shortest' ? 'Shortest' : 'Short'} · {minSec}–{maxSec} s</button>); })}
+                  </div><small className="muted">Shorter face moments make the AI face harder to notice. About {Math.round((flow.faces ?? faceDefault) * FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst).maxSec)} s of face at most.</small></div>
                   <div className="pr-field">{photoFirst ? 'Stick-figure scenes (rare)' : 'Stick-figure scenes (with the hook)'}<div className="pr-chips">
                     {(photoFirst ? [0, 1] : [1, 2, 3, 5]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? stickDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n === 0 ? 'None' : n}</button>)}
                   </div></div>

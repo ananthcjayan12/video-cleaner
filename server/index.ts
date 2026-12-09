@@ -4510,9 +4510,11 @@ app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
   const project = existing ?? await newProjectFrom([await withDuration(upload.file, media)], ctx.workspace.id, title || undefined);
   const context = await projectUsageContext(project);
   const raw = (req.body?.hybrid && typeof req.body.hybrid === 'object' ? req.body.hybrid : {}) as Record<string, Record<string, unknown>>;
-  // Photo-first accounts (Pooja): face moments of 2-3.2 s (4-6 of them = about 10-15 s), no stick hook, at most 1 stick scene.
+  // Photo-first accounts (Pooja): face moments of 2-3.2 s unless the app asks for a length ("Each face moment",
+  // owner 2026-12-09: shortest by default), no stick hook, at most 1 stick scene.
   const photoFirst = studio.hybridStyle === 'photo';
-  const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(raw.talking ?? {}), look: studio.faceLook, ...(photoFirst ? { minSec: 2, maxSec: 3.2 } : {}) },
+  const asked = raw.talking?.minSec !== undefined || raw.talking?.maxSec !== undefined;
+  const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(photoFirst && !asked ? { minSec: 2, maxSec: 3.2 } : {}), ...(raw.talking ?? {}), look: studio.faceLook },
     ...(photoFirst ? { stick: { ...(raw.stick ?? {}), hook: false, maxScenes: Math.min(1, Number(raw.stick?.maxScenes ?? 0) || 0) } } : {}) });
   const own = await ownMediaFor(project, req.body?.media);
   await saveDirectorFromBody(project, req.body?.director ?? { notes: '' }); // pressing again with no notes clears old ones
