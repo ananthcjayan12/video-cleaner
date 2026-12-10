@@ -177,7 +177,8 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (pathname === '/api/push/key' && method === 'GET') return { allowed: true };
   if ((pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe') && method === 'POST') return { allowed: true };
   if (pathname === '/api/uploads' && method === 'POST') return { allowed: true };
-  if (pathname === '/api/instagram/connect' && method === 'POST') return { allowed: true };
+  if ((pathname === '/api/instagram/connect' || pathname === '/api/youtube/connect') && method === 'POST') return { allowed: true };
+  if (pathname === '/api/social' && method === 'GET') return { allowed: true }; // Posts tab (the server keeps a member to their own account)
   if (/^\/api\/uploads\/[^/]+$/.test(pathname) && (method === 'GET' || method === 'PUT')) return { allowed: true };
   if (pathname === '/api/projects' && method === 'GET') return { allowed: true };
   if (pathname === '/api/director/voice-note' && method === 'POST') return { allowed: true }; // "Tell the director" voice note
@@ -197,7 +198,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
     || (/^\/auto\/(feedback|feedback\/apply|scenes\/redo)$/.test(rest) && method === 'POST') // "Tell us what to change", "Redo scenes" (the server checks the account's redo switch)
     || (/^\/auto\/scenes(\/[a-z0-9-]+\/thumb)?$/i.test(rest) && method === 'GET')
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
-    || (rest === '/instagram' && (method === 'GET' || method === 'POST')) || (rest === '/instagram/cancel' && method === 'POST')
+    || (/^\/(instagram|youtube)$/.test(rest) && (method === 'GET' || method === 'POST')) || (/^\/(instagram|youtube)\/cancel$/.test(rest) && method === 'POST')
     || (/^\/exports\/[^/]+$/.test(rest) && method === 'GET')
     || (rest === '/guide.pdf' && method === 'GET')
     || (/^\/stick(\/[a-z-]+(\/[^/]+)?)?$/.test(rest) && ['GET', 'PUT', 'POST', 'DELETE'].includes(method));

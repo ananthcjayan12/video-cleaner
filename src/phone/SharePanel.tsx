@@ -22,6 +22,7 @@ export const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffse
 const defaultSlot = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(19, 0, 0, 0); return localInput(d); };
 const ACTIVE = ['uploading', 'scheduled', 'publishing', 'published', 'partial'];
 const MOVING = ['uploading', 'publishing', 'scheduled'];
+const NO_YOUTUBE: YouTubeState = { channel: null, configured: false, post: null, quota: null, defaultTitle: '' };
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** "YouTube today: 4 of 6 uploads left" (the Google project's limit, shared by every account). */
@@ -49,7 +50,8 @@ export function SharePanel({ id, me, workspaceId, beforePost, onToast, onPosted 
 
   const load = () => Promise.all([
     api.instagram(id).then((s) => { setIg(s); return s; }).catch(() => null),
-    api.youtube(id).then((s) => { setYt(s); return s; }).catch(() => null),
+    // If YouTube can't be read, Instagram still shows (a failed YouTube call once hid the whole card).
+    api.youtube(id).then((s) => { setYt(s); return s; }).catch(() => { setYt((s) => s ?? NO_YOUTUBE); return null; }),
   ]);
   useEffect(() => {
     let cancelled = false;
@@ -147,10 +149,10 @@ export function SharePanel({ id, me, workspaceId, beforePost, onToast, onPosted 
 
   return (
     <>
-      {(anyOpen || !ig.channel || !yt.channel) && (
+      {(anyOpen || !ig.channel || (yt.configured && !yt.channel)) && (
         <div className="pr-card pr-postit">
           <span className="pr-label">Post it</span>
-          <div className="pr-pick">{tile('instagram')}{tile('youtube')}</div>
+          <div className="pr-pick">{tile('instagram')}{yt.configured && tile('youtube')}</div>
           {(pickIg || pickYt) && <>
             <label className="pr-sub" htmlFor={`post-when-${id}`}>When</label>
             <input id={`post-when-${id}`} className="pr-input" type="datetime-local" value={slot} min={localInput(new Date(Date.now() + 5 * 60000))} onChange={(e) => setSlot(e.target.value)} disabled={Boolean(busy)} />

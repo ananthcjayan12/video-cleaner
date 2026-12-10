@@ -32,6 +32,12 @@ test('customers may schedule their own reels on Instagram', () => {
   assert.equal(memberRoute('DELETE', '/api/projects/abc/instagram').allowed, false);
   assert.equal(memberRoute('PUT', '/api/settings').allowed, false);
   assert.equal(memberRoute('POST', '/api/instagram/connect').allowed, true, 'customers connect their own Instagram');
+  assert.deepEqual(memberRoute('GET', '/api/projects/abc/youtube'), { allowed: true, projectId: 'abc' }, 'the Post it card needs both, or it shows nothing');
+  assert.deepEqual(memberRoute('POST', '/api/projects/abc/youtube'), { allowed: true, projectId: 'abc' });
+  assert.deepEqual(memberRoute('POST', '/api/projects/abc/youtube/cancel'), { allowed: true, projectId: 'abc' });
+  assert.equal(memberRoute('DELETE', '/api/projects/abc/youtube').allowed, false);
+  assert.equal(memberRoute('POST', '/api/youtube/connect').allowed, true, 'customers connect their own YouTube');
+  assert.equal(memberRoute('GET', '/api/social').allowed, true, 'Posts tab');
   assert.equal(memberRoute('POST', '/api/postpilot/pair').allowed, false, 'only the owner connects PostPilot');
 });
 
