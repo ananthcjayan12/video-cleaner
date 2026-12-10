@@ -52,8 +52,19 @@ export function recipients(all: PushSubscriber[], workspaceId: string, failure =
 /** Best effort: a phone that is off or unsubscribed must never break a reel. Dead subscriptions are removed. */
 /** Returns how many phones it was sent to (0 when nobody on the account turned notifications on). */
 export async function notify(workspaceId: string, message: PushMessage, failure = false): Promise<number> {
+  return sendTo((all) => recipients(all, workspaceId, failure), message);
+}
+/** Who hears about a shared reel's script: the login that shared it, and that account's logins. */
+export function shareRecipients(all: PushSubscriber[], username: string, workspaceId: string) {
+  const seen = new Set<string>();
+  return all.filter((s) => (s.username === username || (s.role === 'member' && s.workspaceId === workspaceId)) && !seen.has(s.subscription.endpoint) && Boolean(seen.add(s.subscription.endpoint)));
+}
+export async function notifyShare(username: string, workspaceId: string, message: PushMessage): Promise<number> {
+  return sendTo((all) => shareRecipients(all, username, workspaceId), message);
+}
+async function sendTo(pick: (all: PushSubscriber[]) => PushSubscriber[], message: PushMessage): Promise<number> {
   try {
-    const keys = await vapidKeys(); const targets = recipients(await loadSubscribers(), workspaceId, failure);
+    const keys = await vapidKeys(); const targets = pick(await loadSubscribers());
     await Promise.all(targets.map(async (target) => {
       try {
         await webpush.sendNotification(target.subscription, JSON.stringify(message), { vapidDetails: { subject: SUBJECT, ...keys }, TTL: 24 * 3600, urgency: 'high' });

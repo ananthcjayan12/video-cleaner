@@ -51,10 +51,13 @@ const planFrom = (value: string | null) => { const m = value?.match(/^([\w-]{1,6
 const wordsOf = (lines: string[]) => lines.join(' ').split(/\s+/).filter(Boolean).length;
 
 export function StickStudio() {
+  // Read before the address is tidied below (it drops ?link=), so a shared link is still read straight away.
+  const openedWithLink = useRef(Boolean(new URLSearchParams(window.location.search).get('link')));
   const [info, setInfo] = useState<StudioInfo | null>(null);
   const [flow, setFlowState] = useState<Flow>(() => {
     const params = new URLSearchParams(window.location.search); const shared = params.get('link'); const start = startFrom(params.get('start'));
-    if (shared) return { concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared };
+    // A shared reel link; with start=myface:<account> it becomes a face + voice reel of that account (the iPhone shortcut).
+    if (shared) return { concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared, ...(start?.myFace ? { myFace: start.myFace } : {}) };
     const planned = planFrom(params.get('plan'));
     if (planned) { const next: Flow = { concept: '', seconds: loadFlow().seconds, mode: 'idea', myFace: planned.account, planItem: planned }; localStorage.setItem(FLOW_KEY, JSON.stringify(next)); return next; }
     if (start) { const next: Flow = { concept: '', seconds: loadFlow().seconds, mode: 'idea', ...(start.myFace ? { myFace: start.myFace } : {}) }; localStorage.setItem(FLOW_KEY, JSON.stringify(next)); return next; }
@@ -71,7 +74,8 @@ export function StickStudio() {
     if (shared) {
       // Opened with ?link=… (e.g. from a phone shortcut): start a fresh "from a link" reel.
       localStorage.removeItem(PROJECT_KEY); localStorage.removeItem(AUTO_KEY);
-      localStorage.setItem(FLOW_KEY, JSON.stringify({ concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared }));
+      const face = startFrom(new URLSearchParams(window.location.search).get('start'))?.myFace;
+      localStorage.setItem(FLOW_KEY, JSON.stringify({ concept: '', seconds: loadFlow().seconds, mode: 'link', link: shared, ...(face ? { myFace: face } : {}) }));
       window.history.replaceState(null, '', '/?mode=stick-reel');
       return 'write';
     }
@@ -95,7 +99,7 @@ export function StickStudio() {
   const [narration, setNarration] = useState<NarrationJob | null>(null);
   const [voiceChoice, setVoiceChoice] = useState('');
   const [sourceStage, setSourceStage] = useState('');
-  const autoFetch = useRef(Boolean(new URLSearchParams(window.location.search).get('link')));
+  const autoFetch = useRef(openedWithLink.current);
 
   const setFlow = (patch: Partial<Flow>) => setFlowState((current) => { const next = { ...current, ...patch }; localStorage.setItem(FLOW_KEY, JSON.stringify(next)); return next; });
   const seconds = flow.seconds || info?.settings.scriptSeconds || 45;

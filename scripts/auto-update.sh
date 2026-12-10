@@ -8,6 +8,7 @@
 #
 # Settings: ~/.config/practireel-update.env (written by scripts/install-auto-update.sh)
 #   REPO=~/video-cleaner  SERVICE=video-cleaner  SCOPE=user|system  PORT=3001  BRANCH=main
+#   ALSO_RESTART="practireel-render-node"  (services that run from the same build, e.g. a render computer)
 # Log: ~/.video-cleaner/auto-update.log   Run now: systemctl --user start practireel-update.service
 set -uo pipefail
 # The whole script is one { } block: bash reads it all before running, so pulling a new copy of this file is safe.
@@ -93,6 +94,7 @@ rollback() {
 build || rollback "build failed"
 ctl restart "$SERVICE" || rollback "restart failed"
 answers || rollback "the app did not answer on port $PORT after the restart"
+for extra in ${ALSO_RESTART:-}; do ctl restart "$extra" && log "restarted $extra" || log "WARN: could not restart $extra"; done
 log "done: ${NEW:0:7} is live"
 exit 0
 }

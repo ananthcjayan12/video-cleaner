@@ -8,7 +8,8 @@ import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cu
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
-import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs } from './stick-source.js';
+import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
+import { createShareKey, findShareKey, firstLink, loadShares, saveShare, shareKeyFor, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
@@ -101,7 +102,7 @@ import { COVER_SECONDS, allowedCoverStyle, clinicCoverStyle, coverFile, coverReq
 const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
-import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
+import { addSubscriber, loadSubscribers, notify, notifyShare, removeSubscriber, vapidKeys } from './push.js';
 import { confirmTrial, hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats } from './postpilot.js';
 import { socialDashboard } from './social-dashboard.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
@@ -233,12 +234,16 @@ app.use('/api/node', express.json({ limit: '32mb' })); // batches of small files
 deployHookRoute(app, express);
 nodeRoutes(app, express);
 /** Home-screen app files (icon, manifest, service worker) must load before login. */
-const PUBLIC_FILES = /^\/(manifest\.webmanifest|sw\.js|icons\/[a-z0-9._-]+\.png|apple-touch-icon\.png)$/;
+const PUBLIC_FILES = /^\/(manifest\.webmanifest|sw\.js|icons\/[a-z0-9._-]+\.png|apple-touch-icon\.png|shortcuts\/[A-Za-z0-9._-]+\.shortcut)$/; // the shortcut file holds no key
+// The shortcut may send the link as plain text instead of JSON.
+app.use('/api/share', express.text({ type: 'text/*', limit: '64kb' }));
 const userOf = (res: express.Response) => res.locals.user as SessionUser;
 const isAdmin = (res: express.Response) => userOf(res)?.role === 'admin';
 const CONNECT_RETURNS = new Set(['/api/postpilot/paired', '/api/instagram/connected', '/api/youtube/connected']);
 app.use((req, res, next) => {
   if (req.path === '/login' || req.path === '/api/login' || PUBLIC_FILES.test(req.path) || req.path.startsWith('/api/node/')) return next();
+  // The iPhone shortcut: checked by its share key (POST /api/share), not the login.
+  if (req.method === 'POST' && req.path === '/api/share') return next();
   // Returns from PostPilot / Instagram: checked by their one-time state, not the login (the phone may come back in another browser).
   if (req.method === 'GET' && CONNECT_RETURNS.has(req.path)) return next();
   void (async () => {
@@ -3812,10 +3817,11 @@ const scriptFromBody = (value: unknown): StickScript | undefined => {
   return lines.length ? { title: String(input.title ?? '').slice(0, 80), lines } : undefined;
 };
 /** Ready scripts: written outside the app (e.g. by Claude in a session) and waiting at the script step, before the voice.
- *  Files in stick-studio/ready-scripts/<id>.json = { id, title, lines, myFace?, createdAt }. The owner/admins see all;
+ *  Files in stick-studio/ready-scripts/<id>.json = { id, title, lines, myFace?, createdAt, account?, source? } (account and source:
+ *  written from a shared reel, server/share.ts). The owner/admins see all;
  *  a member sees only the ones for its own account. Opening one in the studio removes it (the draft lives on the phone). */
 const readyScriptsDir = () => path.join(studioDir(), 'ready-scripts');
-type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string };
+type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; sharedBy?: string; source?: { url: string; platform: string; uploader: string } };
 async function readyScripts(res: express.Response) {
   await hydrateProjects(); const user = userOf(res); const names = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
   const all = (await Promise.all(names.filter((name) => /^[\w-]{1,64}\.json$/.test(name)).map((name) => fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null))))
@@ -3824,7 +3830,7 @@ async function readyScripts(res: express.Response) {
     // Opening one no longer removes it (owner, 2026-12-07: open, go back, and it was gone from every screen); it leaves
     // the list once a reel with its title exists.
     .filter((item) => { const made = [...projects.values()].some((project) => project.name.trim() === item.title.trim()); if (made) void fs.rm(path.join(readyScriptsDir(), `${item.id}.json`), { force: true }).catch(() => undefined); return !made; });
-  return all.filter((item) => user.role === 'admin' || item.myFace === user.workspaceId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return all.filter((item) => user.role === 'admin' || (item.account ?? item.myFace) === user.workspaceId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 // Content plan of an account (e.g. Ananthu's 50 reels): topics with corrections, video type and "Write script".
 // The owner passes ?as=<account>; a member always gets their own account (studioContext).
@@ -4003,6 +4009,94 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
   });
   res.status(202).json({ job: { ...job, abort: undefined } });
   void script.then((value) => { if (job.state === 'running') Object.assign(job, { state: 'ready', script: cinema ? { ...value, cinema: true } : value }); }, (error) => { if (job.state === 'running') Object.assign(job, { state: 'failed', error: job.abort?.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : String(error) }); });
+}));
+// ---- Share a reel from the phone (server/share.ts, iPhone shortcut): the script is written by itself and waits as
+// "Script to check". Reading and writing only (no reel credit, no render computer); at most 2 at a time.
+const SHORTCUT_FILE = 'Make-a-PractiReel.shortcut';
+const shareKeysFile = () => path.join(CONFIG_DIR, 'share-keys.json');
+const sharesDir = () => path.join(studioDir(), 'shares');
+const thinkingLane = new ThinkingLane();
+/** The studio a share works in: the same folders and settings as studioContext gives that account on the phone. */
+async function shareStudio(accountId: string, role: 'admin' | 'member'): Promise<StudioContext | null> {
+  if (accountId === PERSONAL_WORKSPACE.id) return role === 'admin' ? { workspace: await workspaceFor(PERSONAL_WORKSPACE.id), dir: studioDir() } : null;
+  const workspace = (await loadWorkspaces()).workspaces.find((w) => w.id === accountId);
+  if (!workspace || (role === 'member' && !workspace.stickReels)) return null;
+  return { workspace, account: { id: workspace.id, niche: workspace.niche }, dir: path.join(studioDir(), 'accounts', workspace.id.replace(/[^a-zA-Z0-9_-]/g, '')) };
+}
+async function runShare(share: Share) {
+  const save = () => saveShare(sharesDir(), share).catch(() => undefined);
+  const link = firstLink(share.input); const work = (dir: string) => path.join(dir, 'sources', `share-${share.id}`);
+  const ctx = await shareStudio(share.account, share.role);
+  if (!ctx) { Object.assign(share, { state: 'failed', stage: 'Failed', error: 'Making reels from a link is not on for this account.', finishedAt: new Date().toISOString() }); await save(); return; }
+  const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
+  // An account with a face + voice gets a face + voice reel, as the shortcut's ?start=myface:<account> link did.
+  const myFace = ctx.account && studio.faceLook ? ctx.account.id : undefined;
+  try {
+    await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, async () => {
+      let source: ReelSource | undefined;
+      if (link) {
+        if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
+        Object.assign(share, { state: 'reading', stage: 'Reading the reel…' }); await save();
+        source = await fetchReelSource({ input: link, workDir: work(ctx.dir), ffmpeg: settings.ffmpegBin, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', progress: (stage) => { share.stage = stage; } });
+      }
+      Object.assign(share, { state: 'writing', stage: 'Writing the script…' }); await save();
+      // Same writer and settings as "Write my version" on the phone (POST /api/stick/script with the source).
+      const concept = [link ? '' : share.input, share.notes ?? ''].filter(Boolean).join('\n\n').slice(0, 3000);
+      const script = await writeStickScript({ concept, seconds: studio.scriptSeconds || 45, sourceText: source ? sourceBrief(source) : undefined, jithu: isJithuStudio(ctx.account),
+        settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work') });
+      const ready = { id: `share-${share.id}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: share.account, createdAt: new Date().toISOString(), sharedBy: share.username,
+        ...(link ? { source: { url: source?.url || link, platform: source?.platform ?? '', uploader: source?.uploader ?? '' } } : {}) };
+      await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
+      Object.assign(share, { state: 'done', stage: 'Ready to check', readyId: ready.id, title: script.title, finishedAt: new Date().toISOString() }); await save();
+      const from = source?.uploader ? `From @${source.uploader.replace(/^@/, '')}'s reel` : link ? 'From the reel you shared' : 'From your idea';
+      void notifyShare(share.username, share.account, { title: 'Your script is ready to check', body: `${from}: ${script.title}`, url: `/?mode=stick-reel&ready=${encodeURIComponent(ready.id)}`, tag: `share-${share.id}` });
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    Object.assign(share, { state: 'failed', stage: 'Failed', error: reason.slice(0, 500), finishedAt: new Date().toISOString() }); await save();
+    console.warn(`[share] ${share.id}: ${reason.slice(0, 300)}`);
+    // Tapping it opens the same reel in the app, where the video can be uploaded instead of the link.
+    const retry = link ? `/?mode=stick-reel&link=${encodeURIComponent(link)}${myFace ? `&start=myface:${encodeURIComponent(myFace)}` : ''}` : '/#home';
+    void notifyShare(share.username, share.account, { title: link ? "Couldn't read that reel" : "Couldn't write that script", body: link ? 'Tap to try it in the app, or upload the video instead.' : 'Tap to try it in the app.', url: retry, tag: `share-${share.id}` });
+  } finally { if (link) void fs.rm(work(ctx.dir), { recursive: true, force: true }).catch(() => undefined); }
+}
+async function resumeShares() {
+  await sweepShares(sharesDir()).catch(() => undefined);
+  for (const share of await loadShares(sharesDir())) if (share.state !== 'done' && share.state !== 'failed') { share.state = 'waiting'; thinkingLane.add(() => runShare(share)); }
+}
+// The shortcut: checked by its share key, not the login. It answers with one line of text ("Show Result").
+app.post('/api/share', (req, res) => {
+  const reply = (status: number, text: string) => void res.status(status).type('text/plain; charset=utf-8').send(text);
+  void (async () => {
+    const key = await findShareKey(shareKeysFile(), req.get('authorization'));
+    if (!key) return reply(401, "This shortcut's key doesn't work any more. In PractiReel, open Me → Share from Instagram and make a new key.");
+    const { text, notes } = sharedText(req.body);
+    if (!text) return reply(400, 'Nothing was shared. Share a reel from Instagram, or copy its link and run the shortcut.');
+    if (sharesToday(await loadShares(sharesDir()), key.username, key.account) >= SHARES_PER_DAY) return reply(429, `That's ${SHARES_PER_DAY} shares today. Try again tomorrow.`);
+    const share: Share = { id: randomUUID(), account: key.account, username: key.username, role: key.role, input: text, ...(notes ? { notes } : {}), state: 'waiting', createdAt: new Date().toISOString() };
+    await saveShare(sharesDir(), share);
+    const ahead = thinkingLane.ahead(); thinkingLane.add(() => runShare(share));
+    const notifications = (await loadSubscribers()).some((s) => s.username === key.username || (s.role === 'member' && s.workspaceId === key.account));
+    reply(202, shareReply({ isLink: Boolean(firstLink(text)), ahead, notifications }));
+  })().catch((error) => reply(500, `Something went wrong: ${error instanceof Error ? error.message : String(error)}`));
+});
+/** Me → "Share from Instagram": this login's key for the account it works in, and its last shares. */
+async function shareOwner(req: express.Request, res: express.Response) {
+  const user = userOf(res); const ctx = await studioContext(res, req);
+  if (!ctx) throw Object.assign(new Error('Making reels from a link is not on for this account.'), { status: 403 });
+  return { username: user.username, role: user.role, account: ctx.workspace.id, accountName: ctx.workspace.name };
+}
+app.get('/api/share/setup', route(async (req, res) => {
+  const owner = await shareOwner(req, res); const key = await shareKeyFor(shareKeysFile(), owner.username, owner.account);
+  const shortcut = await fs.stat(path.join(REPO_DIR, 'public', 'shortcuts', SHORTCUT_FILE)).then(() => `/shortcuts/${SHORTCUT_FILE}`, () => null);
+  const recent = (await loadShares(sharesDir())).filter((share) => share.username === owner.username && share.account === owner.account).slice(-5).reverse()
+    .map(({ id, state, stage, title, error, readyId, createdAt }) => ({ id, state, stage, title, error, readyId, createdAt }));
+  res.json({ account: { id: owner.account, name: owner.accountName }, key: key ? { createdAt: key.createdAt, lastUsedAt: key.lastUsedAt } : null, shortcut, recent });
+}));
+app.post('/api/share/setup', route(async (req, res) => {
+  const owner = await shareOwner(req, res);
+  const { key, record } = await createShareKey(shareKeysFile(), { username: owner.username, role: owner.role, account: owner.account });
+  res.status(201).json({ key, createdAt: record.createdAt });
 }));
 app.post('/api/stick/voice-preview', studioRoute(async (req, res, ctx) => {
   const settings = await resolvedSettings(); const studio = { ...await loadStudioSettings(ctx.account), ...(typeof req.body?.voice === 'string' && /^[A-Za-z]{2,30}$/.test(req.body.voice) ? { voice: req.body.voice } : {}), ...(typeof req.body?.voiceStyle === 'string' && req.body.voiceStyle.trim() ? { voiceStyle: req.body.voiceStyle.trim().slice(0, 1200) } : {}) };
@@ -5636,7 +5730,7 @@ for (const project of projects.values()) {
 }
 // A second copy of the app (a test on another port) shares the projects folder and must not pick up the live app's reels.
 startRenicer(); // Linux: the programs the app starts run at a lower priority than the website (server/governor.ts)
-if (!process.env.VIDEO_CLEANER_NO_RESUME && !IS_NODE) { await resumeAutoJobs(); void backfillPhonePreviews(); }
+if (!process.env.VIDEO_CLEANER_NO_RESUME && !IS_NODE) { await resumeAutoJobs(); void backfillPhonePreviews(); void resumeShares().catch((error) => console.warn(`[share] resume: ${error}`)); }
 if (IS_NODE) startNodeAgent({ hubUrl: HUB_URL, token: NODE_TOKEN, roots: localRoots(), handlers: nodeHandlers, info: async () => {
   const settings = await resolvedSettings();
   const engines = await detectChromeBin() ? [...(settings.claudeBin ? ['claude'] : []), ...(settings.codexBin ? ['codex'] : [])] : [];

@@ -177,6 +177,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (pathname === '/api/push/key' && method === 'GET') return { allowed: true };
   if ((pathname === '/api/push/subscribe' || pathname === '/api/push/unsubscribe') && method === 'POST') return { allowed: true };
   if (pathname === '/api/uploads' && method === 'POST') return { allowed: true };
+  if (pathname === '/api/share/setup' && (method === 'GET' || method === 'POST')) return { allowed: true }; // Me → Share from Instagram (their own key)
   if ((pathname === '/api/instagram/connect' || pathname === '/api/youtube/connect') && method === 'POST') return { allowed: true };
   if (pathname === '/api/social' && method === 'GET') return { allowed: true }; // Posts tab (the server keeps a member to their own account)
   if (/^\/api\/uploads\/[^/]+$/.test(pathname) && (method === 'GET' || method === 'PUT')) return { allowed: true };

@@ -322,6 +322,10 @@ export type CutawaySwitches = { pixar: { on: boolean; share: number }; stick: { 
 export type SceneAction = 'animate' | 'picture' | 'still' | 'remove' | 'restore';
 /** One made scene of a finished reel ("Redo scenes"). */
 export type ReelScene = { id: string; kind: 'cartoon' | 'stick' | 'picture'; start?: number; end?: number; line: string; state: 'clip' | 'still' | 'picture' | 'removed'; actions: SceneAction[] };
+export type ShareSetup = {
+  account: { id: string; name: string }; key: { createdAt: string; lastUsedAt?: string } | null; shortcut: string | null;
+  recent: Array<{ id: string; state: 'waiting' | 'reading' | 'writing' | 'done' | 'failed'; stage?: string; title?: string; error?: string; readyId?: string; createdAt: string }>;
+};
 export type Workspace = { instagram?: string; youtube?: { channelId: string; title: string; handle?: string }; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
@@ -461,6 +465,9 @@ export const api = {
     `/api/content-plan/topics?${new URLSearchParams({ as: query.account, group: query.group, ...(query.cursor ? { cursor: query.cursor } : {}), ...(query.limit ? { limit: String(query.limit) } : {}) })}`),
   planAbout: (account: string) => request<Pick<ContentPlan, 'title' | 'goal' | 'sections' | 'scriptRules' | 'series'> & { labels: NonNullable<ContentPlan['labels']> }>(`/api/content-plan/about?as=${encodeURIComponent(account)}`),
   planItem: (account: string, id: string) => request<{ item: PlanItem }>(`/api/content-plan/items/${encodeURIComponent(id)}?as=${encodeURIComponent(account)}`),
+  /** Me → Share from Instagram: this login's share key for the account (the owner passes the account it is working in). */
+  shareSetup: (account?: string) => request<ShareSetup>(`/api/share/setup${account ? `?as=${encodeURIComponent(account)}` : ''}`),
+  makeShareKey: (account?: string) => request<{ key: string; createdAt: string }>(`/api/share/setup${account ? `?as=${encodeURIComponent(account)}` : ''}`, { method: 'POST' }),
   readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string }> }>('/api/stick/ready-scripts'),
   removeReadyScript: (id: string) => request<{ removed: boolean }>(`/api/stick/ready-scripts/${id}`, { method: 'DELETE' }),
   saveStudio: (settings: Partial<StickStudioSettings>) => request<{ settings: StickStudioSettings }>('/api/stick/studio', { method: 'PUT', body: JSON.stringify(settings) }),

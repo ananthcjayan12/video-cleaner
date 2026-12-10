@@ -923,3 +923,6 @@ body:has(.prx) { background: #F5F7F6; }
 .prx .ui-row.is-danger .ui-icon-tile { background: var(--red-soft); color: var(--red); }
 /* A row whose title is a button (it opens the row; a control sits at the end): no button padding. */
 .prx .ui-row-hit { min-height: 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; line-height: inherit; color: inherit; }
+/* Me → Share from Instagram: the share key (shown once) and the hand set-up steps. */
+.prx .ui-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--caption, 12px); font-weight: 600; overflow-wrap: anywhere; }
+.prx ol.ui-steps-text { display: grid; gap: var(--s8); padding-left: calc(var(--s12) + 1.2em); list-style: decimal; }

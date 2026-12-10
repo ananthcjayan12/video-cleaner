@@ -5,6 +5,7 @@ import { pushState, turnOffPush, turnOnPush, type PushState } from '../notify';
 import { Avatar, Button, IconTile, List, Pill, Ring, Row, Section, Sheet, Title, Toggle, TopBar } from '../ui/blocks';
 import { Icon, IgGlyph, YtGlyph } from '../ui/icons';
 import { credits, errorText, leaveV2, type PlanInfo } from './shared';
+import { ShareSheet } from './ShareV2';
 
 /** Me (E4): the account's connections, this month's reels, its look and plan, notifications, and the owner's tools. */
 type Props = { me: Me | null; account: string; workspace?: Workspace; plan?: PlanInfo; onToast: (text: string) => void };
@@ -27,6 +28,8 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
     return () => { live = false; };
   }, [account, owner]);
   const [lookOpen, setLookOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const canShare = owner || Boolean(me?.workspace?.stickReels);
 
   async function togglePush() {
     try {
@@ -64,8 +67,9 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
             : <Row lead={<Ring percent={100}>{money.used}</Ring>} title={`${money.used} reel${money.used === 1 ? '' : 's'} this month`} sub="No monthly limit" />}
         </List>
       </Section>
-      {(workspace?.look || plan) && <Section title="YOUR REELS">
+      {(workspace?.look || plan || canShare) && <Section title="YOUR REELS">
         <List className="ui-list-compact-controls">
+          {canShare && <Row lead={<IgGlyph />} title="Share from Instagram" sub="Share a reel, get your own script" className="ui-row-wrap" onClick={() => setShareOpen(true)} />}
           {workspace?.look && <Row title="Your look" setting={<span className="ui-color-samples" aria-label={`${workspace.look.label}, ${workspace.look.font}`}><i style={{ background: workspace.look.accent }} /><i style={{ background: workspace.look.highlight }} /><i style={{ background: workspace.look.coverHighlight }} />Aa</span>} onClick={() => setLookOpen(true)} />}
           {plan && <Row title="Your plan" setting={`${plan.done} of ${plan.total} posted`} href={`#plan-${encodeURIComponent(plan.account)}`} />}
         </List>
@@ -87,6 +91,7 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
       </Section>}
       <Button kind="danger" onClick={() => void fetch('/api/logout', { method: 'POST' }).then(() => window.location.replace('/login'))}>Log out</Button>
     </div>
+    {shareOpen && <ShareSheet account={account} onClose={() => setShareOpen(false)} onToast={onToast} />}
     {lookOpen && workspace?.look && <Sheet title="Your look" onClose={() => setLookOpen(false)}>
       <LookPreview look={workspace.look} />
     </Sheet>}
