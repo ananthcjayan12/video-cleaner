@@ -1,0 +1,130 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { api, type Idea, type Me } from '../../api';
+import { Avatar, Button, List, Pill, Ring, Row, Sheet, TabBar, Toast, TopBar } from '../ui/blocks';
+import { HomeV2 } from './HomeV2';
+import { MakeSheet } from './MakeSheet';
+import { MeV2 } from './MeV2';
+import { PostsV2 } from './PostsV2';
+import { ReelsV2 } from './ReelsV2';
+import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript } from './shared';
+
+/**
+ * The v2 app frame (redesign 2026-12, Phase 1): tab bar Home · Reels · ⊕ Make · Posts · Me, the Make sheet and the
+ * owner's account switch. Routes come from PhoneApp, so every old screen (reel, cover, plan, new, accounts) still opens,
+ * inside the new tab bar. Reels load a page at a time (server/reel-list.ts), never the whole list.
+ */
+export type V2Route = 'home' | 'ideas' | 'reels' | 'posts' | 'profile' | 'accounts' | 'new' | 'reel' | 'cover' | 'plan';
+type Props = {
+  me: Me | null; route: V2Route; ideas: { label: string; week: Idea[]; all: Idea[] } | null;
+  /** Goes up when something changed (a reel started, was deleted or moved on): the lists on screen reload. */
+  version: number;
+  toast: string; onToast: (text: string) => void; onChanged: () => void;
+  onUpload: () => void; onUploadWithClips: () => void; onNarration: () => void; oldPage: React.ReactElement;
+};
+
+export function ShellV2({ me, route: asked, version, ideas, toast, onToast, onChanged, onUpload, onUploadWithClips, onNarration, oldPage }: Props) {
+  const owner = me?.role === 'admin';
+  const route: V2Route = asked === 'accounts' && !owner ? 'home' : asked;
+  const stick = owner || Boolean(me?.workspace?.stickReels);
+  const [faces, setFaces] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [plans, setPlans] = useState<Record<string, PlanInfo> | null>(null);
+  useEffect(() => {
+    setFaces(null); setPlans(null); // `stick` turns true once the login is known: start again so no page uses half-loaded accounts
+    if (stick) void api.studio().then((info) => setFaces(info.faceVoiceAccounts ?? [])).catch(() => setFaces([])); else setFaces([]);
+  }, [stick]);
+  useEffect(() => {
+    if (!faces) return;
+    void Promise.all(faces.map((face) => api.contentPlan(face.id).then(({ plan, account, videoTypes }) => plan ? [face.id, planInfo(account, plan, videoTypes)] as const : null).catch(() => null)))
+      .then((rows) => setPlans(Object.fromEntries(rows.filter((row): row is NonNullable<typeof row> => Boolean(row)))));
+  }, [faces]);
+  const [allScripts, setScripts] = useState<ReadyScript[]>([]);
+  useEffect(() => { if (stick) void api.readyScripts().then((r) => setScripts(r.scripts)).catch(() => undefined); }, [stick]);
+
+  // Which account Home, Reels, Posts and Me show. Owners pick it (kept on this phone); the first face + voice account with a plan by default.
+  const [chosen, setChosen] = useState(() => { try { return window.localStorage.getItem('pr-account') ?? ''; } catch { return ''; } });
+  const known = (id: string) => Boolean(me?.workspaces?.some((w) => w.id === id));
+  // Default: the owner's own face + voice account (same name as the login), else the first one with a plan.
+  const fallback = faces?.find((f) => f.id === me?.username && known(f.id))?.id ?? faces?.find((f) => plans?.[f.id] && known(f.id))?.id ?? faces?.find((f) => known(f.id))?.id ?? 'personal';
+  const picked = Boolean(chosen && known(chosen));
+  const account = owner ? (picked ? chosen : fallback) : me?.workspace?.id ?? '';
+  // Wait for the face accounts and plans before showing a page, so Home does not jump from one account to another.
+  const ready = Boolean(me) && (!owner || picked || (faces !== null && plans !== null));
+  const choose = (id: string) => { try { window.localStorage.setItem('pr-account', id); } catch { /* private mode */ } setChosen(id); };
+  const workspace = accountOf(me, account);
+  const faceAccount = faces?.find((f) => f.id === account)?.id;
+  const plan = faceAccount ? plans?.[faceAccount] : undefined;
+
+  const scripts = useMemo(() => owner ? allScripts.filter((s) => !s.myFace || s.myFace === account) : allScripts, [allScripts, owner, account]);
+  // The first 3 reels that need the user, plus the count of every group: Home, the Reels chips and the tab badge.
+  // Refreshed every 5 s while a reel is being made or waits for the user (as the old app did), only this small page.
+  const [summaryPoll, setSummaryPoll] = useState(0);
+  const summary = useReelList(account, 'needs', { limit: 3, version, skip: !ready, poll: summaryPoll });
+  const busyNow = Boolean(summary.counts?.making) || Boolean(summary.items?.some((p) => p.reel?.state === 'review'));
+  useEffect(() => { setSummaryPoll(busyNow && ['home', 'reels', 'ideas'].includes(route) ? 5000 : 0); }, [busyNow, route]);
+  const needsCount = (summary.counts?.needs ?? 0) + scripts.length;
+  // Back on Home or Reels (from a reel, say): the counts and first rows may have moved on.
+  const refreshSummary = useRef(summary.reload); refreshSummary.current = summary.reload;
+  const lastRoute = useRef(route);
+  useEffect(() => {
+    const from = lastRoute.current; lastRoute.current = route;
+    if (from !== route && ready && ['home', 'reels', 'ideas'].includes(route)) void refreshSummary.current();
+  }, [route, ready]);
+  const money = credits(workspace);
+  const disabled = !owner && money.left === 0;
+
+  const [makeOpen, setMakeOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  useEffect(() => { setMakeOpen(false); setAccountOpen(false); }, [route]);
+  const switchable = owner && (me?.workspaces?.length ?? 0) > 1;
+  const accountButton = owner ? <AccountButton name={workspace?.name ?? 'Account'} onClick={switchable ? () => setAccountOpen(true) : undefined} /> : null;
+  const ring = money.limit
+    ? <Ring percent={(money.left! / money.limit) * 100} label={`${money.left} of ${money.limit} reels left this month`}>{money.left} left</Ring>
+    : <Ring percent={100} label={`${money.used} reels this month, no monthly limit`}>{money.used} made</Ring>;
+  const top = <TopBar className={owner ? 'is-account' : 'is-brand'}>{owner ? accountButton : <Brand />}{ring}</TopBar>;
+
+  let page: React.ReactNode = null;
+  if (!ready && ['home', 'ideas', 'reels', 'posts', 'profile'].includes(route)) page = <div className="ui-content"><Loading /></div>;
+  else if (route === 'home' || route === 'ideas') page = <HomeV2 me={me} account={account} workspace={workspace} top={top} plan={plan} faceAccount={faceAccount} ideas={ideas} scripts={scripts}
+    needs={summary.items} counts={summary.counts} version={version} disabled={disabled} onMake={() => setMakeOpen(true)} onToast={onToast} />;
+  else if (route === 'reels') page = <ReelsV2 top={top} account={account} version={version} counts={summary.counts} scripts={scripts} onMake={() => setMakeOpen(true)} onChanged={onChanged} onToast={onToast} />;
+  else if (route === 'posts') page = <PostsV2 me={me} account={account} accountButton={accountButton} onToast={onToast} />;
+  else if (route === 'profile') page = <MeV2 me={me} account={account} workspace={workspace} plan={plan} onToast={onToast} />;
+
+  const tab = route === 'reel' || route === 'cover' ? 'reels' : route === 'accounts' ? 'profile' : route === 'new' || route === 'plan' || route === 'ideas' ? 'home' : route;
+  const sheetOpen = makeOpen || accountOpen;
+  const chrome = <>
+    <TabBar tabs={[
+      { id: 'home', label: 'Home', icon: 'home', href: '#home', current: tab === 'home' && !makeOpen },
+      { id: 'reels', label: 'Reels', icon: 'film', href: '#reels', current: tab === 'reels' && !makeOpen, badge: needsCount },
+      { id: 'make', label: 'Make', icon: 'plus', make: true, onClick: () => setMakeOpen(true), current: makeOpen },
+      { id: 'posts', label: 'Posts', icon: 'chart', href: '#posts', current: tab === 'posts' && !makeOpen },
+      { id: 'profile', label: 'Me', icon: 'user', href: '#profile', current: tab === 'profile' && !makeOpen },
+    ]} />
+    {makeOpen && <MakeSheet faceAccount={faceAccount} stick={stick} plan={plan} disabled={disabled} onClose={() => setMakeOpen(false)}
+      onUpload={onUpload} onUploadWithClips={onUploadWithClips} onNarration={onNarration} />}
+    {accountOpen && <AccountSheet me={me} current={account} onPick={(id) => { choose(id); setAccountOpen(false); }} onClose={() => setAccountOpen(false)} />}
+    {toast && <Toast text={toast} />}
+  </>;
+
+  if (!page) return <><div className="pr">{oldPage}</div><div className="prx">{chrome}</div></>;
+  return <div className="prx prx-page"><main className="ui-page" inert={sheetOpen}>{page}</main>{chrome}</div>;
+}
+
+/** Switch account (B5, owner only): every account, with what needs the owner there. */
+function AccountSheet({ me, current, onPick, onClose }: { me: Me | null; current: string; onPick: (id: string) => void; onClose: () => void }) {
+  // Only counts per account, asked for when the sheet opens.
+  const [counts, setCounts] = useState<Record<string, { reels: number; needs: number; turn: number; problem: number }> | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { void api.reelAccounts().then((r) => setCounts(r.accounts)).catch((err) => setError(errorText(err))); }, []);
+  return <Sheet title="Switch account" badge={<Pill status="owner" />} onClose={onClose}
+    footer={<Button href="/?view=console#overview" iconAfter="chevron">Add or manage accounts in Console</Button>}>
+    <List>{(me?.workspaces ?? []).map((w) => {
+      const entry = counts?.[w.id]; const needs = entry?.needs ?? 0;
+      const handle = w.instagram ? `@${w.instagram}` : 'Instagram not connected';
+      const sub = !counts ? handle : !entry?.reels ? 'No reels yet' : `${handle}${needs ? ` · ${needs} need${needs === 1 ? 's' : ''} you` : ''}`;
+      return <Row key={w.id} lead={<Avatar name={w.name} />} title={w.name} sub={sub} current={w.id === current} chevron={false} onClick={() => onPick(w.id)}
+        pill={entry?.problem ? <Pill status="problem" /> : entry?.turn ? <Pill status="turn" /> : undefined} />;
+    })}</List>
+    {error && <p className="ui-sheet-help">{error}</p>}
+  </Sheet>;
+}

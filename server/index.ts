@@ -1,4 +1,5 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
+import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { ANANTHU, POOJA, availablePoses, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
@@ -1347,6 +1348,38 @@ app.get('/api/projects', route(async (_req, res) => {
   const summaries = await Promise.all(visible.map(async (project) => ({ ...await summarizeProject(project, brollPlans.get(project.id)), workspaceId: projectWorkspaceId(project), postedAt: project.postedAt, reel: await reelStatus(project) })));
   summaries.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   res.json(summaries);
+}));
+/**
+ * The phone's reel list in pages (redesign v2, 2026-12-10): one account, slim rows, 20 at a time, with the count of
+ * each group. Lighter than /api/projects (no clips, media or picture-plan checks per reel), so long lists stay quick.
+ * Customers and account-bound admin logins always get their own account; the owner picks one with ?account=.
+ */
+const listedReel = async (project: Project): Promise<ListedReel> => {
+  const reel = await reelStatus(project);
+  return { id: project.id, name: project.name, workspaceId: projectWorkspaceId(project), createdAt: project.createdAt, updatedAt: project.updatedAt, postedAt: project.postedAt,
+    reel: reel ? { kind: 'kind' in reel ? reel.kind : undefined, state: reel.state, step: reel.step, queuePosition: 'queuePosition' in reel ? reel.queuePosition : undefined, finishedAt: 'finishedAt' in reel ? reel.finishedAt : undefined, coverUrl: reel.coverUrl } : null };
+};
+app.get('/api/reels', route(async (req, res) => {
+  await hydrateProjects(true); const user = userOf(res);
+  const everyAccount = user.role === 'admin' && !user.workspaceId;
+  const account = everyAccount ? (typeof req.query.account === 'string' && req.query.account ? req.query.account : PERSONAL_WORKSPACE.id) : user.workspaceId!;
+  const group = (REEL_GROUPS as readonly string[]).includes(String(req.query.group)) ? String(req.query.group) as ReelGroup : 'all';
+  const rows = await Promise.all([...projects.values()].filter((project) => projectWorkspaceId(project) === account).map(listedReel));
+  res.json(reelPage(rows, group, typeof req.query.cursor === 'string' ? req.query.cursor : undefined, Number(req.query.limit) || 20, Date.now()));
+}));
+/** The owner's account switch: how many reels each account has and how many need the owner. */
+app.get('/api/reels/accounts', route(async (_req, res) => {
+  const user = userOf(res);
+  if (user.role !== 'admin' || user.workspaceId) return void res.status(403).json({ error: 'Only the owner can see every account.' });
+  await hydrateProjects(true); const now = Date.now();
+  const rows = await Promise.all([...projects.values()].map(listedReel));
+  const accounts: Record<string, { reels: number; needs: number; turn: number; problem: number }> = {};
+  for (const row of rows) {
+    const entry = accounts[row.workspaceId] ??= { reels: 0, needs: 0, turn: 0, problem: 0 };
+    entry.reels += 1; if (needsYou(row, now)) entry.needs += 1;
+    const bucket = reelBucket(row); if (bucket === 'turn') entry.turn += 1; if (bucket === 'problem') entry.problem += 1;
+  }
+  res.json({ accounts });
 }));
 
 app.post('/api/projects/select', route(async (req, res) => {

@@ -9,7 +9,8 @@ import { StudioSettings } from './StudioSettings';
 import '../phone/phone.css';
 import './stick.css';
 import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from '../phone/DirectorNotes';
-import { CARD_MIX, CardMixField, type CardMix } from '../phone/FaceStyle';
+import { CardMixField } from '../phone/FaceStyle';
+import { FACE_SECONDS, hybridRequest, reelDefaults, type CardMix, type FaceLength } from '../reel-request';
 
 /**
  * Stick-figure reels in the PractiReel phone look. Two ways in:
@@ -20,11 +21,6 @@ import { CARD_MIX, CardMixField, type CardMix } from '../phone/FaceStyle';
  */
 
 /** How long each talking-face moment is (owner, 2026-12-09: as short as possible so nobody notices the AI face). */
-type FaceLength = 'shortest' | 'short';
-const FACE_SECONDS: Record<FaceLength, (photoFirst: boolean) => { minSec: number; maxSec: number }> = {
-  shortest: () => ({ minSec: 1.2, maxSec: 2 }),
-  short: (photoFirst) => (photoFirst ? { minSec: 2, maxSec: 3.2 } : { minSec: 1.5, maxSec: 2.6 }),
-};
 type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
   /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
   myFace?: string; faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; guide?: boolean;
@@ -227,16 +223,14 @@ export function StickStudio() {
 
   /** Photo-first accounts (Pooja, 2026-12-08): about 10-15 s of face, realistic photos for the rest, stick scenes rare. */
   const photoFirst = info?.settings.hybridStyle === 'photo';
-  const faceDefault = photoFirst ? 5 : 4; const stickDefault = photoFirst ? 0 : 3;
+  const { faces: faceDefault, sticks: stickDefault } = reelDefaults(photoFirst);
   /** "My face + my voice": the approved cloned voice -> hybrid AI reel; its progress shows in the reel page. */
   const startHybrid = () => act('Starting the reel…', async () => {
     if (!flow.narrationJobId) return;
     const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
-      // "None" (owner, 2026-12-10, Jithu and Ananthu): no AI face at all / no stick scenes, so it opens on a strong photo.
-      hybrid: { talking: { on: (flow.faces ?? faceDefault) > 0, count: Math.max(1, flow.faces ?? faceDefault), ...FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst) },
-        broll: { on: flow.pictures ?? true, faceBg: flow.faceBg ?? true, cardShare: CARD_MIX[flow.cards ?? 'few'].share },
-        stick: (flow.sticks ?? stickDefault) === 0 && !photoFirst ? { on: false, hook: false, maxScenes: 0 } : { maxScenes: flow.sticks ?? stickDefault } },
-      media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director), guide: flow.guide === true ? true : flow.guide === false ? false : 'auto' });
+      // The face, pictures, stick scenes and PDF guide come from src/reel-request.ts, shared with the redesigned screens.
+      ...hybridRequest(flow, photoFirst),
+      media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) });
     markPlanned(id);
     const keep: Flow = { concept: '', seconds: flow.seconds };
     localStorage.setItem(FLOW_KEY, JSON.stringify(keep)); setFlowState(keep);

@@ -1,0 +1,132 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type ContentPlan, type Me, type PlanItem, type VideoType, type Workspace } from '../../api';
+import { freshReady as freshAt, needsYou as needsAt, reelBucket, type ListedReel, type ReelCounts, type ReelGroup } from '../../../server/reel-list';
+import { Icon } from '../ui/icons';
+import { Avatar, IconTile, Media, type PillStatus } from '../ui/blocks';
+
+/** Shared helpers of the v2 screens (redesign 2026-12). Data and routes are the old app's; only the look is new. */
+export const go = (hash: string) => { window.location.hash = hash; };
+export const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+export function greeting() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
+
+/** v2 is opt-in: ?ui=v2 turns it on for this phone, ?ui=v1 turns it off. */
+export function wantsV2() {
+  try {
+    const ui = new URLSearchParams(window.location.search).get('ui');
+    if (ui === 'v2') window.localStorage.setItem('pr-ui', 'v2');
+    if (ui === 'v1') window.localStorage.removeItem('pr-ui');
+    return window.localStorage.getItem('pr-ui') === 'v2';
+  } catch { return false; }
+}
+export function leaveV2() { try { window.localStorage.removeItem('pr-ui'); } catch { /* private mode */ } window.location.replace('/?ui=v1'); }
+
+/** A content plan as Home, Make and Me use it: the next topic and how far along it is. */
+export type PlanInfo = { account: string; plan: ContentPlan; videoTypes: VideoType[]; next?: PlanItem; done: number; total: number };
+export function planInfo(account: string, plan: ContentPlan, videoTypes: VideoType[]): PlanInfo {
+  const numbered = plan.items.filter((item) => item.n);
+  return { account, plan, videoTypes, next: numbered.find((item) => item.status === 'todo'), done: numbered.filter((item) => item.status === 'posted').length, total: numbered.length };
+}
+
+export type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string };
+
+/** Credits of one account: "14 of 20 left", or no monthly limit. */
+export function credits(workspace?: Workspace) {
+  const limit = workspace?.limitThisMonth ?? workspace?.reelsPerMonth; const used = workspace?.reelsThisMonth ?? 0;
+  const left = limit ? Math.max(0, limit - used) : undefined;
+  const renews = new Date(); renews.setMonth(renews.getMonth() + 1, 1);
+  return { limit, used, left, renews: renews.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) };
+}
+
+/** Where a reel stands, in the kit's pills. The grouping rules are the server's (server/reel-list.ts), so counts and rows agree. */
+export function reelGroup(row: ListedReel): { group: ReturnType<typeof reelBucket>; pill: PillStatus; text: string } {
+  const group = reelBucket(row); const reel = row.reel;
+  if (group === 'posted') return { group, pill: 'posted', text: 'Posted' };
+  if (group === 'ready') return { group, pill: 'ready', text: 'Ready to post' };
+  if (group === 'turn') return { group, pill: 'turn', text: 'Your turn' };
+  if (group === 'making') return { group, pill: 'making', text: reel?.queuePosition ? 'In line' : 'Making' };
+  if (group === 'problem') return { group, pill: 'problem', text: 'Stopped' };
+  return { group, pill: 'draft', text: !reel ? 'Not started' : reel.state === 'stopped' ? 'Stopped' : 'Draft' };
+}
+export const freshReady = (row: ListedReel) => freshAt(row, Date.now());
+export const needsYou = (row: ListedReel) => needsAt(row, Date.now());
+/** Stick reels open in Stick Studio, every other reel in the phone reel screen (as today). */
+export const reelHref = (row: ListedReel) => row.reel?.kind === 'stick' ? `/?mode=stick-reel&project=${encodeURIComponent(row.id)}` : `#reel-${encodeURIComponent(row.id)}`;
+export const shortDay = (time: number | string) => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+/** The line under a reel's name. */
+export function reelSub(row: ListedReel) {
+  const reel = row.reel; const { group, text } = reelGroup(row);
+  if (group === 'making') return reel?.queuePosition ? `In line · ${reel.queuePosition} ahead` : reel?.step ?? 'Working…';
+  if (group === 'turn') return 'Check what stays';
+  if (group === 'ready') return `Made ${shortDay(reel?.finishedAt ?? row.updatedAt)}`;
+  if (group === 'problem') return 'The reel stopped. No reel was counted.';
+  if (group === 'draft') return `${reel?.kind === 'stick' ? 'Stick reel · ' : ''}${text.toLowerCase()} · ${shortDay(row.updatedAt)}`;
+  return shortDay(row.postedAt ?? row.updatedAt);
+}
+/** Cover thumb when the reel has one, else an icon tile that says what it is. */
+export function reelLead(row: ListedReel) {
+  const { group } = reelGroup(row);
+  if (group === 'making') return <IconTile spinner />;
+  if (row.reel?.coverUrl) return <Media src={row.reel.coverUrl} size="s" />;
+  return <IconTile name={group === 'problem' ? 'warning' : group === 'draft' ? 'doc' : 'film'} />;
+}
+
+/**
+ * One group of one account's reels, a page at a time (20 by default). `more()` adds the next page; a new `version`
+ * (something changed) or `poll` reloads what is on screen. Answers for an older account or group are dropped.
+ */
+export function useReelList(account: string, group: ReelGroup, { limit = 20, version = 0, poll = 0, skip = false } = {}) {
+  const [items, setItems] = useState<ListedReel[] | null>(null);
+  const [next, setNext] = useState<string | undefined>();
+  const [counts, setCounts] = useState<ReelCounts | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const key = `${account}|${group}|${limit}`;
+  const current = useRef(key); current.current = key;
+  const shown = useRef(0); shown.current = items?.length ?? 0;
+  const generation = useRef(0); // every reload starts a new one: a "more" page asked before it is dropped (no gaps)
+  const reload = useCallback(async (fresh: boolean) => {
+    const asked = key; generation.current += 1;
+    try {
+      // A reload keeps about as many reels on screen as were there (up to one big page).
+      const page = await api.reels({ account, group, limit: fresh ? limit : Math.min(50, Math.max(limit, shown.current)) });
+      if (current.current !== asked) return;
+      setItems(page.items); setNext(page.next); setCounts(page.counts); setError('');
+    } catch (err) { if (current.current === asked) setError(errorText(err)); }
+  }, [account, group, limit, key]);
+  useEffect(() => { if (skip) return; setItems(null); setNext(undefined); void reload(true); }, [reload, skip]);
+  const reloadNow = useRef(reload); reloadNow.current = reload;
+  const seenVersion = useRef(version); // a list that just mounted has loaded already; only later changes reload it
+  useEffect(() => { if (version === seenVersion.current) return; seenVersion.current = version; if (!skip) void reloadNow.current(false); }, [version, skip]);
+  useEffect(() => { if (skip || !poll) return; const timer = window.setInterval(() => void reload(false), poll); return () => window.clearInterval(timer); }, [poll, reload, skip]);
+  const busy = useRef(false);
+  const more = useCallback(async () => {
+    if (!next || busy.current) return;
+    const asked = key; const started = generation.current; busy.current = true; setLoading(true);
+    try {
+      const page = await api.reels({ account, group, cursor: next, limit });
+      if (current.current !== asked || generation.current !== started) return;
+      setItems((list) => { const seen = new Set((list ?? []).map((row) => row.id)); return [...(list ?? []), ...page.items.filter((row) => !seen.has(row.id))]; });
+      setNext(page.next); setCounts(page.counts);
+    } catch (err) { if (current.current === asked) setError(errorText(err)); }
+    finally { busy.current = false; setLoading(false); }
+  }, [account, group, key, limit, next]);
+  return { items, next, counts, loading, error, more, reload: () => reload(false) };
+}
+
+/** Top-bar account button. Owners with several accounts get the ▾ and the switch sheet. */
+export function AccountButton({ name, onClick }: { name: string; onClick?: () => void }) {
+  if (!onClick) return <span className="ui-btn quiet"><Avatar name={name} />{name}</span>;
+  return <button type="button" className="ui-btn quiet" onClick={onClick} aria-haspopup="dialog"><Avatar name={name} />{name}<Icon name="down" /></button>;
+}
+export function Brand() {
+  return <a className="ui-btn quiet" href="#home"><img src="/icons/icon-192.png" alt="" />PractiReel</a>;
+}
+
+/** The account a screen shows: owners pick it (kept on this phone), customers have their own. */
+export function accountOf(me: Me | null, chosen: string): Workspace | undefined {
+  if (me?.role === 'member') return me.workspace;
+  return me?.workspaces?.find((w) => w.id === chosen) ?? me?.workspaces?.find((w) => w.id === 'personal');
+}
+
+export function Loading({ text = 'Loading…' }: { text?: string }) { return <p className="ui-page-note" role="status">{text}</p>; }

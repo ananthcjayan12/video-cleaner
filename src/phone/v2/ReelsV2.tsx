@@ -1,0 +1,73 @@
+import React, { useState } from 'react';
+import { api } from '../../api';
+import type { ListedReel, ReelCounts, ReelGroup } from '../../../server/reel-list';
+import { Button, Chips, Confirm, Empty, IconTile, List, LoadMore, Notice, Pill, Row, Title } from '../ui/blocks';
+import { errorText, Loading, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type ReadyScript } from './shared';
+
+/**
+ * Reels (E1): everything being made, one group at a time, 20 reels a page; the next page loads as you scroll.
+ * Taps go where the old Reels page sent them; delete sits behind ⋯ and asks first, with the old wording.
+ */
+type Filter = Exclude<ReelGroup, 'posted'>;
+type Props = { top: React.ReactNode; account: string; version: number; counts: ReelCounts | null; scripts: ReadyScript[]; onMake: () => void; onChanged: () => void; onToast: (text: string) => void };
+const LABEL: Record<Filter, string> = { needs: 'Needs you', making: 'Making', ready: 'Ready', drafts: 'Drafts', all: 'All' };
+
+export function ReelsV2({ top, account, version, counts: shared, scripts, onMake, onChanged, onToast }: Props) {
+  const [picked, setPicked] = useState<Filter | null>(null);
+  // The frame already knows the counts, so the default chip is "Needs you" only when something needs you.
+  const needsCount = (shared?.needs ?? 0) + scripts.length;
+  const filter: Filter = picked ?? (needsCount ? 'needs' : 'all');
+  const list = useReelList(account, filter, { version, skip: !shared, poll: (shared?.making ?? 0) > 0 ? 5000 : 0 });
+  const counts = list.counts ?? shared;
+  const [asking, setAsking] = useState<ListedReel | null>(null);
+  const [busy, setBusy] = useState('');
+
+  async function remove(row: ListedReel) {
+    setBusy('Deleting…');
+    try { await api.deleteProject(row.id); onToast('Reel deleted'); setAsking(null); onChanged(); }
+    catch (err) { onToast(errorText(err)); }
+    finally { setBusy(''); }
+  }
+
+  const row = (item: ListedReel) => {
+    const { group, pill, text } = reelGroup(item); const href = reelHref(item);
+    const trail = group === 'ready' ? <Button kind="secondary" small href={href}>Post</Button>
+      : group === 'turn' ? <Button kind="secondary" small href={href}>Check</Button>
+        : group === 'problem' ? <Button kind="secondary" small href={href}>Open</Button>
+          : group === 'making' ? undefined : <Button icon="more" label={`More actions for ${item.name}`} onClick={() => setAsking(item)} />;
+    return <Row key={item.id} lead={reelLead(item)} title={item.name} sub={reelSub(item)} pill={<Pill status={pill}>{text}</Pill>} href={href} trail={trail} />;
+  };
+  const scriptRows = filter === 'needs' || filter === 'all' ? scripts.map((s) => <Row key={s.id} lead={<IconTile name="doc" />} title={s.title} sub={`${s.lines.length} lines · written ${shortDay(s.createdAt)}`} pill={<Pill status="script" />}
+    href={`/?mode=stick-reel&ready=${encodeURIComponent(s.id)}`} trail={<Button kind="secondary" small href={`/?mode=stick-reel&ready=${encodeURIComponent(s.id)}`}>Check</Button>} />) : [];
+
+  const empty = counts !== null && counts.all === 0 && !scripts.length;
+  const left = list.next && counts ? (filter === 'all' ? counts.all : counts[filter]) - (list.items?.length ?? 0) : 0;
+  let body: React.ReactNode;
+  if (!counts || (!list.items && !list.error)) body = <Loading text="Loading your reels…" />;
+  else if (empty) {
+    body = <Empty className="ui-list" icon="film" title="No reels yet" text="Make your first reel. It takes about 15 minutes in all.">
+      <Button kind="primary" block onClick={onMake}>Make your first reel</Button>
+    </Empty>;
+  } else {
+    const rows = [...scriptRows, ...(list.items ?? []).map(row)];
+    body = <>
+      {list.error && <Notice tone="error" action={<Button kind="secondary" small onClick={() => void list.reload()}>Try again</Button>}>{list.error}</Notice>}
+      {rows.length ? <List>{rows}</List> : !list.error && <p className="ui-page-note">Nothing here right now. Reels show up here as they move along.</p>}
+      {list.next && <LoadMore loading={list.loading} onMore={() => void list.more()} label={`Show more (${left} more)`} />}
+    </>;
+  }
+
+  return <>
+    {top}
+    <div className="ui-content ui-frame-tab ui-frame-density">
+      <Title title="Reels" help="Everything you're making. Posted reels are in Posts." />
+      {counts && !empty && <Chips compact label="Show" value={filter} onChange={setPicked} items={(['needs', 'making', 'ready', 'drafts', 'all'] as const).map((id) => ({
+        id, label: LABEL[id], count: (id === 'needs' ? counts.needs + scripts.length : id === 'all' ? counts.all + scripts.length : counts[id]) || (id === 'all' ? 0 : undefined),
+      }))} />}
+      {body}
+    </div>
+    {asking && <Confirm danger title={`Delete “${asking.name}”?`} confirm="Delete for good" busy={busy}
+      text="The video, cover and everything made for it are removed for good. A copy saved on your phone stays."
+      onConfirm={() => void remove(asking)} onCancel={() => setAsking(null)} />}
+  </>;
+}

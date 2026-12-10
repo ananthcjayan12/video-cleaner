@@ -2,6 +2,7 @@ import type { StickDraft, StickRender, StickTheme } from '../server/stick-reel';
 import type { NarrationJob, StickScript, StickStudioSettings } from '../server/stick-narration';
 import type { ReelSource, SourceJob } from '../server/stick-source';
 import type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
+import type { ReelGroup, ReelPage } from '../server/reel-list';
 export type { ReelSource };
 export type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
 export type StickPlanState = { state: 'running' | 'failed'; error?: string } | null;
@@ -501,6 +502,11 @@ export const api = {
   saveSettings: (body: Record<string, string>) => request<SystemStatus>('/api/settings', { method: 'PUT', body: JSON.stringify(body) }),
 
   listProjects: () => request<Project[]>('/api/projects'),
+  /** The phone's reel list in pages: one account (the owner picks it), one group, 20 at a time, with counts (server/reel-list.ts). */
+  reels: (query: { account?: string; group: ReelGroup; cursor?: string; limit?: number }) => request<ReelPage>(`/api/reels?${new URLSearchParams({
+    group: query.group, ...(query.account ? { account: query.account } : {}), ...(query.cursor ? { cursor: query.cursor } : {}), ...(query.limit ? { limit: String(query.limit) } : {}) })}`),
+  /** Owner: how many reels each account has and how many need the owner (the account switch). */
+  reelAccounts: () => request<{ accounts: Record<string, { reels: number; needs: number; turn: number; problem: number }> }>('/api/reels/accounts'),
   selectProject: (uploadIds?: string[], auto?: boolean, workspaceId?: string, narrated?: boolean) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds, auto, workspaceId, ...(narrated ? { narrated } : {}) }) }),
   openProject: (id: string) => request<ProjectSnapshot>(`/api/projects/${id}/open`, { method: 'POST' }),
   renameProject: (id: string, name: string) => request<Project>(`/api/projects/${id}/meta`, { method: 'PUT', body: JSON.stringify({ name }) }),

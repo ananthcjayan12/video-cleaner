@@ -3,13 +3,10 @@
  * lots of pictures (no Pixar) and her real face full screen coming back often between them. Nothing is hidden: it is
  * her own recording (the short, split-screen face moments are only for the AI face).
  */
-export type CardMix = 'few' | 'half' | 'many';
+import { CARD_MIX, type CardMix } from '../reel-request';
+export { CARD_MIX, type CardMix };
 export type FaceStyle = { face: 'none' | 'less' | 'half' | 'more'; sticks: number; faceBg: boolean; cards: CardMix };
 export const DEFAULT_FACE_STYLE: FaceStyle = { face: 'half', sticks: 0, faceBg: true, cards: 'half' };
-/** How the pictures are shown (owner, 2026-12-10): full screen, or a card floating over the blurred talking video. */
-export const CARD_MIX: Record<CardMix, { share: number; label: string }> = {
-  few: { share: 0.25, label: 'Mostly full screen' }, half: { share: 0.5, label: 'Half and half' }, many: { share: 0.75, label: 'Mostly cards' },
-};
 export function CardMixField({ value, onChange, who = 'you' }: { value: CardMix; onChange: (next: CardMix) => void; who?: string }) {
   return (
     <div className="pr-field">How the pictures show<div className="pr-chips">

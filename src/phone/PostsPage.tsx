@@ -7,27 +7,29 @@ import { compact, IgIcon, QuotaLine, YtIcon } from './SharePanel';
  * Posts tab (owner, 2026-12-10): one account's Instagram and YouTube at a glance. Accounts and followers, views per
  * day, what needs attention, what goes out next, and every posted reel with its numbers. The owner can switch account.
  */
-type Range = 7 | 30 | 0;
+export type Range = 7 | 30 | 0;
 const DAY = 86_400_000;
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-/** "TODAY · 7:00 PM", "TOMORROW · 9:30 AM", "FRI 12 DEC · 6:30 PM". */
-function slotLabel(iso?: string) {
+/** "Today · 7:00 pm", "Tomorrow · 9:30 am", "Fri 12 Dec · 6:30 pm". */
+export function slotText(iso?: string) {
   if (!iso) return '';
   const date = new Date(iso); const today = new Date(); today.setHours(0, 0, 0, 0);
   const days = Math.floor((new Date(date).setHours(0, 0, 0, 0) - today.getTime()) / DAY);
   const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-  return `${day} · ${time}`.toUpperCase();
+  return `${day} · ${time}`;
 }
-const shortDate = (iso?: string) => iso ? new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
-const firstSlot = (reel: SocialReel) => [reel.instagram, reel.youtube].filter((p) => p?.status === 'scheduled').map((p) => p!.scheduledFor ?? '').sort()[0] ?? '';
-const postedAt = (reel: SocialReel) => [reel.instagram?.postedAt, reel.youtube?.postedAt].filter(Boolean).sort().reverse()[0] ?? '';
-const failed = (p?: { status: string }) => p?.status === 'failed' || p?.status === 'partial';
+/** "TODAY · 7:00 PM", "TOMORROW · 9:30 AM", "FRI 12 DEC · 6:30 PM". */
+const slotLabel = (iso?: string) => slotText(iso).toUpperCase();
+export const shortDate = (iso?: string) => iso ? new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+export const firstSlot = (reel: SocialReel) => [reel.instagram, reel.youtube].filter((p) => p?.status === 'scheduled').map((p) => p!.scheduledFor ?? '').sort()[0] ?? '';
+export const postedAt = (reel: SocialReel) => [reel.instagram?.postedAt, reel.youtube?.postedAt].filter(Boolean).sort().reverse()[0] ?? '';
+export const failed = (p?: { status: string }) => p?.status === 'failed' || p?.status === 'partial';
 
 /** Bars for the chosen range: daily for 7 and 30 days, weekly for all time (up to half a year). */
-function buckets(days: SocialDashboard['days'], range: Range) {
+export function buckets(days: SocialDashboard['days'], range: Range) {
   const map = new Map(days.map((d) => [d.day, d]));
   const today = Date.now();
   if (range) {
@@ -45,7 +47,7 @@ function buckets(days: SocialDashboard['days'], range: Range) {
   });
 }
 /** Views in the range and in the range before it (for the ▲ change), from the daily numbers. */
-function totals(days: SocialDashboard['days'], range: Range) {
+export function totals(days: SocialDashboard['days'], range: Range) {
   const since = range ? isoDay(Date.now() - (range - 1) * DAY) : '';
   const before = range ? isoDay(Date.now() - (2 * range - 1) * DAY) : '';
   let ig = 0; let yt = 0; let previous = 0; let previousKnown = false;

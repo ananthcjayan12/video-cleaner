@@ -181,6 +181,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (pathname === '/api/social' && method === 'GET') return { allowed: true }; // Posts tab (the server keeps a member to their own account)
   if (/^\/api\/uploads\/[^/]+$/.test(pathname) && (method === 'GET' || method === 'PUT')) return { allowed: true };
   if (pathname === '/api/projects' && method === 'GET') return { allowed: true };
+  if (pathname === '/api/reels' && method === 'GET') return { allowed: true }; // the phone's reel list in pages (the server keeps a member to their own account)
   if (pathname === '/api/director/voice-note' && method === 'POST') return { allowed: true }; // "Tell the director" voice note
   if (pathname === '/api/projects/select' && method === 'POST') return { allowed: true };
   // Stick studio: the server lets a member in only when the owner allowed stick reels for their account.

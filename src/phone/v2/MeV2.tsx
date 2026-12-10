@@ -1,0 +1,94 @@
+import React, { useEffect, useState } from 'react';
+import { api, connectInstagram, connectYouTube, type Me, type SocialDashboard, type Workspace } from '../../api';
+import { LookPreview } from '../LookPreview';
+import { pushState, turnOffPush, turnOnPush, type PushState } from '../notify';
+import { Avatar, Button, IconTile, List, Pill, Ring, Row, Section, Sheet, Title, Toggle, TopBar } from '../ui/blocks';
+import { Icon, IgGlyph, YtGlyph } from '../ui/icons';
+import { credits, errorText, leaveV2, type PlanInfo } from './shared';
+
+/** Me (E4): the account's connections, this month's reels, its look and plan, notifications, and the owner's tools. */
+type Props = { me: Me | null; account: string; workspace?: Workspace; plan?: PlanInfo; onToast: (text: string) => void };
+const PUSH_TEXT: Record<PushState, string> = {
+  on: 'Tell me when a reel needs me', off: 'Tell me when a reel needs me',
+  'needs-install': 'On iPhone, add PractiReel to your Home Screen first: tap Share in Safari, then "Add to Home Screen", and open it from there.',
+  blocked: "Blocked. Turn them on for PractiReel in your phone's Settings → Notifications.",
+  unsupported: "This browser can't show notifications. Open PractiReel in Safari (iPhone) or Chrome (Android).",
+};
+
+export function MeV2({ me, account, workspace, plan, onToast }: Props) {
+  const owner = me?.role === 'admin';
+  const [push, setPush] = useState<PushState | null>(null);
+  useEffect(() => { void pushState().then(setPush).catch(() => setPush('unsupported')); }, []);
+  const [social, setSocial] = useState<SocialDashboard | null>(null);
+  const [busy, setBusy] = useState('');
+  useEffect(() => {
+    let live = true; setSocial(null);
+    void api.social(owner ? account : undefined).then((data) => { if (live) setSocial(data); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [account, owner]);
+  const [lookOpen, setLookOpen] = useState(false);
+
+  async function togglePush() {
+    try {
+      const next = push === 'on' ? await turnOffPush() : await turnOnPush(); setPush(next);
+      onToast(next === 'on' ? 'Notifications on' : next === 'blocked' ? 'Notifications are blocked in your phone settings' : 'Notifications off');
+    } catch (error) { onToast(errorText(error)); }
+  }
+  const connect = (platform: 'instagram' | 'youtube') => {
+    setBusy(platform);
+    const target = { workspaceId: social?.workspace.id ?? workspace?.id };
+    void (platform === 'instagram' ? connectInstagram(target) : connectYouTube(target)).catch((err) => { setBusy(''); onToast(errorText(err)); });
+  };
+  const connected = <Pill status="posted" label="Connected"><Icon name="check" /></Pill>;
+  const money = credits(workspace);
+  const name = workspace?.name ?? 'PractiReel';
+  const handle = workspace?.instagram ? `@${workspace.instagram}` : `Logged in as ${me?.username ?? ''}`;
+  const canPush = push === 'on' || push === 'off';
+
+  return <>
+    <TopBar className="ui-profile"><Avatar name={name} /><Title title={name} help={handle} /></TopBar>
+    <div className="ui-content ui-frame-tab ui-frame-density">
+      {social?.configured && <Section title="CONNECTED">
+        <List className="ui-list-compact-controls">
+          <Row lead={<IgGlyph />} title="Instagram" sub={social.instagram ? `@${social.instagram.handle}` : 'Not connected'}
+            trail={social.instagram && !social.instagram.needsReconnect ? connected
+              : <Button kind="secondary" small disabled={Boolean(busy)} onClick={() => connect('instagram')}>{busy === 'instagram' ? 'Opening…' : social.instagram ? 'Reconnect' : 'Connect'}</Button>} />
+          <Row lead={<YtGlyph />} title="YouTube" sub={social.youtube ? social.youtube.title : 'Not connected'}
+            trail={social.youtube ? connected : <Button kind="secondary" small disabled={Boolean(busy)} onClick={() => connect('youtube')}>{busy === 'youtube' ? 'Opening…' : 'Connect'}</Button>} />
+        </List>
+      </Section>}
+      <Section title="THIS MONTH">
+        <List className="ui-list-compact-controls">
+          {money.limit
+            ? <Row lead={<Ring percent={(money.left! / money.limit) * 100}>{money.left}</Ring>} title={`${money.left} of ${money.limit} reels left`} sub={`Renews ${money.renews} · Need more? Ask your PractiReel contact for 5 more`} className="ui-row-wrap" />
+            : <Row lead={<Ring percent={100}>{money.used}</Ring>} title={`${money.used} reel${money.used === 1 ? '' : 's'} this month`} sub="No monthly limit" />}
+        </List>
+      </Section>
+      {(workspace?.look || plan) && <Section title="YOUR REELS">
+        <List className="ui-list-compact-controls">
+          {workspace?.look && <Row title="Your look" setting={<span className="ui-color-samples" aria-label={`${workspace.look.label}, ${workspace.look.font}`}><i style={{ background: workspace.look.accent }} /><i style={{ background: workspace.look.highlight }} /><i style={{ background: workspace.look.coverHighlight }} />Aa</span>} onClick={() => setLookOpen(true)} />}
+          {plan && <Row title="Your plan" setting={`${plan.done} of ${plan.total} posted`} href={`#plan-${encodeURIComponent(plan.account)}`} />}
+        </List>
+      </Section>}
+      <Section title="APP">
+        <List className="ui-list-compact-controls">
+          <Row className="ui-row-wrap" lead={<IconTile name="bell" />} title="Notifications" sub={push ? PUSH_TEXT[push] : 'Checking…'}
+            trail={<Toggle label="Notifications" checked={push === 'on'} disabled={!canPush} onChange={() => void togglePush()} />} />
+          <Row className="ui-row-wrap" lead={<IconTile name="sparkle" />} title="New design (preview)" sub="Turn off to go back to the old screens on this phone."
+            trail={<Toggle label="New design" checked onChange={() => leaveV2()} />} />
+        </List>
+      </Section>
+      {owner && <Section title="OWNER" action={<Pill status="owner" />}>
+        <List className="ui-list-compact-controls">
+          <Row title="Owner console" setting={null} href="/?view=console#overview" />
+          <Row title="Customer accounts" setting={null} href="#accounts" />
+          <Row title="Engine settings & full editor" setting={null} href="/?advanced=1" />
+        </List>
+      </Section>}
+      <Button kind="danger" onClick={() => void fetch('/api/logout', { method: 'POST' }).then(() => window.location.replace('/login'))}>Log out</Button>
+    </div>
+    {lookOpen && workspace?.look && <Sheet title="Your look" onClose={() => setLookOpen(false)}>
+      <LookPreview look={workspace.look} />
+    </Sheet>}
+  </>;
+}

@@ -10,6 +10,8 @@ import { PostsPage } from './PostsPage';
 import { pushState, registerWorker, turnOffPush, turnOnPush, type PushState } from './notify';
 import { chooseFiles, VIDEO_ACCEPT } from '../device-files';
 import './phone.css';
+import { ShellV2 } from './v2/ShellV2';
+import { wantsV2 } from './v2/shared';
 
 /**
  * PractiReel phone app: Home (what to say this week), Ideas, My reels, Posts (Instagram + YouTube), Profile. Routes live in the URL hash so a
@@ -35,11 +37,18 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   const [ideas, setIdeas] = useState<{ niche: Niche; label: string; week: Idea[]; all: Idea[] } | null>(null);
   const [pending, setPending] = useState<PendingReel | null>(null);
   const [toast, setToast] = useState(() => takeConnectResult());
+  // Redesign v2 (2026-12): opt-in per phone with ?ui=v2 until it replaces these screens; ?ui=v1 goes back.
+  // v2 loads reels a page at a time itself, so here a change only bumps `listVersion` (no full reel list).
+  const [v2] = useState(wantsV2);
+  const [listVersion, setListVersion] = useState(0);
   useEffect(() => { const onHash = () => { setRoute(parseRoute(window.location.hash)); window.scrollTo(0, 0); }; window.addEventListener('hashchange', onHash); return () => window.removeEventListener('hashchange', onHash); }, []);
   useEffect(() => { registerWorker(); }, []);
-  const refresh = useCallback(async () => { try { setProjects(await api.listProjects()); } catch { setProjects((current) => current ?? []); } }, []);
+  const refresh = useCallback(async () => {
+    if (v2) { setListVersion((n) => n + 1); return; }
+    try { setProjects(await api.listProjects()); } catch { setProjects((current) => current ?? []); }
+  }, [v2]);
   useEffect(() => { void refresh(); void api.ideas().then(setIdeas).catch(() => undefined); }, [refresh]);
-  useEffect(() => { if (route.name === 'home' || route.name === 'reels') void refresh(); }, [route.name, refresh]);
+  useEffect(() => { if (!v2 && (route.name === 'home' || route.name === 'reels')) void refresh(); }, [route.name, refresh, v2]); // v2 lists load as they open
   // Keep the list fresh while a reel is being made.
   useEffect(() => {
     const busy = projects?.some((p) => p.reel?.state === 'running' || p.reel?.state === 'review');
@@ -73,6 +82,10 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   else if (route.name === 'accounts' && me?.role === 'admin') page = <div className="pr-page"><button className="pr-back" type="button" onClick={() => go('profile')}>‹ Profile</button><AccountsPanel onClose={() => { void api.me().then(onMe); go('profile'); }} /></div>;
   else page = <HomePage me={me} workspaceName={workspace?.name} credits={workspace} ideas={ideas} projects={projects} onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} />;
 
+  if (v2) {
+    return <ShellV2 me={me} route={route.name} version={listVersion} ideas={ideas} toast={toast} onToast={setToast} onChanged={() => void refresh()}
+      onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} oldPage={page} />;
+  }
   const tab = route.name === 'reel' || route.name === 'cover' ? 'reels' : route.name === 'accounts' || route.name === 'new' ? (route.name === 'new' ? 'home' : 'profile') : route.name === 'plan' ? 'home' : route.name;
   return (
     <div className="pr">

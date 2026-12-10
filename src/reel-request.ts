@@ -1,0 +1,43 @@
+/**
+ * What goes into a "my face + my voice" reel: the defaults and the request sent to api.startHybrid.
+ *
+ * This lives in one place so the old Stick Studio and the redesigned phone screens (docs/redesign-2026-12/v2) send
+ * exactly the same thing. A new screen must never change how a reel is made (owner, 2026-12-10).
+ * src/reel-request.test.ts pins the output.
+ */
+export type FaceLength = 'shortest' | 'short';
+export type CardMix = 'few' | 'half' | 'many';
+
+/** How the pictures are shown (owner, 2026-12-10): full screen, or a card floating over the blurred talking video. */
+export const CARD_MIX: Record<CardMix, { share: number; label: string }> = {
+  few: { share: 0.25, label: 'Mostly full screen' }, half: { share: 0.5, label: 'Half and half' }, many: { share: 0.75, label: 'Mostly cards' },
+};
+
+/** How long each AI face moment lasts. Photo-first accounts get a little longer "short" moments. */
+export const FACE_SECONDS: Record<FaceLength, (photoFirst: boolean) => { minSec: number; maxSec: number }> = {
+  shortest: () => ({ minSec: 1.2, maxSec: 2 }),
+  short: (photoFirst) => (photoFirst ? { minSec: 2, maxSec: 3.2 } : { minSec: 1.5, maxSec: 2.6 }),
+};
+
+/** The person's choices for one reel. Anything left out uses the default. */
+export type ReelChoices = { faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; faceBg?: boolean; cards?: CardMix; guide?: boolean };
+
+/** Photo-first accounts (Pooja, 2026-12-08): about 10-15 s of face, realistic photos for the rest, stick scenes rare. */
+export function reelDefaults(photoFirst: boolean) {
+  return { faces: photoFirst ? 5 : 4, sticks: photoFirst ? 0 : 3 };
+}
+
+/** The `hybrid` and `guide` parts of the api.startHybrid body. */
+export function hybridRequest(choices: ReelChoices, photoFirst: boolean) {
+  const { faces: faceDefault, sticks: stickDefault } = reelDefaults(photoFirst);
+  const faces = choices.faces ?? faceDefault; const sticks = choices.sticks ?? stickDefault;
+  return {
+    // "None" (owner, 2026-12-10, Jithu and Ananthu): no AI face at all / no stick scenes, so it opens on a strong photo.
+    hybrid: {
+      talking: { on: faces > 0, count: Math.max(1, faces), ...FACE_SECONDS[choices.faceLength ?? 'shortest'](photoFirst) },
+      broll: { on: choices.pictures ?? true, faceBg: choices.faceBg ?? true, cardShare: CARD_MIX[choices.cards ?? 'few'].share },
+      stick: sticks === 0 && !photoFirst ? { on: false, hook: false, maxScenes: 0 } : { maxScenes: sticks },
+    },
+    guide: choices.guide === true ? true : choices.guide === false ? false : 'auto' as const,
+  };
+}
