@@ -3,6 +3,7 @@ import type { NarrationJob, StickScript, StickStudioSettings } from '../server/s
 import type { ReelSource, SourceJob } from '../server/stick-source';
 import type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
 import type { ReelGroup, ReelPage } from '../server/reel-list';
+import type { PlanGroup, PlanTopicsPage } from '../server/plan-topics';
 export type { ReelSource };
 export type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
 export type StickPlanState = { state: 'running' | 'failed'; error?: string } | null;
@@ -455,6 +456,11 @@ export const api = {
     request<{ item: PlanItem }>(`/api/content-plan/items/${encodeURIComponent(id)}${account ? `?as=${encodeURIComponent(account)}` : ''}`, { method: 'PUT', body: JSON.stringify(edit) }),
   planBrief: (account: string, id: string, type?: string, seconds?: number) => request<{ concept: string; title: string; seconds: number; myFace: boolean; account: string; videoType: string; mix: { faces: number; sticks: number; pictures: boolean } }>(
     `/api/content-plan/items/${encodeURIComponent(id)}/brief?as=${encodeURIComponent(account)}${type ? `&type=${encodeURIComponent(type)}` : ''}${seconds ? `&seconds=${seconds}` : ''}`),
+  /** "Your plan" a page at a time (no script text); `plan: null` when the account has none. */
+  planTopics: (query: { account: string; group: PlanGroup; cursor?: string; limit?: number }) => request<PlanTopicsPage & { plan: { title: string; labels: NonNullable<ContentPlan['labels']> } | null; account: string; videoTypes: VideoType[]; seconds: number[] }>(
+    `/api/content-plan/topics?${new URLSearchParams({ as: query.account, group: query.group, ...(query.cursor ? { cursor: query.cursor } : {}), ...(query.limit ? { limit: String(query.limit) } : {}) })}`),
+  planAbout: (account: string) => request<Pick<ContentPlan, 'title' | 'goal' | 'sections' | 'scriptRules' | 'series'> & { labels: NonNullable<ContentPlan['labels']> }>(`/api/content-plan/about?as=${encodeURIComponent(account)}`),
+  planItem: (account: string, id: string) => request<{ item: PlanItem }>(`/api/content-plan/items/${encodeURIComponent(id)}?as=${encodeURIComponent(account)}`),
   readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string }> }>('/api/stick/ready-scripts'),
   removeReadyScript: (id: string) => request<{ removed: boolean }>(`/api/stick/ready-scripts/${id}`, { method: 'DELETE' }),
   saveStudio: (settings: Partial<StickStudioSettings>) => request<{ settings: StickStudioSettings }>('/api/stick/studio', { method: 'PUT', body: JSON.stringify(settings) }),

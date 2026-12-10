@@ -6,6 +6,7 @@ import { MakeSheet } from './MakeSheet';
 import { MeV2 } from './MeV2';
 import { PostsV2 } from './PostsV2';
 import { ReelsV2 } from './ReelsV2';
+import { PlanV2 } from './PlanV2';
 import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript } from './shared';
 
 /**
@@ -20,9 +21,11 @@ type Props = {
   version: number;
   toast: string; onToast: (text: string) => void; onChanged: () => void;
   onUpload: () => void; onUploadWithClips: () => void; onNarration: () => void; oldPage: React.ReactElement;
+  /** #plan-<account>: whose plan "Your plan" shows. */
+  planAccount?: string;
 };
 
-export function ShellV2({ me, route: asked, version, ideas, toast, onToast, onChanged, onUpload, onUploadWithClips, onNarration, oldPage }: Props) {
+export function ShellV2({ me, route: asked, planAccount, version, ideas, toast, onToast, onChanged, onUpload, onUploadWithClips, onNarration, oldPage }: Props) {
   const owner = me?.role === 'admin';
   const route: V2Route = asked === 'accounts' && !owner ? 'home' : asked;
   const stick = owner || Boolean(me?.workspace?.stickReels);
@@ -91,6 +94,7 @@ export function ShellV2({ me, route: asked, version, ideas, toast, onToast, onCh
     needs={summary.items} counts={summary.counts} version={version} disabled={disabled} onMake={() => setMakeOpen(true)} onToast={onToast} />;
   else if (route === 'reels') page = <ReelsV2 top={top} account={account} version={version} counts={summary.counts} scripts={scripts} onMake={() => setMakeOpen(true)} onChanged={onChanged} onToast={onToast} />;
   else if (route === 'posts') page = <PostsV2 me={me} account={account} accountButton={accountButton} onToast={onToast} />;
+  else if (route === 'plan' && planAccount) page = <PlanV2 account={owner ? planAccount : me?.workspace?.id ?? planAccount} name={accountOf(me, planAccount)?.name ?? ''} owner={owner} onToast={onToast} />;
   else if (route === 'profile') page = <MeV2 me={me} account={account} workspace={workspace} plan={plan} onToast={onToast} />;
 
   const tab = route === 'reel' || route === 'cover' ? 'reels' : route === 'accounts' ? 'profile' : route === 'new' || route === 'plan' || route === 'ideas' ? 'home' : route;

@@ -889,3 +889,13 @@ body:has(.prx) { background: #F5F7F6; }
 .prx .ui-row.is-hit > :is(.ui-btn, .ui-toggle, small) { position: relative; z-index: 1; }
 /* The desktop editor's global button.danger hover must not tint these. */
 .prx .ui-btn.danger:hover:not(:disabled) { background: transparent; border-color: transparent; }
+
+/* Your plan (B3): an open topic shows its whole hook, and tapping its header closes it again. */
+.prx .ui-row-expanded > button.ui-row-copy { padding: 0; text-align: left; width: 100%; background: none; border: 0; color: inherit; }
+.prx .ui-row-expanded .ui-row-copy strong { display: block; -webkit-line-clamp: unset; font-size: var(--body); }
+.prx .ui-row-facts { display: grid; gap: var(--s4); }
+.prx .ui-row-facts p { margin: 0; }
+/* Plain bullet or numbered points inside a sheet (plan strategy, a topic's script). */
+.prx .ui-points { display: grid; gap: var(--s4); margin: 0; padding-left: 1.3em; font-size: var(--sub); line-height: 1.45; }
+/* Options inside a form field wrap, so every choice is visible (a filter row above a list still scrolls sideways). */
+.prx .ui-field .ui-chips { flex-wrap: wrap; overflow: visible; }

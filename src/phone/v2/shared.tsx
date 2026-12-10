@@ -120,6 +120,55 @@ export function useReelList(account: string, group: ReelGroup, { limit = 20, ver
   return { items: mine?.items ?? null, next, counts: mine?.counts ?? null, loading, error: failed?.key === key ? failed.text : '', more, reload: () => reload(false) };
 }
 
+/**
+ * Any list the server sends a page at a time ({ items, next } plus whatever else the page carries, e.g. counts).
+ * Same rules as useReelList: answers for another key are never shown, a "more" asked before a reload is dropped.
+ */
+export function usePaged<T extends { id: string }, P extends { items: T[]; next?: string }>(key: string, load: (cursor: string | undefined, limit: number) => Promise<P>, { limit = 20, skip = false } = {}) {
+  const [data, setData] = useState<{ key: string; page: P; items: T[] } | null>(null);
+  const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const mine = data?.key === key ? data : null;
+  const current = useRef(key); current.current = key;
+  const loader = useRef(load); loader.current = load;
+  const shown = useRef(0); shown.current = mine?.items.length ?? 0;
+  const generation = useRef(0);
+  const reload = useCallback(async (fresh: boolean) => {
+    const asked = key; generation.current += 1;
+    try {
+      const page = await loader.current(undefined, fresh ? limit : Math.min(50, Math.max(limit, shown.current)));
+      if (current.current !== asked) return;
+      setData({ key: asked, page, items: page.items }); setFailed(null);
+    } catch (err) { if (current.current === asked) setFailed({ key: asked, text: errorText(err) }); }
+  }, [key, limit]);
+  useEffect(() => { if (!skip) void reload(true); }, [reload, skip]);
+  const next = mine?.page.next;
+  const busy = useRef(false);
+  const more = useCallback(async () => {
+    if (!next || busy.current) return;
+    const asked = key; const started = generation.current; busy.current = true; setLoading(true);
+    try {
+      const page = await loader.current(next, limit);
+      if (current.current !== asked || generation.current !== started) return;
+      setData((had) => {
+        if (!had || had.key !== asked) return had;
+        const seen = new Set(had.items.map((row) => row.id));
+        return { key: asked, page, items: [...had.items, ...page.items.filter((row) => !seen.has(row.id))] };
+      });
+    } catch (err) { if (current.current === asked) setFailed({ key: asked, text: errorText(err) }); }
+    finally { busy.current = false; setLoading(false); }
+  }, [key, limit, next]);
+  /** Put a changed row back in place (e.g. after saving its notes) without reloading. */
+  const patch = useCallback((row: T) => setData((had) => had ? { ...had, items: had.items.map((item) => item.id === row.id ? row : item) } : had), []);
+  return { items: mine?.items ?? null, page: mine?.page ?? null, next, loading, error: failed?.key === key ? failed.text : '', more, reload: () => reload(false), patch };
+}
+
+/** "Write it" on a plan topic: keep its notes, type and length, mark it as being scripted, open the script writer. */
+export async function writePlanTopic(account: string, item: Pick<PlanItem, 'id' | 'notes' | 'videoType' | 'seconds' | 'status'>, defaultType: string) {
+  await api.updatePlanItem(account, item.id, { notes: item.notes ?? '', videoType: item.videoType ?? defaultType, seconds: item.seconds ?? 60, status: item.status === 'todo' ? 'scripting' : item.status });
+  window.location.href = `/?mode=stick-reel&plan=${encodeURIComponent(`${account}:${item.id}`)}`;
+}
+
 /** Top-bar account button. Owners with several accounts get the ▾ and the switch sheet. */
 export function AccountButton({ name, onClick }: { name: string; onClick?: () => void }) {
   if (!onClick) return <span className="ui-btn quiet"><Avatar name={name} />{name}</span>;

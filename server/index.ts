@@ -1,5 +1,6 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
+import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
 import { ANANTHU, POOJA, availablePoses, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
@@ -3822,6 +3823,26 @@ async function readyScripts(res: express.Response) {
 // The owner passes ?as=<account>; a member always gets their own account (studioContext).
 app.get('/api/content-plan', studioRoute(async (_req, res, ctx) => {
   res.json({ plan: await loadContentPlan(ctx.workspace.id), account: ctx.workspace.id, videoTypes: VIDEO_TYPES, seconds: PLAN_SECONDS });
+}));
+// "Your plan" (redesign B3) a page at a time: 20 topics without their script text, plus the counts for the chips.
+app.get('/api/content-plan/topics', studioRoute(async (req, res, ctx) => {
+  const plan = await loadContentPlan(ctx.workspace.id);
+  if (!plan) return void res.json({ plan: null, account: ctx.workspace.id });
+  const asked = String(req.query.group ?? 'todo'); const group = (PLAN_GROUPS as readonly string[]).includes(asked) ? asked as PlanGroup : 'todo';
+  res.json({ plan: { title: plan.title, labels: plan.labels ?? {} }, account: ctx.workspace.id, videoTypes: planVideoTypes(plan, VIDEO_TYPES), seconds: PLAN_SECONDS,
+    ...planTopicsPage(plan, group, typeof req.query.cursor === 'string' ? req.query.cursor : undefined, Number(req.query.limit ?? 20)) });
+}));
+/** "About this plan": the strategy, series and script rules, only when someone opens it. */
+app.get('/api/content-plan/about', studioRoute(async (_req, res, ctx) => {
+  const plan = await loadContentPlan(ctx.workspace.id);
+  if (!plan) return void res.status(404).json({ error: 'No content plan for this account yet.' });
+  res.json({ title: plan.title, goal: plan.goal, sections: plan.sections, scriptRules: plan.scriptRules, series: plan.series, labels: plan.labels ?? {} });
+}));
+/** One topic in full (with its approved script), for its Adjust sheet. */
+app.get('/api/content-plan/items/:id', studioRoute(async (req, res, ctx) => {
+  const plan = await loadContentPlan(ctx.workspace.id); const item = plan?.items.find((entry) => entry.id === routeParam(req.params.id));
+  if (!item) return void res.status(404).json({ error: 'That topic is not in the plan.' });
+  res.json({ item });
 }));
 app.put('/api/content-plan/items/:id', studioRoute(async (req, res, ctx) => {
   const item = await updatePlanItem(ctx.workspace.id, routeParam(req.params.id), req.body ?? {});

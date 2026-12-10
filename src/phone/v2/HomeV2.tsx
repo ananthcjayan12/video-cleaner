@@ -4,7 +4,7 @@ import type { ListedReel, ReelCounts } from '../../../server/reel-list';
 import { compact } from '../SharePanel';
 import { firstSlot, postedAt, totals } from '../PostsPage';
 import { Button, Hero, HeroLinks, IconTile, List, MiniStat, Notice, Pill, Row, Section, Title } from '../ui/blocks';
-import { credits, errorText, greeting, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type PlanInfo, type ReadyScript } from './shared';
+import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type PlanInfo, type ReadyScript } from './shared';
 
 /**
  * Home (B1), and A6 for an account with no reels yet: the next topic as the one big action, then what needs the user,
@@ -37,9 +37,7 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
   async function writeIt(info: PlanInfo, item: PlanItem) {
     setBusy(true);
     try {
-      // Same as "Write script" on the plan: keep the topic's notes, type and length, mark it as being scripted, open the writer.
-      await api.updatePlanItem(info.account, item.id, { notes: item.notes ?? '', videoType: item.videoType ?? info.videoTypes[0]?.id ?? 'story', seconds: item.seconds ?? 60, status: 'scripting' });
-      window.location.href = `/?mode=stick-reel&plan=${encodeURIComponent(`${info.account}:${item.id}`)}`;
+      await writePlanTopic(info.account, item, info.videoTypes[0]?.id ?? 'story'); // same as "Write it" on the plan
     } catch (err) { onToast(errorText(err)); setBusy(false); }
   }
 
