@@ -295,6 +295,12 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   media?: Array<{ uploadId: string; note: string }>;
   /** "Voice-over + clips": the upload is her voice-over; Gemini edits the media onto it. */
   narrated?: boolean;
+  /** "Face + pictures" (camera reels): edited like a face + voice reel with her real face a few times (FaceStyle.tsx). */
+  faceStyle?: { faces: number; minSec: number; maxSec: number; sticks: number; faceBg: boolean };
+  /** Set by the server for a "face + pictures" camera reel. */
+  cameraFace?: boolean;
+  /** Set by the server for a voice-over + clips reel. */
+  montage?: boolean;
   /** Also make the PDF guide the reel promises (field-manual design); the reel shows it scrolling where it is mentioned. */
   guide?: boolean | 'auto';
   /** "How much B-roll": percent of the reel shown as B-roll (10-80); unset = about 30%. */
@@ -448,6 +454,8 @@ export const api = {
   talkingHeadLooks: () => request<{ dir: string; defaultPrompt: string; looks: Array<{ name: string }> }>('/api/talking-head/looks'),
   generateTalkingHead: (body: { look: string; audioUploadId?: string; narrationJobId?: string; prompt?: string; audioScale?: number; workspaceId?: string; projectName?: string }) => request<{ job: { id: string; state: 'running' | 'ready' | 'failed'; stage: string; projectId?: string; error?: string } }>('/api/talking-head/generate', { method: 'POST', body: JSON.stringify(body) }),
   talkingHeadJob: (jobId: string) => request<{ job: { id: string; state: 'running' | 'ready' | 'failed'; stage: string; projectId?: string; error?: string } }>(`/api/talking-head/${jobId}`),
+  /** Re-edit a finished camera reel as "face + pictures" (her checked talk is kept). */
+  faceStyleReel: (id: string, body: { faces: number; minSec: number; maxSec: number; sticks: number; faceBg: boolean }) => request<AutoJob>(`/api/projects/${id}/auto/face-style`, { method: 'POST', body: JSON.stringify(body) }),
   startAuto: (id: string, options: AutoOptions) => request<AutoJob>(`/api/projects/${id}/auto`, { method: 'POST', body: JSON.stringify(options) }),
   autoStatus: (id: string) => request<AutoJob>(`/api/projects/${id}/auto`),
   /** "Tell the director": a spoken note written down as directions. */

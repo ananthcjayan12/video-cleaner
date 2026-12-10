@@ -161,3 +161,13 @@ test('photo-first face + voice reels (Pooja): no stick hook, open on a photo, st
   assert.ok(stickFirst.errors.some((e) => /at most 1 stick beats \(now 2\)/.test(e)));
   assert.equal(hybridSwitchesFrom({}).stick.hook, true); // Jithu and Ananthu keep the stick hook
 });
+
+test('"face + pictures" camera reels: the talk is cleaned and checked, then the face + voice director runs (no Pixar, no B-roll plan)', async () => {
+  const { newAutoJob } = await import('./auto-reel.js');
+  const job = newAutoJob({ imageProvider: 'chatgpt', broll: false, captions: true, review: true, hybrid: hybridSwitchesFrom({ talking: { on: false } }), cameraFace: true, cutaways: { pixar: { on: true, share: 0.4 }, stick: { on: false, maxScenes: 0 } } });
+  const state = Object.fromEntries(job.stages.map((s) => [s.id, s.state]));
+  for (const id of ['clean', 'review', 'hybrid-plan', 'hybrid-make', 'edit', 'motion', 'captions', 'compose', 'package']) assert.equal(state[id], 'pending', id);
+  for (const id of ['broll-plan', 'broll-images', 'cutaway-plan', 'cutaways']) assert.equal(state[id], 'skipped', id);
+  const voice = Object.fromEntries(newAutoJob({ imageProvider: 'chatgpt', broll: false, captions: true, review: false, hybrid: hybridSwitchesFrom({}) }).stages.map((s) => [s.id, s.state]));
+  assert.equal(voice.clean, 'skipped'); assert.equal(voice.review, 'skipped');
+});

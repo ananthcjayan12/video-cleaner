@@ -13,7 +13,7 @@ import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-u
 import { DEFAULT_TALKING_HEAD_PROMPT, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
 import { pickOwnClipStarts } from './own-clip-timing.js';
-import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, stickOffset, stickRenderRanges, type HybridPlan, type HybridSwitches, type OwnMedia, type StickRange } from './hybrid-reel.js';
+import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, stickOffset, stickRenderRanges, type HybridPlan, type HybridSegment, type HybridSwitches, type OwnMedia, type StickRange } from './hybrid-reel.js';
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
@@ -2560,14 +2560,59 @@ function busyWork() {
 type AutoStageRunner = <T>(id: AutoStageId, work: (note: (detail: string) => void) => Promise<T>, restore?: () => Promise<T>) => Promise<T | undefined>;
 const HYBRID_BASE_SCRIPT = path.join(path.dirname(AUTO_EDIT_SCRIPT), 'hybrid_base.py');
 
+/** A camera reel's cleaned talk for the "face + pictures" edit: her cut recording, its voice and the words on it. */
+type CameraTalk = { words: Word[]; duration: number; video: string; speech: string; ranges: Array<{ words: [number, number]; start: number; end: number }> };
+/**
+ * "Face + pictures" for camera reels (owner, 2026-12-10): the kept talk cut once with the normal cutter (no punch-in
+ * zoom) into auto/camera-cut/: video.mp4 (her graded recording), speech-master.wav, and the words re-timed onto it.
+ * Made again only when the kept talk changed. The face moments are cut from it and the cards' blurred face plays it.
+ */
+async function cameraTalk(project: Project, python: string, W: number, H: number, studioMic: boolean, note?: (line: string) => void): Promise<CameraTalk> {
+  const dir = path.join(project.workDir, 'auto', 'camera-cut'); await fs.mkdir(dir, { recursive: true });
+  const words = project.transcript!.words; const keepFile = path.join(dir, 'keep.json');
+  const savedEnding = await loadBrandOutro(projectWorkspaceId(project));
+  const keep = JSON.stringify({ keep: followAskLast(words, keepIndexRanges(words, project.edl!.keepRanges), savedEnding ? 'drop' : 'last') });
+  const done = await Promise.all(['video.mp4', 'speech-master.wav', 'edit.json'].map((name) => fs.stat(path.join(dir, name)).then(() => true, () => false)));
+  if (!done.every(Boolean) || await fs.readFile(keepFile, 'utf8').catch(() => '') !== keep) {
+    note?.('Cutting your recording (cleaned talk, no zoom)…');
+    const aligned = await fs.readFile(path.join(project.workDir, 'transcript.json'), 'utf8').then((text) => JSON.parse(text).aligned === 'elevenlabs', () => false);
+    await fs.writeFile(path.join(dir, 'words.json'), JSON.stringify({ words, aligned }));
+    await fs.writeFile(path.join(dir, 'clips.json'), JSON.stringify(syncProjectTimeline(project).map((clip) => ({ path: clip.sourcePath, start: clip.timelineStart, end: clip.timelineEnd, audio: clip.audioPath ?? '', color: colorVideoFilter(clip.media, false) }))));
+    await fs.writeFile(path.join(dir, 'keep.tmp.json'), keep);
+    await runPython(python, AUTO_EDIT_SCRIPT, [path.join(dir, 'clips.json'), path.join(dir, 'words.json'), path.join(dir, 'keep.tmp.json'), dir, String(W), String(H), '-', '1.0', studioMic ? 'studio' : 'full']);
+    await fs.rename(path.join(dir, 'keep.tmp.json'), keepFile);
+  }
+  const ranges = (JSON.parse(await fs.readFile(path.join(dir, 'edit.json'), 'utf8')) as { ranges: CameraTalk['ranges'] }).ranges;
+  // The same re-timing as the cutter's edited-words.json, keeping each word's id (the director cites word ids).
+  const timed: Word[] = []; let offset = 0;
+  for (const range of ranges) {
+    for (let i = range.words[0]; i <= range.words[1]; i++) { const w = words[i]; timed.push({ ...w, start: Math.round((offset + Math.max(0, w.start - range.start)) * 1000) / 1000, end: Math.round((offset + Math.min(range.end, w.end) - range.start) * 1000) / 1000 }); }
+    offset += range.end - range.start;
+  }
+  return { words: timed, duration: offset, video: path.join(dir, 'video.mp4'), speech: path.join(dir, 'speech-master.wav'), ranges };
+}
+
+/** Her face moments, cut from the camera recording (silent; the voice comes from the whole talk). Returns how many. */
+async function cutCameraFaces(video: string, talking: HybridSegment[], outDir: string, ffmpegBin: string) {
+  await fs.mkdir(outDir, { recursive: true }); let made = 0;
+  for (const seg of talking) {
+    const file = path.join(outDir, `${seg.id}.mp4`);
+    // A little longer than the beat (the stitcher trims; a short clip would hold its last frame).
+    await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-ss', seg.start.toFixed(3), '-i', video, '-t', (seg.end - seg.start + 0.3).toFixed(3), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', file], undefined, 300_000)
+      .then(() => { seg.file = file; made += 1; }, (error) => console.error(`[camera face] ${seg.id}:`, error));
+  }
+  return made;
+}
+
 /**
  * Hybrid AI reel (owner, 2026-12-02): the director decides which visual shows when (AI face, B-roll, stick scenes),
  * then only the visuals it used are made: talking-head slices on Modal (all at once), B-roll pictures in ChatGPT,
  * stick scenes from one bare stick render. The edit step stitches them (buildHybridBase).
  */
-async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunner, dir: string) {
+async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunner, dir: string, talk?: CameraTalk) {
   const settings = await resolvedSettings(); const pack = await projectPack(project); const switches = job.options.hybrid!;
-  const words = project.transcript!.words; const duration = project.media.duration;
+  // Camera reels ("face + pictures"): the cleaned talk on her cut recording; voice reels: the narration as it is.
+  const words = talk?.words ?? project.transcript!.words; const duration = talk?.duration ?? project.media.duration;
   let plan: HybridPlan | null = null;
   await stage('hybrid-plan', async (note) => {
     note('The director is choosing face, pictures and stick scenes…');
@@ -2589,7 +2634,8 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     if (await ownThumbReel(project) && !(await loadStickThumb(project))?.url) void writeStickThumb(project).catch((error) => console.error(`[thumb] ${project.id}:`, error));
     // 1. The AI face, every slice at once on Modal (runs while the pictures are made).
     const talking = p.segments.filter((seg) => seg.kind === 'talking');
-    const faces = talking.length ? renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: await resolveTalkingHeadLook(switches.talking.look), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
+    const faces = talking.length && talk ? cutCameraFaces(talk.video, talking, path.join(dir, 'hybrid-talking'), settings.ffmpegBin!).then((n) => say(`${n}/${talking.length} face moments from your video`))
+      : talking.length ? renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: await resolveTalkingHeadLook(switches.talking.look), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
       slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end })), onLine: say })
       .then((made) => { for (const clip of made) { const seg = p.segments.find((item) => item.id === clip.id); if (seg) seg.file = clip.file; } say(`${made.filter((clip) => clip.file).length}/${talking.length} face clips`); }) : Promise.resolve();
     // 2. B-roll pictures: Codex image gen first (full/split one by one in high resolution, card/blur 4 to a sheet), ChatGPT only as backup.
@@ -2943,9 +2989,9 @@ async function cachedFaceLoop(project: Project) {
   return cache;
 }
 
-async function buildHybridBase(project: Project, dir: string, python: string, ffmpegBin: string, W: number, H: number, note: (detail: string) => void, switches?: HybridSwitches) {
+async function buildHybridBase(project: Project, dir: string, python: string, ffmpegBin: string, W: number, H: number, note: (detail: string) => void, switches?: HybridSwitches, talk?: CameraTalk) {
   const plan = await loadHybridPlan(dir); if (!plan) throw new Error('No director plan.');
-  const words = project.transcript!.words; const duration = project.media.duration;
+  const words = talk?.words ?? project.transcript!.words; const duration = talk?.duration ?? project.media.duration;
   const theme = await loadBrandTheme(projectWorkspaceId(project), await projectPack(project));
   note(`Stitching ${plan.segments.length} visuals…`);
   const segFile = path.join(dir, 'hybrid-segments.json');
@@ -2959,11 +3005,15 @@ async function buildHybridBase(project: Project, dir: string, python: string, ff
   // Picture cards: over a blurred face video (this reel's face clips, else a saved one), unless switched off.
   const faceBg = switches?.broll.faceBg !== false;
   const cards = plan.segments.some((seg) => (seg.kind === 'broll' || seg.kind === 'own') && (seg.mode === 'card' || seg.mode === 'blur'));
-  const faceLoop = faceBg && cards && !plan.segments.some((seg) => seg.kind === 'talking' && seg.file) ? await cachedFaceLoop(project).catch(() => undefined) : undefined;
-  await fs.writeFile(segFile, JSON.stringify({ faceBg, ...(faceLoop ? { faceLoop } : {}), segments: plan.segments.map((seg) => ({ ...seg, offset: seg.kind === 'stick' && compact ? stickOffset(compact, seg) : seg.start, ...(seg.kind === 'own' && seg.ownVideo && seg.file ? clips.get(seg.file) : {}) })) }));
+  // Camera reels: her own recording, at the same moment, behind every card (no saved loop needed).
+  const faceLoop = faceBg && cards && !talk && !plan.segments.some((seg) => seg.kind === 'talking' && seg.file) ? await cachedFaceLoop(project).catch(() => undefined) : undefined;
+  await fs.writeFile(segFile, JSON.stringify({ faceBg, ...(faceLoop ? { faceLoop } : {}), ...(talk ? { faceVideo: talk.video } : {}), segments: plan.segments.map((seg) => ({ ...seg, offset: seg.kind === 'stick' && compact ? stickOffset(compact, seg) : seg.start, ...(seg.kind === 'own' && seg.ownVideo && seg.file ? clips.get(seg.file) : {}) })) }));
   await runPython(python, HYBRID_BASE_SCRIPT, [segFile, dir, String(W), String(H), theme.dark || '#0B0D0C']);
-  await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', project.sourcePath, '-af', 'highpass=f=70,loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '48000', '-ac', '1', path.join(dir, 'speech-master.wav')], undefined, 300_000);
-  await fs.writeFile(path.join(dir, 'edit.json'), JSON.stringify({ ranges: [{ words: [0, words.length - 1], start: 0, end: duration }], shots: plan.segments.map((seg) => ({ start: seg.start, end: seg.end })) }));
+  // The voice: camera reels use the cutter's mastered voice of the kept talk; voice reels master the narration.
+  if (talk) await fs.copyFile(talk.speech, path.join(dir, 'speech-master.wav'));
+  else await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', project.sourcePath, '-af', 'highpass=f=70,loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '48000', '-ac', '1', path.join(dir, 'speech-master.wav')], undefined, 300_000);
+  // edit.json ranges map the source words onto the reel (motion plan): the kept passages for camera reels.
+  await fs.writeFile(path.join(dir, 'edit.json'), JSON.stringify({ ranges: talk ? talk.ranges : [{ words: [0, words.length - 1], start: 0, end: duration }], shots: plan.segments.map((seg) => ({ start: seg.start, end: seg.end })) }));
   await fs.writeFile(path.join(dir, 'edited-words.json'), JSON.stringify({ words: words.map(({ id, text, start, end }) => ({ id, text, start, end })), duration })); // duration: the package step picks cover frames with it
   await muxBase(ffmpegBin, dir, true);
   note(`${plan.segments.length} visuals · ${Math.round(duration)} s`);
@@ -3284,8 +3334,9 @@ async function runAutoReel(project: Project, job: AutoJob) {
   }).then(() => prewarmGuideCarousel(project));
     guideRun.catch(() => undefined); // a failure is thrown where the run waits for it (before the motion plan)
   };
-  if (job.options.hybrid) startReelGuide(project.transcript!.words);
-  if (job.options.hybrid) await hybridStages(project, job, stage, dir);
+  const voiceHybrid = Boolean(job.options.hybrid && !job.options.cameraFace);
+  if (voiceHybrid) startReelGuide(project.transcript!.words);
+  if (voiceHybrid) await hybridStages(project, job, stage, dir);
   let words = project.transcript!.words;
   await stage('review', async (note) => {
     // Pause: show the cleaned transcript; the owner keeps/removes sentences, writes notes for the AI or reorders clips.
@@ -3342,7 +3393,15 @@ async function runAutoReel(project: Project, job: AutoJob) {
     const matches = placed.filter((s) => s.strength === 'match').length;
     note(`${placed.length} shots from ${new Set(placed.map((s) => s.itemId)).size} clips · ${matches} show exactly what you say`);
   });
-  if (!job.options.hybrid) startReelGuide(words);
+  if (!voiceHybrid) startReelGuide(words);
+  // "Face + pictures" camera reels: after her check, the face + voice director on her cut recording (no Pixar, no B-roll plan).
+  let talk: CameraTalk | undefined;
+  if (job.options.cameraFace && job.options.hybrid) {
+    const directing = job.stages.find((item) => item.id === 'hybrid-plan');
+    const say = (line: string) => { if (directing && directing.state !== 'done') { directing.state = 'running'; directing.detail = line; void persistAutoJob(project, job); } };
+    talk = await cameraTalk(project, python, W, H, studioMic, say);
+    await hybridStages(project, job, stage, dir, talk);
+  }
   // Cartoon cut-aways (camera reels, accounts with the switch on): the director picks the moments on the kept talk,
   // then the Pixar clips are made in the background while B-roll and the cut happen (server/cutaways.ts).
   let cutPlan: CutawayPlan | null = null;
@@ -3437,7 +3496,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     brollPlans.set(project.id, plan);
   });
   const edited = await stage('edit', async (note) => {
-    if (job.options.hybrid) { const result = await buildHybridBase(project, dir, python, settings.ffmpegBin!, W, H, note, job.options.hybrid); job.finalSeconds = result.duration; return result; }
+    if (job.options.hybrid) { const result = await buildHybridBase(project, dir, python, settings.ffmpegBin!, W, H, note, job.options.hybrid, talk ?? (job.options.cameraFace ? await cameraTalk(project, python, W, H, studioMic, note) : undefined)); job.finalSeconds = result.duration; return result; }
     // ElevenLabs-timed words are exact: the cutter cuts on them instead of hunting for quiet (see server/stt.ts).
     const aligned = await fs.readFile(path.join(project.workDir, 'transcript.json'), 'utf8').then((text) => JSON.parse(text).aligned === 'elevenlabs', () => false);
     await fs.writeFile(path.join(dir, 'words.json'), JSON.stringify({ words, aligned }));
@@ -4004,7 +4063,7 @@ const OWN_THUMB_WORKSPACES: Record<string, ThumbPersona> = { ananthu: ANANTHU, '
 /** A "face + voice" (hybrid) reel: an Auto Reel with the hybrid switch. */
 async function isHybridReel(project: Project) {
   const job = autoJobs.get(project.id) ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
-  return Boolean(job?.options?.hybrid);
+  return Boolean(job?.options?.hybrid && !job.options.cameraFace); // a camera "face + pictures" reel is her own recording
 }
 /** Auto/hybrid reels that get a pose thumbnail: the owner's own account, and Jithu's AI-avatar reels (owner's studio). */
 async function ownThumbReel(project: Project) {
@@ -4432,6 +4491,17 @@ async function startStickRender(project: Project, input?: unknown, options: { he
   }
 }
 
+/**
+ * "Face + pictures" switches for a camera reel (owner, 2026-12-10): her real face a few times (or never), pictures for
+ * the rest, at most 1 stick scene and never as the opening, picture cards over her blurred recording (optional).
+ */
+function cameraFaceSwitches(raw: unknown) {
+  const body = (raw && typeof raw === 'object' ? raw : {}) as { faces?: unknown; minSec?: unknown; maxSec?: unknown; sticks?: unknown; faceBg?: unknown };
+  const faces = Math.max(0, Math.min(8, Math.round(Number(body.faces ?? 5)) || 0)); const sticks = Math.max(0, Math.min(1, Math.round(Number(body.sticks ?? 0)) || 0));
+  return hybridSwitchesFrom({ talking: { on: faces > 0, count: Math.max(1, faces), minSec: Number(body.minSec ?? 2), maxSec: Number(body.maxSec ?? 3.2), notBeforeSec: 3 },
+    broll: { on: true, faceBg: body.faceBg !== false }, stick: { on: sticks > 0, hook: false, maxScenes: sticks } });
+}
+
 app.post('/api/projects/:id/auto', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id));
   if (['running', 'review'].includes(autoJobs.get(project.id)?.state ?? '')) return void res.status(409).json({ error: 'Auto reel is already running for this project' });
@@ -4457,6 +4527,13 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
   // Hybrid AI reel (owner only for now): a narration, no camera. Modal and the director run on the hub; ChatGPT, the stick
   // drawing and the render steps run on the computer the owner picked (else the hub).
   if (req.body?.hybrid && isAdmin(res)) Object.assign(options, { hybrid: hybridSwitchesFrom(req.body.hybrid), broll: false, review: false, imageProvider: 'chatgpt', renderOn: options.renderOn ?? 'hub' });
+  // "Face + pictures" (owner, 2026-12-10): her talk cleaned and checked as usual, then edited like a face + voice reel
+  // with her real face a few times (Codex pictures, so in-house accounts; no Pixar).
+  else if (req.body?.faceStyle && typeof req.body.faceStyle === 'object' && context.profile === 'in-house' && req.body?.narrated !== true) {
+    const hybrid = cameraFaceSwitches(req.body.faceStyle);
+    const own = await ownMediaFor(project, req.body?.media); if (own.length) hybrid.own = own;
+    Object.assign(options, { hybrid, cameraFace: true, broll: false, imageProvider: 'chatgpt' });
+  }
   // Cartoon cut-aways: the account must allow them (owner console → Reel types) and the doctor turns them on for this
   // reel, with her own Pixar share (owner, 2026-12-03: optional, off by default). Pixar clips need Codex/ChatGPT and
   // Google Flow in the owner's Chrome, so in-house accounts only.
@@ -4470,7 +4547,7 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
     if (!Array.isArray(req.body?.media) || !req.body.media.length) return void res.status(400).json({ error: 'Add at least one clip or photo for your voice-over.' });
     options.montage = true;
   }
-  if (!options.hybrid && Array.isArray(req.body?.media) && req.body.media.length) {
+  if (!options.hybrid && Array.isArray(req.body?.media) && req.body.media.length) { // ("face + pictures" took them above)
     const dir = await uploadsDir(); const settings = await resolvedSettings();
     const sources = await Promise.all((req.body.media as Array<Record<string, unknown>>).slice(0, 12).map(async (entry) => {
       const meta = await readUpload(dir, String(entry?.uploadId ?? ''));
@@ -4742,6 +4819,42 @@ app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
   startAutoRun(project, job, await projectUsageContext(project));
   console.log(`[reel ${project.id}] redo from ${from}`);
   res.json(job);
+}));
+/**
+ * Re-edit a camera reel as "face + pictures" (owner, 2026-12-10: "edit it like the face + audio reel"): her checked talk
+ * is kept (no new transcript check); the director, pictures, cut, motion, captions and package are made again.
+ */
+app.post('/api/projects/:id/auto/face-style', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!isAdmin(res) && !(await workspaceFor(projectWorkspaceId(project))).redoSteps) return void res.status(403).json({ error: 'Redoing steps is not switched on for this account.' });
+  if ((await projectUsageContext(project)).profile !== 'in-house') return void res.status(400).json({ error: 'Face + pictures reels are made with Codex pictures, which this account does not use.' });
+  const live = autoJobs.get(project.id);
+  if (live && ['running', 'review'].includes(live.state)) return void res.status(409).json({ error: 'This reel is still being made. Wait for it or stop it first.' });
+  const job = live ?? await loadAutoJob(project);
+  if (!job || job.options.montage || (job.options.hybrid && !job.options.cameraFace)) return void res.status(400).json({ error: 'Only reels made from your camera recording can be edited this way.' });
+  if (!project.edl?.keepRanges?.length) return void res.status(409).json({ error: 'This reel has no checked talk yet.' });
+  job.options = { ...job.options, hybrid: cameraFaceSwitches(req.body), cameraFace: true, broll: false, cutaways: undefined, imageProvider: 'chatgpt' };
+  // Her clips and photos from the first edit stay in it (as her own media for the director).
+  const pictures = (await loadDirectorNotes(project.workDir))?.pictures ?? [];
+  const own: OwnMedia[] = pictures.map((p) => ({ id: p.id, kind: p.kind === 'video' ? 'video' : 'image', file: p.file, name: p.name, note: p.note ?? '', ...(p.seconds ? { seconds: p.seconds } : {}) }));
+  if (own.length) job.options.hybrid!.own = own;
+  const again = new Set<AutoStageId>(['hybrid-plan', 'hybrid-make', 'edit', 'motion', 'captions', 'compose', 'package']);
+  const off = new Set<AutoStageId>(['broll-plan', 'broll-images', 'cutaway-plan', 'cutaways']);
+  for (const [id, label] of AUTO_STAGES) {
+    let item = job.stages.find((s) => s.id === id);
+    if (!item && (again.has(id) || off.has(id))) { item = { id, label, state: 'pending' }; job.stages.splice(AUTO_STAGES.findIndex(([x]) => x === id), 0, item); }
+    if (!item) continue;
+    if (off.has(id)) Object.assign(item, { state: 'skipped', detail: undefined });
+    else if (again.has(id) && !(id === 'captions' && !job.options.captions)) Object.assign(item, { state: 'pending', detail: undefined, seconds: undefined });
+  }
+  const order = AUTO_STAGES.map(([id]) => id); job.stages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  // A new director plan: never reuse an earlier plan's face clips or pictures (their beat ids repeat).
+  for (const name of ['hybrid-plan.json', 'hybrid-talking', 'hybrid-broll', 'hybrid-parts', 'hybrid-stick.mp4', 'hybrid-stick.json']) await fs.rm(path.join(project.workDir, 'auto', name), { recursive: true, force: true });
+  Object.assign(job, { state: 'running', error: undefined, stopRequested: undefined, package: undefined });
+  await persistAutoJob(project, job);
+  startAutoRun(project, job, await projectUsageContext(project));
+  console.log(`[reel ${project.id}] re-edit as face + pictures`);
+  res.json(jobView(res, job));
 }));
 /* ---------- "Tell us what to change" (owner, 2026-12-04): a comment on a finished reel → the smallest remake (server/reel-feedback.ts) ---------- */
 async function finishedReelFor(res: express.Response, project: Project) {

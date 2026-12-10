@@ -59,7 +59,12 @@ def push_in(w, h, frames, amount=0.08):
 
 
 def face_bg(face, w, h, frames, bright=-0.1):
-    """The nearest AI face clip, blurred and darkened, looping for the whole segment (input args, filter)."""
+    """The face video behind a card, blurred and darkened, looping for the whole segment (input args, filter).
+    face: a clip path, or (path, seconds): the camera recording from the moment this card starts, so the blurred face
+    behind it is saying the very words heard (camera "face + pictures" reels, owner 2026-12-10)."""
+    if isinstance(face, tuple):
+        return (["-ss", f"{face[1]:.3f}", "-stream_loop", "-1", "-i", face[0]],
+                f"{cover(w, h)},boxblur=16:1,eq=brightness={bright}:saturation=0.9,fps={FPS}")
     return (["-stream_loop", "-1", "-i", face],
             f"{cover(w, h)},boxblur=16:1,eq=brightness={bright}:saturation=0.9,fps={FPS}")
 
@@ -197,7 +202,7 @@ def segment(seg, out, w, h, dark, face=None, index=0):
         card = (f"[0:v]scale={cw}:{ch}:force_original_aspect_ratio=increase,crop={cw}:{ch},"
                 f"pad={cw + 2 * border}:{ch + 2 * border}:{border}:{border}:white,"
                 f"zoompan=z='1+0.04*on/{frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={cw + 2 * border}x{ch + 2 * border}:fps={FPS}[card]")
-        if face and Path(face).exists():
+        if face and Path(face[0] if isinstance(face, tuple) else face).exists():
             extra, chain = face_bg(face, w, h, frames, -0.12 if mode == "blur" else -0.06)
             inputs = ["-loop", "1", "-i", src, *extra]
             bg = f"[1:v]{chain}[bg]"
@@ -291,11 +296,13 @@ def frames_in(path):
         return 0
 
 
-def nearest_face(segments, seg, face_bg=True, face_loop=None):
+def nearest_face(segments, seg, face_bg=True, face_loop=None, face_video=None):
     """The face video behind a picture card: the nearest face clip of this reel, else the saved face loop from an
     earlier reel (owner, 2026-12-10: reels with no face moments), or none when the blurred face is switched off."""
     if not face_bg:
         return None
+    if face_video and Path(face_video).exists():
+        return (face_video, float(seg["start"]))
     faces = [s for s in segments if s["kind"] == "talking" and s.get("file") and Path(s["file"]).exists()]
     if not faces:
         return face_loop if face_loop and Path(face_loop).exists() else None
@@ -345,7 +352,7 @@ def main():
     seg_file, out_dir, w, h, dark = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
     data = json.loads(Path(seg_file).read_text())
     segments = data["segments"]
-    face_bg, face_loop = data.get("faceBg", True), data.get("faceLoop")
+    face_bg, face_loop, face_video = data.get("faceBg", True), data.get("faceLoop"), data.get("faceVideo")
     parts = out_dir / "hybrid-parts"
     parts.mkdir(parents=True, exist_ok=True)
     measure_heads(segments, parts)
@@ -353,7 +360,7 @@ def main():
     listing = []
     for i, seg in enumerate(segments):
         out = parts / f"{seg['id']}.mp4"
-        segment(seg, out, w, h, dark if dark.startswith("#") is False else "0x" + dark[1:], nearest_face(segments, seg, face_bg, face_loop), i)
+        segment(seg, out, w, h, dark if dark.startswith("#") is False else "0x" + dark[1:], nearest_face(segments, seg, face_bg, face_loop, face_video), i)
         # a part with missing frames (e.g. a stick beat cut from past the end of the stick drawing) would freeze the
         # picture while the voice runs on (ERPNext part 2, 2026-12-06): stop here instead of making a broken reel
         want, got = seg_frames(seg), frames_in(out)

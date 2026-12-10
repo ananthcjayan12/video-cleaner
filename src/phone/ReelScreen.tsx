@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_FACE_STYLE, FaceStyleFields, faceStyleBody, type FaceStyle } from './FaceStyle';
 import { api, connectInstagram, type AutoJob, type AutoReview, type FeedbackPlan, type InstagramState, type InstagramTrial, type Me, type Project, type ReelLook, type ReelScene, type SceneAction, type StickThumb } from '../api';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
 import { ClipOrder, clipStarts } from '../ClipOrder';
@@ -341,6 +342,19 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
   );
 }
 
+/** Re-edit a camera reel as "face + pictures" (owner, 2026-12-10): her checked talk stays; the edit is made again. */
+function FaceStyleCard({ id, again, onJob, onToast }: { id: string; again: boolean; onJob: (job: AutoJob) => void; onToast: (text: string) => void }) {
+  const [style, setStyle] = useState<FaceStyle>(DEFAULT_FACE_STYLE); const [busy, setBusy] = useState(false);
+  const start = () => { setBusy(true); void api.faceStyleReel(id, faceStyleBody(style)).then((next) => { onJob(next); onToast('Editing it again as face + pictures…'); }).catch((e) => onToast((e as Error).message)).finally(() => setBusy(false)); };
+  return (
+    <details className="pr-card"><summary style={{ cursor: 'pointer', minHeight: 28, fontWeight: 600 }}>{again ? 'Edit again: face + pictures' : 'Edit it as face + pictures'}</summary>
+      <small className="muted" style={{ display: 'block', margin: '6px 0' }}>Like your AI face reels: your face only a few short times (or never), pictures the rest, no Pixar clips. Your checked talk stays the same; the pictures, cut, captions and cover are made again (about 15–25 minutes).</small>
+      <FaceStyleFields value={style} onChange={setStyle} />
+      <button type="button" className="pr-btn primary block" disabled={busy} onClick={start}>{busy ? 'Starting…' : 'Edit it this way'}</button>
+    </details>
+  );
+}
+
 function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged }: { id: string; job: AutoJob; project: Project | null; me: Me | null; onJob: (job: AutoJob) => void; onProject: (project: Project) => void; onToast: (text: string) => void; onChanged: () => void }) {
   const pkg = job.package;
   const [caption, setCaption] = useState(pkg?.caption ?? '');
@@ -372,6 +386,7 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
       <GuideCard key={job.guideUrl ?? 'none'} projectId={id} fileName={project?.name ? `${project.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}.pdf` : undefined} onToast={onToast} />
       {me && <SpeedRow id={id} job={job} onJob={onJob} onToast={onToast} />}
       {thumb && <div className="pr-card"><ThumbCard key={thumb.url ?? thumb.state} projectId={id} initial={thumb} title="Thumbnail" hint="A separate image (it is not in the video): pick it as the cover when you post the reel." onToast={onToast} /></div>}
+      {job.profile !== 'api' && !job.options?.montage && (!(job.options as { hybrid?: unknown } | undefined)?.hybrid || job.options?.cameraFace) && <FaceStyleCard id={id} again={Boolean(job.options?.cameraFace)} onJob={onJob} onToast={onToast} />}
       {pkg?.state === 'running' && <p className="pr-info">Making the cover and caption… about a minute.</p>}
       {pkg?.state === 'failed' && <p className="pr-error">The cover and caption could not be made. <button type="button" className="pr-btn text" onClick={() => void api.remakePackage(id).then(onJob)}>Try again</button></p>}
       {!pkg && <button type="button" className="pr-btn block" onClick={() => void api.remakePackage(id).then(onJob)}>Make cover and post caption</button>}

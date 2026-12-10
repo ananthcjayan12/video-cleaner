@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_FACE_STYLE, FaceStyleFields, faceStyleBody, type FaceStyle } from './FaceStyle';
 import { api, uploadFile, type Me, type RenderChoices } from '../api';
 import { go, picturesPreference, type PendingReel } from './PhoneApp';
 import { chooseFiles } from '../device-files';
@@ -24,6 +25,8 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
   const [guide, setGuide] = useState(false);
   const [brollShare, setBrollShare] = useState<number | null>(null);
   const [pixar, setPixar] = useState(0); const [stick, setStick] = useState(false);
+  // Edit style (owner, 2026-12-10): the talking video as now, or "face + pictures" like the face + voice reels.
+  const [faceStyle, setFaceStyle] = useState<FaceStyle | null>(null);
   const [own, setOwn] = useState<OwnPick[]>([]);
   const scrolledToClips = useRef(false); // "Talk + your own clips": show that section once
   const addOwn = async () => { // the chooser must open inside the click
@@ -71,7 +74,8 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
       const project = await api.selectProject(ids, true, me?.role === 'admin' ? workspaceId : undefined, pending?.narrated);
       if (pending?.idea) await api.renameProject(project.id, pending.idea.title).catch(() => undefined);
       await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}), ...(guide ? { guide: true } : {}), ...(brollShare !== null && !pending?.narrated ? { brollShare } : {}),
-        ...(allowed && (pixar > 0 || stick) ? { cutaways: { pixar: { on: pixar > 0 && allowed.pixar.on, share: pixar || 0.4 }, stick: { on: stick && allowed.stick.on, maxScenes: allowed.stick.maxScenes } } } : {}) });
+        ...(faceStyle && !pending?.narrated ? { faceStyle: faceStyleBody(faceStyle) } : {}),
+        ...(!faceStyle && allowed && (pixar > 0 || stick) ? { cutaways: { pixar: { on: pixar > 0 && allowed.pixar.on, share: pixar || 0.4 }, stick: { on: stick && allowed.stick.on, maxScenes: allowed.stick.maxScenes } } } : {}) });
       onStarted(project.id);
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); setPhase('idle'); }
   }
@@ -124,11 +128,16 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
         <div className="pr-field">Reel length<div className="pr-chips">{LENGTHS.map((option) => (
           <button key={option.label} type="button" className={`pr-chip${length === option.value ? ' on' : ''}`} onClick={() => setLength(option.value)}>{option.label}</button>
         ))}</div><small>Auto keeps every idea once and cuts the rest.</small></div>
-        {!pending.narrated && <BrollShareSlider value={brollShare} onChange={setBrollShare} />}
-        {allowed?.pixar.on && <div className="pr-field">Pixar cartoon clips<div className="pr-chips">{[0, 0.2, 0.3, 0.4, 0.5].map((share) => (
+        {!pending.narrated && !apiOnly && <div className="pr-field">Edit style<div className="pr-chips">
+          <button type="button" className={`pr-chip${faceStyle ? '' : ' on'}`} onClick={() => setFaceStyle(null)}>Talking video</button>
+          <button type="button" className={`pr-chip${faceStyle ? ' on' : ''}`} onClick={() => setFaceStyle(faceStyle ?? DEFAULT_FACE_STYLE)}>Face + pictures</button>
+        </div><small>{faceStyle ? 'Like your AI face reels: your face only a few short times, pictures the rest. No Pixar clips.' : 'You on screen, with pictures and graphics over parts of it.'}</small></div>}
+        {faceStyle && !pending.narrated && <FaceStyleFields value={faceStyle} onChange={setFaceStyle} />}
+        {!pending.narrated && !faceStyle && <BrollShareSlider value={brollShare} onChange={setBrollShare} />}
+        {!faceStyle && allowed?.pixar.on && <div className="pr-field">Pixar cartoon clips<div className="pr-chips">{[0, 0.2, 0.3, 0.4, 0.5].map((share) => (
           <button key={share} type="button" className={`pr-chip${pixar === share ? ' on' : ''}`} onClick={() => setPixar(share)}>{share ? `${Math.round(share * 100)}%` : 'Off'}</button>
         ))}</div><small>Animated story clips over your talk, opening with one as the hook. The % is how much of the reel they cover; your voice plays throughout. Takes about 20–40 minutes longer.</small></div>}
-        {allowed?.stick.on && <label className="pr-field" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><span>Stick-figure scenes<small style={{ display: 'block' }}>Up to {allowed.stick.maxScenes} short scenes with your cartoon head.</small></span>
+        {!faceStyle && allowed?.stick.on && <label className="pr-field" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><span>Stick-figure scenes<small style={{ display: 'block' }}>Up to {allowed.stick.maxScenes} short scenes with your cartoon head.</small></span>
           <input type="checkbox" checked={stick} onChange={() => setStick(!stick)} style={{ width: 22, height: 22 }} /></label>}
         <label className="pr-field" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><span>Also make a PDF guide<small style={{ display: 'block' }}>Saying "comment PDF and I'll send it"? We write that PDF: every step, the full prompt and examples, in a clean field-manual design. The reel shows it scrolling on a phone when you talk about it, and you get it to share.</small></span>
           <input type="checkbox" checked={guide} onChange={() => setGuide(!guide)} style={{ width: 22, height: 22 }} /></label>

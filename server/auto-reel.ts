@@ -56,6 +56,9 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   renderOn?: string;
   /** Hybrid AI reel (2026-12-02): a narration without camera footage; the director mixes AI face, B-roll and stick scenes. */
   hybrid?: import('./hybrid-reel.js').HybridSwitches;
+  /** "Face + pictures" for a camera reel (owner, 2026-12-10): the talk is cleaned and checked as usual, then edited like a
+   *  face + voice reel, with the face moments cut from her own recording instead of the AI face (no Pixar). */
+  cameraFace?: boolean;
   /** Camera reels (owner, 2026-12-03): Pixar clips (~40%) and stick scenes cut in over the doctor's talk (server/cutaways.ts). */
   cutaways?: import('./cutaway-switches.js').CutawaySwitches;
   /** "Narration + clips" (2026-12-04): a voice-over plus her clips; Gemini edits the clips into the base video (server/montage.ts). */
@@ -81,7 +84,7 @@ export const AUTO_STAGES: Array<[AutoStageId, string]> = [
 ];
 export const newAutoJob = (options: AutoOptions): AutoJob => ({
   state: 'running', startedAt: Date.now(), options,
-  stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (id === 'montage' && !options.montage) || (id === 'guide' && !options.guide) || (options.hybrid ? ['clean', 'review', 'broll-plan', 'broll-images'].includes(id) : id.startsWith('hybrid')) || (id.startsWith('cutaway') && (options.hybrid || !options.cutaways)) || (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
+  stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (id === 'montage' && !options.montage) || (id === 'guide' && !options.guide) || (options.hybrid ? (options.cameraFace ? ['broll-plan', 'broll-images'] : ['clean', 'review', 'broll-plan', 'broll-images']).includes(id) : id.startsWith('hybrid')) || (id.startsWith('cutaway') && (options.hybrid || !options.cutaways)) || (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
 });
 
 /** Steps a finished, failed or stopped reel can go back to ("Redo a step"). */
