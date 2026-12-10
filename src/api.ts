@@ -2,7 +2,7 @@ import type { StickDraft, StickRender, StickTheme } from '../server/stick-reel';
 import type { NarrationJob, StickScript, StickStudioSettings } from '../server/stick-narration';
 import type { ReelSource, SourceJob } from '../server/stick-source';
 import type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
-import type { ReelGroup, ReelPage } from '../server/reel-list';
+import type { ListedReel, ReelGroup, ReelPage } from '../server/reel-list';
 import type { PlanGroup, PlanTopicsPage } from '../server/plan-topics';
 export type { ReelSource };
 export type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
@@ -509,6 +509,8 @@ export const api = {
 
   listProjects: () => request<Project[]>('/api/projects'),
   /** The phone's reel list in pages: one account (the owner picks it), one group, 20 at a time, with counts (server/reel-list.ts). */
+  /** One reel's row, as in the reel list: name, account and posted state. */
+  reelRow: (id: string) => request<ListedReel>(`/api/projects/${encodeURIComponent(id)}/row`),
   reels: (query: { account?: string; group: ReelGroup; cursor?: string; limit?: number }) => request<ReelPage>(`/api/reels?${new URLSearchParams({
     group: query.group, ...(query.account ? { account: query.account } : {}), ...(query.cursor ? { cursor: query.cursor } : {}), ...(query.limit ? { limit: String(query.limit) } : {}) })}`),
   /** Owner: how many reels each account has and how many need the owner (the account switch). */

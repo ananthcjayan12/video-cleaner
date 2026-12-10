@@ -30,6 +30,8 @@ const PATHS = {
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   circle: <circle cx="12" cy="12" r="9" />,
   trash: <path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
+  cut: <><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8 8 12 12M8 16 20 4" /></>,
+  captions: <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M7 11h4m2 0h4M7 15h10" /></>,
 } as const;
 export type IconName = keyof typeof PATHS;
 

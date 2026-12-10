@@ -83,7 +83,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   else page = <HomePage me={me} workspaceName={workspace?.name} credits={workspace} ideas={ideas} projects={projects} onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} />;
 
   if (v2) {
-    return <ShellV2 me={me} route={route.name} planAccount={route.name === 'plan' ? route.account : undefined} version={listVersion} ideas={ideas} toast={toast} onToast={setToast} onChanged={() => void refresh()}
+    return <ShellV2 me={me} route={route.name} planAccount={route.name === 'plan' ? route.account : undefined} reelId={route.name === 'reel' ? route.id : undefined} version={listVersion} ideas={ideas} toast={toast} onToast={setToast} onChanged={() => void refresh()}
       onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} oldPage={page} />;
   }
   const tab = route.name === 'reel' || route.name === 'cover' ? 'reels' : route.name === 'accounts' || route.name === 'new' ? (route.name === 'new' ? 'home' : 'profile') : route.name === 'plan' ? 'home' : route.name;

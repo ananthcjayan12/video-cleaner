@@ -195,6 +195,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (!match) return { allowed: false };
   const projectId = decodeURIComponent(match[1]); const rest = match[2] ?? '';
   const ok = (rest === '' && method === 'DELETE') || (rest === '/meta' && method === 'PUT') || (rest === '/posted' && method === 'POST')
+    || (rest === '/row' && method === 'GET') // the reel page: its name and posted state
     || (rest === '/auto' && (method === 'GET' || method === 'POST'))
     || (/^\/auto\/(review|stop|package|speed|redo)$/.test(rest) && (method === 'POST' || (rest === '/auto/package' && method === 'PUT')))
     || (/^\/auto\/(feedback|feedback\/apply|scenes\/redo)$/.test(rest) && method === 'POST') // "Tell us what to change", "Redo scenes" (the server checks the account's redo switch)

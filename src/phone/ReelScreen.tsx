@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_FACE_STYLE, FaceStyleFields, faceStyleBody, type FaceStyle } from './FaceStyle';
-import { api, type AutoJob, type AutoReview, type FeedbackPlan, type Me, type Project, type ReelLook, type ReelScene, type SceneAction, type StickThumb } from '../api';
+import { api, type AutoJob, type AutoReview, type FeedbackPlan, type Me, type ReelLook, type ReelScene, type SceneAction, type StickThumb } from '../api';
+import type { ListedReel } from '../../server/reel-list';
 import { SharePanel } from './SharePanel';
 import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
 import { ClipOrder, clipStarts } from '../ClipOrder';
@@ -19,16 +20,27 @@ const STEP_LABEL: Record<string, string> = {
   'cutaway-plan': 'Choosing cartoon moments', 'broll-plan': 'Planning the pictures', 'broll-images': 'Making the pictures', edit: 'Cutting and zooming', cutaways: 'Pixar clips and stick scenes', motion: 'Planning effects and sounds', captions: 'Adding captions',
   compose: 'Putting it together', package: 'Cover and post caption',
 };
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-function useReel(id: string) {
+/** What the reel page needs to know about the reel itself (one row of the reel list, not the whole list). */
+export type ReelInfo = Pick<ListedReel, 'name' | 'postedAt' | 'workspaceId'> & Partial<Pick<ListedReel, 'reel'>>;
+export type ReelState = ReturnType<typeof useReel>;
+/**
+ * The reel's job, checked every few seconds while it is being made, waits for the user, or the cover or a faster copy
+ * is being made. watch() starts checking again after something was started (a redo, a new cover). null = nothing.
+ */
+export function useReel(id: string | null) {
   const [job, setJob] = useState<AutoJob | null>(null);
-  const [project, setProject] = useState<Project | null>(null);
+  const [project, setProject] = useState<ReelInfo | null>(null);
   const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
   const timer = useRef<number | undefined>(undefined);
+  const shown = useRef<string | null>(null);
   useEffect(() => {
+    if (shown.current !== id) { shown.current = id; setJob(null); setProject(null); setError(''); } // never show another reel's state
+    if (!id) return;
     let cancelled = false;
-    void api.listProjects().then((list) => { if (!cancelled) setProject(list.find((p) => p.id === id) ?? null); }).catch(() => undefined);
+    void api.reelRow(id).then((row) => { if (!cancelled) setProject(row); }).catch(() => undefined);
     const poll = async () => {
       try {
         const next = await api.autoStatus(id); if (cancelled) return; setJob(next); setError('');
@@ -38,12 +50,17 @@ function useReel(id: string) {
     };
     void poll();
     return () => { cancelled = true; window.clearTimeout(timer.current); };
-  }, [id]);
-  return { job, setJob, project, setProject, error };
+  }, [id, tick]);
+  const watch = useCallback(() => setTick((n) => n + 1), []);
+  // Just switched to another reel: until the effect above has run, nothing of the last one is shown.
+  const fresh = shown.current === id;
+  return { job: fresh ? job : null, setJob, project: fresh ? project : null, setProject, error: fresh ? error : '', watch };
 }
 
-export function ReelScreen({ id, me, onToast, onChanged }: { id: string; me: Me | null; onToast: (text: string) => void; onChanged: () => void }) {
-  const { job, setJob, project, setProject, error } = useReel(id);
+/** reel: the job already loaded by the new design's frame (so it is not checked twice). */
+export function ReelScreen({ id, me, onToast, onChanged, reel }: { id: string; me: Me | null; onToast: (text: string) => void; onChanged: () => void; reel?: ReelState }) {
+  const own = useReel(reel ? null : id);
+  const { job, setJob, project, setProject, error } = reel ?? own;
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   const title = project?.name ?? 'Your reel';
@@ -81,8 +98,8 @@ export function ReelScreen({ id, me, onToast, onChanged }: { id: string; me: Me 
 
 /** "Redo a step" (owner, 2026-12-03): go back to one step of a finished, failed or stopped reel. Owner always; a customer when
  * their account has it switched on (owner console → customer). */
-const canRedo = (me: Me | null) => me?.role === 'admin' || Boolean(me?.workspace?.redoSteps);
-const REDO_STEPS: Array<[string, string, string]> = [
+export const canRedo = (me: Me | null) => me?.role === 'admin' || Boolean(me?.workspace?.redoSteps);
+export const REDO_STEPS: Array<[string, string, string]> = [
   ['transcribe', 'Listen again', 'Writes down what you said again, with exact word timing. Then the talk is cleaned and you check it.'],
   ['clean', 'Clean the talk again', 'The AI picks again what stays. You check it before the reel is made.'],
   ['review', 'Change what stays', 'Opens your check with the current cut. Change it, then the reel is made again.'],
@@ -123,9 +140,9 @@ function RedoCard({ id, job, onToast }: { id: string; job: AutoJob; onToast: (te
 }
 
 /** "Tell us what to change" (owner, 2026-12-04): write what you think of the reel; the AI picks the smallest remake, you see it, then Apply. */
-const FEEDBACK_STEP: Record<string, string> = { montage: 'your clips edited onto your voice again', package: 'a new cover and post caption', motion: 'new on-screen text, sounds and captions', cutaways: 'the cartoon clips fitted again', edit: 'a new cut of the talk',
+export const FEEDBACK_STEP: Record<string, string> = { montage: 'your clips edited onto your voice again', package: 'a new cover and post caption', motion: 'new on-screen text, sounds and captions', cutaways: 'the cartoon clips fitted again', edit: 'a new cut of the talk',
   'broll-plan': 'all pictures planned and made again', 'hybrid-make': 'the face, pictures and stick parts made again', 'hybrid-plan': 'the reel directed again', 'cutaway-plan': 'new cartoon moments (Flow credits)' };
-const FEEDBACK_ACTION: Record<string, string> = { animate: 'new animation', picture: 'new picture', still: 'picture only, no animation', remove: 'removed', restore: 'put back', photo: 'real picture instead of the cartoon' };
+export const FEEDBACK_ACTION: Record<string, string> = { animate: 'new animation', picture: 'new picture', still: 'picture only, no animation', remove: 'removed', restore: 'put back', photo: 'real picture instead of the cartoon' };
 function FeedbackCard({ id, onToast }: { id: string; onToast: (text: string) => void }) {
   const [open, setOpen] = useState(false); const [comment, setComment] = useState(''); const [plan, setPlan] = useState<FeedbackPlan | null>(null);
   const [busy, setBusy] = useState<'' | 'plan' | 'apply'>(''); const [error, setError] = useState('');
@@ -171,9 +188,9 @@ function FeedbackCard({ id, onToast }: { id: string; onToast: (text: string) => 
 }
 
 /** "Redo scenes" (owner, 2026-12-04): pick single scenes of the finished reel to make again; only they are remade, then the reel is put back together. */
-const SCENE_KIND: Record<ReelScene['kind'], string> = { cartoon: 'Cartoon clip', stick: 'Stick scene', picture: 'Picture' };
-const actionLabel = (scene: ReelScene, action: SceneAction) => ({ animate: scene.kind === 'stick' ? 'New stick scenes' : 'New animation', picture: 'New picture', still: 'Picture only', remove: 'Remove', restore: 'Put back' })[action];
-const sceneClock = (t?: number) => t === undefined ? '' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+export const SCENE_KIND: Record<ReelScene['kind'], string> = { cartoon: 'Cartoon clip', stick: 'Stick scene', picture: 'Picture' };
+export const actionLabel = (scene: ReelScene, action: SceneAction) => ({ animate: scene.kind === 'stick' ? 'New stick scenes' : 'New animation', picture: 'New picture', still: 'Picture only', remove: 'Remove', restore: 'Put back' })[action];
+export const sceneClock = (t?: number) => t === undefined ? '' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function ScenesCard({ id, onToast }: { id: string; onToast: (text: string) => void }) {
   const [open, setOpen] = useState(false); const [scenes, setScenes] = useState<ReelScene[] | null>(null); const [error, setError] = useState('');
   const [pick, setPick] = useState<Record<string, { action: SceneAction; note: string }>>({}); const [busy, setBusy] = useState(false);
@@ -356,7 +373,7 @@ function FaceStyleCard({ id, again, onJob, onToast }: { id: string; again: boole
   );
 }
 
-function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged }: { id: string; job: AutoJob; project: Project | null; me: Me | null; onJob: (job: AutoJob) => void; onProject: (project: Project) => void; onToast: (text: string) => void; onChanged: () => void }) {
+function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged }: { id: string; job: AutoJob; project: ReelInfo | null; me: Me | null; onJob: (job: AutoJob) => void; onProject: (project: ReelInfo) => void; onToast: (text: string) => void; onChanged: () => void }) {
   const pkg = job.package;
   const [caption, setCaption] = useState(pkg?.caption ?? '');
   const [tags, setTags] = useState((pkg?.hashtags ?? []).join(' '));
@@ -398,7 +415,7 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
           <textarea className="pr-caption tags" rows={2} value={tags} onChange={(e) => setTags(e.target.value)} onBlur={() => void saveCaption()} aria-label="Hashtags" />
         </div>
       )}
-      <SharePanel id={id} me={me} workspaceId={project?.workspaceId} beforePost={saveCaption} onToast={onToast} onPosted={() => { void api.listProjects().then((list) => { const next = list.find((p) => p.id === id); if (next) onProject(next); }).catch(() => undefined); onChanged(); }} />
+      <SharePanel id={id} me={me} workspaceId={project?.workspaceId} beforePost={saveCaption} onToast={onToast} onPosted={() => { void api.reelRow(id).then(onProject).catch(() => undefined); onChanged(); }} />
       {project?.postedAt ? <button type="button" className="pr-btn text" onClick={() => void posted(false)}>Not posted yet? Undo</button>
         : <button type="button" className="pr-btn block" onClick={() => void posted(true)}>I've posted it</button>}
       {canRedo(me) && <FeedbackCard id={id} onToast={onToast} />}
@@ -411,7 +428,7 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
 }
 
 /** Owner: play the finished reel a little faster (made from the 1x reel each time, so it never stacks). */
-const SPEEDS = [1, 1.05, 1.1, 1.15, 1.2];
+export const SPEEDS = [1, 1.05, 1.1, 1.15, 1.2];
 function SpeedRow({ id, job, onJob, onToast }: { id: string; job: AutoJob; onJob: (job: AutoJob) => void; onToast: (text: string) => void }) {
   const current = job.speed ?? 1; const making = job.speeding;
   const pick = async (speed: number) => {
@@ -439,7 +456,8 @@ function SpeedRow({ id, job, onJob, onToast }: { id: string; job: AutoJob; onJob
  * Save on a phone. iPhone Safari ignores <a download> for videos, so the file is fetched as soon as the screen opens and
  * handed to the share sheet on tap ("Save Video" puts it in Photos). Elsewhere it is a normal download.
  */
-export function SaveFile({ url, type, label, primary, fileName, onToast }: { url: string; type: 'video/mp4' | 'image/jpeg' | 'application/pdf'; label: string; primary?: boolean; fileName?: string; onToast: (text: string) => void }) {
+export function SaveFile({ url, type, label, primary, fileName, onToast, className, openClassName }: { url: string; type: 'video/mp4' | 'image/jpeg' | 'application/pdf'; label: string; primary?: boolean; fileName?: string; onToast: (text: string) => void;
+  /** The new design's button classes (instead of pr-btn). */ className?: string; openClassName?: string }) {
   const name = fileName ?? `${type === 'video/mp4' ? 'reel' : 'cover'}-${url.match(/(\d{8}-\d{6})/)?.[1] ?? 'file'}.${type === 'video/mp4' ? 'mp4' : 'jpg'}`;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && (() => { try { return navigator.canShare({ files: [new File([], name, { type })] }); } catch { return false; } })();
   const { file, failed, retry, status, percent } = useVerifiedFile(canShare ? url : null, name, type);
@@ -447,7 +465,7 @@ export function SaveFile({ url, type, label, primary, fileName, onToast }: { url
   // offer the video itself: it opens in the phone's player, whose share button has Save Video.
   const [refused, setRefused] = useState('');
   useEffect(() => setRefused(''), [url]);
-  const cls = `pr-btn${primary ? ' primary' : ''}`;
+  const cls = className ?? `pr-btn${primary ? ' primary' : ''}`;
   if (!canShare) return <a className={cls} href={url} download={name}>{label}</a>;
   if (failed) return <button type="button" className={cls} title={failed} onClick={() => { onToast('The download came through damaged. Getting it again…'); retry(); }}>Retry download</button>;
   function share() {
@@ -460,9 +478,9 @@ export function SaveFile({ url, type, label, primary, fileName, onToast }: { url
       onToast(type === 'video/mp4' ? `The phone refused the save menu (${(err as Error)?.name}). Tap ${label} again, or use Open video.` : `Could not open the save menu (${(err as Error)?.name}). Try again.`);
     });
   }
-  const open = type === 'video/mp4' && refused ? <a className="pr-btn" href={`${url}${url.includes('?') ? '&' : '?'}inline=1`} target="_blank" rel="noopener" title={refused}>Open video</a> : null;
+  const open = type === 'video/mp4' && refused ? <a className={openClassName ?? 'pr-btn'} href={`${url}${url.includes('?') ? '&' : '?'}inline=1`} target="_blank" rel="noopener" title={refused}>Open video</a> : null;
   // While it downloads the button fills up and says how far it is ("45% of 40 MB · ~20 s left").
-  const button = <button type="button" className={cls} disabled={!file} onClick={share} style={file ? undefined : { backgroundImage: `linear-gradient(90deg, ${primary ? 'rgba(255,255,255,.28)' : 'rgba(16,128,112,.18)'} ${percent}%, transparent ${percent}%)` }}>{file ? label : status}</button>;
+  const button = <button type="button" className={cls} disabled={!file} onClick={share} style={file ? undefined : { backgroundImage: `linear-gradient(90deg, ${primary || cls.includes('primary') ? 'rgba(255,255,255,.28)' : 'rgba(16,128,112,.18)'} ${percent}%, transparent ${percent}%)` }}>{file ? label : status}</button>;
   return open ? <>{button}{open}</> : button;
 }
 

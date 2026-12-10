@@ -178,13 +178,15 @@ export function LoadMore({ onMore, loading, label }: { onMore: () => void; loadi
 }
 
 /* 29. Toast */
-export function Toast({ text, action }: { text: string; action?: React.ReactNode }) {
-  return <div className="ui-toast" role="status">{text}{action}</div>;
+export function Toast({ text, action, className }: { text: string; action?: React.ReactNode; className?: string }) {
+  return <div className={cx('ui-toast', className)} role="status">{text}{action}</div>;
 }
 
 /* 30. Sheet: scrim, handle, title, ✕. Escape and the scrim close it, focus moves in and stays in, the page behind does not scroll. */
-export function Sheet({ title, badge, onClose, footer, aboveTabs, className, children }: Children & {
+export function Sheet({ title, badge, onClose, onBack, footer, aboveTabs, className, children }: Children & {
   title: string; badge?: React.ReactNode; onClose: () => void; footer?: React.ReactNode; aboveTabs?: boolean; className?: string;
+  /** A second step inside the sheet: "‹" before the title goes back to the first (no ✕; Escape and the scrim still close). */
+  onBack?: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
   const close = useRef(onClose); close.current = onClose;
@@ -209,7 +211,9 @@ export function Sheet({ title, badge, onClose, footer, aboveTabs, className, chi
     <div className="ui-scrim" aria-hidden="true" onClick={() => close.current()} />
     <section ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={id}
       className={cx('ui-sheet', aboveTabs && 'ui-sheet-above-tabs', Boolean(badge) && 'ui-sheet-badged', className)}>
-      <header><h2 id={id}>{title}</h2>{badge}<Button icon="close" label="Close" onClick={() => close.current()} /></header>
+      {onBack
+        ? <header className="ui-sheet-back"><Button icon="back" label="Back" onClick={onBack} /><h2 id={id}>{title}</h2>{badge}</header>
+        : <header><h2 id={id}>{title}</h2>{badge}<Button icon="close" label="Close" onClick={() => close.current()} /></header>}
       <div className="ui-content">{children}</div>
       {footer && <footer className="ui-actionbar">{footer}</footer>}
     </section>

@@ -899,3 +899,27 @@ body:has(.prx) { background: #F5F7F6; }
 .prx .ui-points { display: grid; gap: var(--s4); margin: 0; padding-left: 1.3em; font-size: var(--sub); line-height: 1.45; }
 /* Options inside a form field wrap, so every choice is visible (a filter row above a list still scrolls sideways). */
 .prx .ui-field .ui-chips { flex-wrap: wrap; overflow: visible; }
+
+/* Finished reel (D1): the reel plays in its frame, a little bigger once it plays. */
+.prx .ui-media video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.prx .ui-media.ui-media-fit.is-playing { width: min(100%, 260px); }
+/* A step page's own action bar (finished reel, redo scenes) sits on the screen like the tab bar; the toast goes above it. */
+.prx .ui-page > .ui-actionbar { position: fixed; inset: auto 0 0; z-index: 20; max-width: 560px; margin-inline: auto; padding-bottom: max(var(--s12), env(safe-area-inset-bottom, 0px)); }
+.prx .ui-toast.is-above-bar { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+/* A cover next to its buttons (Cover & caption). */
+.prx .ui-split { display: flex; align-items: center; gap: var(--s12); }
+.prx .ui-split > .ui-media { flex: none; margin: 0; }
+.prx .ui-split > div { display: grid; flex: 1; gap: var(--s8); }
+/* A caption preview: the first lines only. */
+/* The bottom padding is a border in the box's own colour, so a fifth line never peeks in under the cut. */
+.prx .ui-sunk.is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; padding-block: 0; border-block: var(--s8) solid transparent; }
+/* A slider inside a field (B-roll share). */
+.prx .ui-field input[type="range"] { min-height: 0; padding: 0; border: 0; background: none; accent-color: var(--teal-dark); }
+/* The owner's thumbnail image. */
+.prx .ui-thumb { display: block; width: 100%; max-width: 280px; margin-inline: auto; border-radius: var(--radius); }
+.prx .ui-thumb.is-dim { opacity: .5; }
+/* A number in a row's tile (the fix plan's steps). */
+.prx .ui-icon-tile { font-weight: 800; }
+.prx .ui-row.is-danger .ui-icon-tile { background: var(--red-soft); color: var(--red); }
+/* A row whose title is a button (it opens the row; a control sits at the end): no button padding. */
+.prx .ui-row-hit { min-height: 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; line-height: inherit; color: inherit; }

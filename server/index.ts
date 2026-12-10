@@ -1368,6 +1368,13 @@ app.get('/api/reels', route(async (req, res) => {
   const rows = await Promise.all([...projects.values()].filter((project) => projectWorkspaceId(project) === account).map(listedReel));
   res.json(reelPage(rows, group, typeof req.query.cursor === 'string' ? req.query.cursor : undefined, Number(req.query.limit) || 20, Date.now()));
 }));
+/** One reel's row (the same as in /api/reels): the phone's reel page reads its name and posted state without the whole list. */
+app.get('/api/projects/:id/row', route(async (req, res) => {
+  await hydrateProjects(true);
+  const project = projects.get(String(req.params.id));
+  if (!project) return void res.status(404).json({ error: 'This reel was not found. It may have been deleted.' });
+  res.json(await listedReel(project));
+}));
 /** The owner's account switch: how many reels each account has and how many need the owner. */
 app.get('/api/reels/accounts', route(async (_req, res) => {
   const user = userOf(res);

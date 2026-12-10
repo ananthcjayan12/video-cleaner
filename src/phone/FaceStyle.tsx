@@ -14,7 +14,7 @@ export function CardMixField({ value, onChange, who = 'you' }: { value: CardMix;
     </div><small className="muted">{value === 'few' ? 'Most pictures fill the screen; a few float as cards.' : value === 'half' ? `Half fill the screen, half float as cards with ${who} talking, blurred, behind them.` : `Most pictures float as cards with ${who} talking, blurred, behind them.`}</small></div>
   );
 }
-const FACE_LABEL = { none: 'None', less: 'Less · ~30%', half: 'Half · ~50%', more: 'More · ~65%' } as const;
+export const FACE_LABEL = { none: 'None', less: 'Less · ~30%', half: 'Half · ~50%', more: 'More · ~65%' } as const;
 /** What the server takes (POST /auto "faceStyle", POST /auto/face-style). */
 export const faceStyleBody = (style: FaceStyle) => ({ face: style.face, sticks: style.sticks, faceBg: style.faceBg, cards: style.cards ?? 'half' });
 

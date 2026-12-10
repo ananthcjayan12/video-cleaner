@@ -97,10 +97,11 @@ export function DirectorNotes({ value, onChange, pictures = true, videos = false
   );
 }
 
-/** "🎤 Say it instead" on its own (used by "Tell us what to change"): record, Gemini writes it down, the text is handed back. */
-export function VoiceNoteButton({ onText, disabled, hint }: { onText: (text: string) => void; disabled?: boolean; hint?: string }) {
+/** Record a voice note; Gemini writes it down and the text is handed to onText. Used by "Say it instead" and the new design's mic. */
+export function useVoiceNote(onText: (text: string) => void) {
   const [status, setStatus] = useState<'' | 'recording' | 'writing'>(''); const [seconds, setSeconds] = useState(0); const [error, setError] = useState('');
   const recorder = useRef<MediaRecorder | null>(null);
+  const handOver = useRef(onText); handOver.current = onText;
   useEffect(() => () => { recorder.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
   useEffect(() => { if (status !== 'recording') return; const t = window.setInterval(() => setSeconds((s) => s + 1), 1000); return () => window.clearInterval(t); }, [status]);
   async function start() {
@@ -115,7 +116,7 @@ export function VoiceNoteButton({ onText, disabled, hint }: { onText: (text: str
         const mime = rec.mimeType || type || 'audio/webm';
         const file = new File(chunks, `voice-note.${mime.includes('mp4') || mime.includes('aac') ? 'm4a' : 'webm'}`, { type: mime });
         void (async () => {
-          try { setStatus('writing'); onText((await api.directorVoiceNote(await uploadFile(file))).text); }
+          try { setStatus('writing'); handOver.current((await api.directorVoiceNote(await uploadFile(file))).text); }
           catch (err) { setError(err instanceof Error ? err.message : String(err)); }
           finally { setStatus(''); }
         })();
@@ -124,6 +125,12 @@ export function VoiceNoteButton({ onText, disabled, hint }: { onText: (text: str
     } catch { setError('The microphone could not be opened. Allow it in the browser, or type it.'); }
   }
   const stop = () => { recorder.current?.stop(); recorder.current = null; };
+  return { status, seconds, error, start, stop, clock: clock(seconds) };
+}
+
+/** "🎤 Say it instead" on its own (used by "Tell us what to change"): record, Gemini writes it down, the text is handed back. */
+export function VoiceNoteButton({ onText, disabled, hint }: { onText: (text: string) => void; disabled?: boolean; hint?: string }) {
+  const { status, seconds, error, start, stop } = useVoiceNote(onText);
   return (
     <>
       {status === 'recording'

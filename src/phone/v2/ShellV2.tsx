@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Idea, type Me } from '../../api';
-import { Avatar, Button, List, Pill, Ring, Row, Sheet, TabBar, Toast, TopBar } from '../ui/blocks';
+import { Avatar, Button, List, Notice, Pill, Ring, Row, Sheet, TabBar, Toast, TopBar } from '../ui/blocks';
 import { HomeV2 } from './HomeV2';
 import { MakeSheet } from './MakeSheet';
 import { MeV2 } from './MeV2';
 import { PostsV2 } from './PostsV2';
 import { ReelsV2 } from './ReelsV2';
 import { PlanV2 } from './PlanV2';
+import { ReadyV2 } from './ReadyV2';
+import { ReelScreen, useReel } from '../ReelScreen';
 import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript } from './shared';
 
 /**
@@ -23,9 +25,11 @@ type Props = {
   onUpload: () => void; onUploadWithClips: () => void; onNarration: () => void; oldPage: React.ReactElement;
   /** #plan-<account>: whose plan "Your plan" shows. */
   planAccount?: string;
+  /** #reel-<id>: the reel to show. Finished reels get the new page (D1); while one is made or checked, the old screen. */
+  reelId?: string;
 };
 
-export function ShellV2({ me, route: asked, planAccount, version, ideas, toast, onToast, onChanged, onUpload, onUploadWithClips, onNarration, oldPage }: Props) {
+export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas, toast, onToast, onChanged, onUpload, onUploadWithClips, onNarration, oldPage }: Props) {
   const owner = me?.role === 'admin';
   const route: V2Route = asked === 'accounts' && !owner ? 'home' : asked;
   const stick = owner || Boolean(me?.workspace?.stickReels);
@@ -75,6 +79,9 @@ export function ShellV2({ me, route: asked, planAccount, version, ideas, toast, 
     const from = lastRoute.current; lastRoute.current = route;
     if (from !== route && ready && ['home', 'reels', 'ideas'].includes(route)) void refreshSummary.current();
   }, [route, ready]);
+  // The reel on #reel-<id>, checked once here: the new page when it is finished, the old screen (same data) otherwise.
+  const reel = useReel(route === 'reel' && reelId ? reelId : null);
+  const stepPage = route === 'reel' && reel.job?.state === 'completed';
   const money = credits(workspace);
   const disabled = !owner && money.left === 0;
 
@@ -95,25 +102,31 @@ export function ShellV2({ me, route: asked, planAccount, version, ideas, toast, 
   else if (route === 'reels') page = <ReelsV2 top={top} account={account} version={version} counts={summary.counts} scripts={scripts} onMake={() => setMakeOpen(true)} onChanged={onChanged} onToast={onToast} />;
   else if (route === 'posts') page = <PostsV2 me={me} account={account} accountButton={accountButton} onToast={onToast} />;
   else if (route === 'plan' && planAccount) page = <PlanV2 account={owner ? planAccount : me?.workspace?.id ?? planAccount} name={accountOf(me, planAccount)?.name ?? ''} owner={owner} onToast={onToast} />;
+  else if (route === 'reel' && reelId && stepPage) page = <ReadyV2 id={reelId} reel={reel} me={me} onToast={onToast} onChanged={onChanged} onMake={() => setMakeOpen(true)} />;
+  else if (route === 'reel' && reelId && !reel.job) page = <>
+    <TopBar className="is-back"><Button href="#reels" icon="back">Reels</Button></TopBar>
+    <div className="ui-content">{reel.error ? <Notice tone="error">{reel.error}</Notice> : <Loading />}</div>
+  </>;
   else if (route === 'profile') page = <MeV2 me={me} account={account} workspace={workspace} plan={plan} onToast={onToast} />;
 
   const tab = route === 'reel' || route === 'cover' ? 'reels' : route === 'accounts' ? 'profile' : route === 'new' || route === 'plan' || route === 'ideas' ? 'home' : route;
   const sheetOpen = makeOpen || accountOpen;
   const chrome = <>
-    <TabBar tabs={[
+    {!stepPage && <TabBar tabs={[
       { id: 'home', label: 'Home', icon: 'home', href: '#home', current: tab === 'home' && !makeOpen },
       { id: 'reels', label: 'Reels', icon: 'film', href: '#reels', current: tab === 'reels' && !makeOpen, badge: needsCount },
       { id: 'make', label: 'Make', icon: 'plus', make: true, onClick: () => setMakeOpen(true), current: makeOpen },
       { id: 'posts', label: 'Posts', icon: 'chart', href: '#posts', current: tab === 'posts' && !makeOpen },
       { id: 'profile', label: 'Me', icon: 'user', href: '#profile', current: tab === 'profile' && !makeOpen },
-    ]} />
-    {makeOpen && <MakeSheet faceAccount={faceAccount} stick={stick} plan={plan} disabled={disabled} onClose={() => setMakeOpen(false)}
+    ]} />}
+    {makeOpen && <MakeSheet aboveTabs={!stepPage} faceAccount={faceAccount} stick={stick} plan={plan} disabled={disabled} onClose={() => setMakeOpen(false)}
       onUpload={onUpload} onUploadWithClips={onUploadWithClips} onNarration={onNarration} />}
     {accountOpen && <AccountSheet me={me} current={account} onPick={(id) => { choose(id); setAccountOpen(false); }} onClose={() => setAccountOpen(false)} />}
-    {toast && <Toast text={toast} />}
+    {toast && <Toast text={toast} className={stepPage ? 'is-above-bar' : undefined} />}
   </>;
 
-  if (!page) return <><div className="pr">{oldPage}</div><div className="prx">{chrome}</div></>;
+  const legacy = route === 'reel' && reelId ? <ReelScreen id={reelId} me={me} onToast={onToast} onChanged={onChanged} reel={reel} /> : oldPage;
+  if (!page) return <><div className="pr">{legacy}</div><div className="prx">{chrome}</div></>;
   return <div className="prx prx-page"><main className="ui-page" inert={sheetOpen}>{page}</main>{chrome}</div>;
 }
 

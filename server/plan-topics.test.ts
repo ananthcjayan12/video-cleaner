@@ -63,4 +63,6 @@ test('plan topics: customer logins may read their own plan a page at a time', ()
   assert.equal(memberRoute('GET', '/api/content-plan/about').allowed, true);
   assert.equal(memberRoute('GET', '/api/content-plan/items/r5').allowed, true);
   assert.equal(memberRoute('POST', '/api/content-plan/topics').allowed, false);
+  assert.deepEqual(memberRoute('GET', '/api/projects/abc/row'), { allowed: true, projectId: 'abc' });
+  assert.equal(memberRoute('POST', '/api/projects/abc/row').allowed, false);
 });
