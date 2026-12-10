@@ -469,6 +469,8 @@ export const api = {
   shareSetup: (account?: string) => request<ShareSetup>(`/api/share/setup${account ? `?as=${encodeURIComponent(account)}` : ''}`),
   makeShareKey: (account?: string) => request<{ key: string; createdAt: string }>(`/api/share/setup${account ? `?as=${encodeURIComponent(account)}` : ''}`, { method: 'POST' }),
   readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string }> }>('/api/stick/ready-scripts'),
+  /** The same, plus shared reels still being written or that did not work (new design). */
+  readyScriptsWithShares: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; pending?: { state: 'waiting' | 'reading' | 'writing' | 'failed'; stage?: string; error?: string; retryAt?: string; from: 'reel' | 'idea'; retryUrl: string } }> }>('/api/stick/ready-scripts?shares=1'),
   removeReadyScript: (id: string) => request<{ removed: boolean }>(`/api/stick/ready-scripts/${id}`, { method: 'DELETE' }),
   saveStudio: (settings: Partial<StickStudioSettings>) => request<{ settings: StickStudioSettings }>('/api/stick/studio', { method: 'PUT', body: JSON.stringify(settings) }),
   cancelStudioJob: (kind: 'source' | 'script' | 'narrate', jobId: string) => request<{ stopped: boolean }>(`/api/stick/${kind}/${jobId}/cancel`, { method: 'POST' }),

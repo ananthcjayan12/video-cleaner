@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ContentPlan, type Me, type PlanItem, type VideoType, type Workspace } from '../../api';
 import { freshReady as freshAt, needsYou as needsAt, reelBucket, type ListedReel, type ReelCounts, type ReelGroup } from '../../../server/reel-list';
 import { Icon } from '../ui/icons';
-import { Avatar, IconTile, Media, type PillStatus } from '../ui/blocks';
+import { Avatar, Button, IconTile, Media, Pill, Row, type PillStatus } from '../ui/blocks';
 
 /** Shared helpers of the v2 screens (redesign 2026-12). Data and routes are the old app's; only the look is new. */
 export const go = (hash: string) => { window.location.hash = hash; };
@@ -27,7 +27,27 @@ export function planInfo(account: string, plan: ContentPlan, videoTypes: VideoTy
   return { account, plan, videoTypes, next: numbered.find((item) => item.status === 'todo'), done: numbered.filter((item) => item.status === 'posted').length, total: numbered.length };
 }
 
-export type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string };
+export type SharePending = { state: 'waiting' | 'reading' | 'writing' | 'failed'; stage?: string; error?: string; retryAt?: string; from: 'reel' | 'idea'; retryUrl: string };
+export type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; pending?: SharePending };
+/** A shared reel still being read and written (not yet something to check). */
+export const isWriting = (s: ReadyScript) => Boolean(s.pending && s.pending.state !== 'failed');
+/** Scripts and shares that need the user: scripts to check and shares that did not work. */
+export const scriptsNeeding = (scripts: ReadyScript[]) => scripts.filter((s) => !isWriting(s)).length;
+
+/** One row for a script to check, or for a shared reel still being written (or that did not work). */
+export function ScriptRow({ s }: { s: ReadyScript }) {
+  const p = s.pending;
+  if (!p) {
+    const href = `/?mode=stick-reel&ready=${encodeURIComponent(s.id)}`;
+    return <Row lead={<IconTile name="doc" />} title={s.title} sub={`${s.lines.length} lines · written ${shortDay(s.createdAt)}`} pill={<Pill status="script" />} href={href} trail={<Button kind="secondary" small href={href}>Check</Button>} />;
+  }
+  const what = p.from === 'reel' ? 'the reel you shared' : 'your idea';
+  if (p.state === 'failed') return <Row lead={<IconTile name="warning" />} title={p.from === 'reel' ? "Couldn't read that reel" : "Couldn't write that script"} sub={p.error ?? 'Try it again in the app.'} className="ui-row-wrap"
+    pill={<Pill status="problem" />} href={p.retryUrl} trail={<Button kind="secondary" small href={p.retryUrl}>Try again</Button>} />;
+  const until = p.retryAt ? new Date(p.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const sub = p.state === 'waiting' && p.retryAt ? `The writer is busy. We'll carry on at ${until}.` : p.state === 'reading' ? 'Reading the reel…' : p.state === 'writing' ? 'Writing the script…' : 'Starts in a moment…';
+  return <Row lead={<IconTile name="doc" spinner />} title={`Your script from ${what}`} sub={sub} className="ui-row-wrap" pill={<Pill status="making">Writing</Pill>} chevron={false} />;
+}
 
 /** Credits of one account: "14 of 20 left", or no monthly limit. */
 export function credits(workspace?: Workspace) {

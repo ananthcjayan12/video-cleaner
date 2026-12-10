@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Idea, type Me } from '../../api';
 import { Avatar, Button, List, Notice, Pill, Ring, Row, Sheet, TabBar, Toast, TopBar } from '../ui/blocks';
 import { HomeV2 } from './HomeV2';
@@ -9,7 +9,7 @@ import { ReelsV2 } from './ReelsV2';
 import { PlanV2 } from './PlanV2';
 import { ReadyV2 } from './ReadyV2';
 import { ReelScreen, useReel } from '../ReelScreen';
-import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript } from './shared';
+import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript, isWriting, scriptsNeeding } from './shared';
 
 /**
  * The v2 app frame (redesign 2026-12, Phase 1): tab bar Home · Reels · ⊕ Make · Posts · Me, the Make sheet and the
@@ -48,7 +48,11 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
       .then((rows) => setPlans(Object.fromEntries(rows.filter((row): row is NonNullable<typeof row> => Boolean(row)))));
   }, [faces]);
   const [allScripts, setScripts] = useState<ReadyScript[]>([]);
-  useEffect(() => { if (stick) void api.readyScripts().then((r) => setScripts(r.scripts)).catch(() => undefined); }, [stick]);
+  const loadScripts = useCallback(() => api.readyScriptsWithShares().then((r) => setScripts(r.scripts)).catch(() => undefined), []);
+  useEffect(() => { if (stick) void loadScripts(); }, [stick, loadScripts]);
+  // A shared reel is being written: look again every 15 s until it is a script to check.
+  const writing = allScripts.some(isWriting);
+  useEffect(() => { if (!stick || !writing) return; const timer = window.setInterval(() => void loadScripts(), 15_000); return () => window.clearInterval(timer); }, [stick, writing, loadScripts]);
 
   // Which account Home, Reels, Posts and Me show. Owners pick it (kept on this phone); the first face + voice account with a plan by default.
   const [chosen, setChosen] = useState(() => { try { return window.localStorage.getItem('pr-account') ?? ''; } catch { return ''; } });
@@ -71,7 +75,7 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
   const summary = useReelList(account, 'needs', { limit: 3, version, skip: !ready, poll: summaryPoll });
   const busyNow = Boolean(summary.counts?.making) || Boolean(summary.items?.some((p) => p.reel?.state === 'review'));
   useEffect(() => { setSummaryPoll(busyNow && ['home', 'reels', 'ideas'].includes(route) ? 5000 : 0); }, [busyNow, route]);
-  const needsCount = (summary.counts?.needs ?? 0) + scripts.length;
+  const needsCount = (summary.counts?.needs ?? 0) + scriptsNeeding(scripts);
   // Back on Home or Reels (from a reel, say): the counts and first rows may have moved on.
   const refreshSummary = useRef(summary.reload); refreshSummary.current = summary.reload;
   const lastRoute = useRef(route);

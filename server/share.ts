@@ -15,6 +15,8 @@ export type ShareState = 'waiting' | 'reading' | 'writing' | 'done' | 'failed';
 export type Share = {
   id: string; account: string; username: string; role: 'admin' | 'member'; input: string; notes?: string;
   state: ShareState; stage?: string; error?: string; readyId?: string; title?: string; createdAt: string; finishedAt?: string;
+  /** The reel as read, kept so a retry after an AI usage limit does not read it again. */
+  source?: unknown; attempts?: number; retryAt?: string;
 };
 
 /** Shares one key may send in 24 hours (a stuck shortcut must not fill the line). */
@@ -105,4 +107,22 @@ export class ThinkingLane {
       void work().catch(() => undefined).finally(() => { this.running -= 1; this.pump(); });
     }
   }
+}
+
+/** The script writer's account hit its usage limit ("You've hit your 5-hour limit · resets 9:10pm (UTC)"). */
+export const isUsageLimit = (message: string) => /hit your .{0,40}limit|usage limit|rate.?limit|resets \d{1,2}(:\d{2})?\s*[ap]m/i.test(message);
+/** When to try again after a usage limit: a minute after the reset it names (UTC), else in 15 minutes. */
+export function retryTime(message: string, now = Date.now()) {
+  const match = /resets\s+(\d{1,2})(?::(\d{2}))?\s*([ap]m)\s*\(UTC\)/i.exec(message);
+  if (!match) return now + 15 * 60_000;
+  const hour = (Number(match[1]) % 12) + (match[3]!.toLowerCase() === 'pm' ? 12 : 0);
+  const at = new Date(now); at.setUTCHours(hour, Number(match[2] ?? 0) + 1, 0, 0);
+  if (at.getTime() <= now) at.setUTCDate(at.getUTCDate() + 1);
+  return Math.min(at.getTime(), now + 6 * 3600_000);
+}
+/** What the phone shows for a share that did not work (the full error stays in the server log). */
+export function shareProblem(message: string, isLink: boolean) {
+  if (isLink && /yt-dlp|download|private|login|sign in|unavailable|not found|404|403|cookies/i.test(message)) return "Instagram wouldn't let us read it. Upload the video instead.";
+  if (/gemini/i.test(message)) return "We couldn't watch the reel. Try again, or upload the video.";
+  return isLink ? 'Something went wrong. Try it again in the app.' : 'Something went wrong writing it. Try again in the app.';
 }

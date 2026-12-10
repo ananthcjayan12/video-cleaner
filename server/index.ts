@@ -9,7 +9,7 @@ import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
-import { createShareKey, findShareKey, firstLink, loadShares, saveShare, shareKeyFor, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
+import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retryTime, saveShare, shareKeyFor, shareProblem, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
@@ -3872,7 +3872,21 @@ app.get('/api/content-plan/items/:id/brief', studioRoute(async (req, res, ctx) =
   res.json({ concept: buildBrief(plan, item, type, seconds), title: item.hook, seconds, myFace: Boolean(studio.faceLook), account: ctx.workspace.id,
     mix: { faces: type.faces, sticks: type.sticks, pictures: type.pictures }, videoType: type.id });
 }));
-app.get('/api/stick/ready-scripts', studioRoute(async (_req, res) => { res.json({ scripts: await readyScripts(res) }); }));
+app.get('/api/stick/ready-scripts', studioRoute(async (req, res) => {
+  const scripts = await readyScripts(res);
+  // ?shares=1 (new design): shared reels still being written, or that did not work (a day), as rows on Home and Reels.
+  if (req.query.shares !== '1') return void res.json({ scripts });
+  const user = userOf(res); const day = Date.now() - 86_400_000;
+  const pending = (await loadShares(sharesDir())).filter((share) => (user.role === 'admin' || share.account === user.workspaceId)
+    && (share.state === 'waiting' || share.state === 'reading' || share.state === 'writing' || (share.state === 'failed' && Date.parse(share.finishedAt ?? share.createdAt) > day)))
+    .reverse().map((share) => {
+      const link = firstLink(share.input);
+      return { id: `pending-${share.id}`, title: share.title ?? '', lines: [] as string[], ...(share.account !== PERSONAL_WORKSPACE.id ? { myFace: share.account } : {}), account: share.account, createdAt: share.createdAt,
+        pending: { state: share.state, stage: share.stage, error: share.error, retryAt: share.retryAt, from: link ? 'reel' : 'idea',
+          retryUrl: link ? `/?mode=stick-reel&link=${encodeURIComponent(link)}${share.account !== PERSONAL_WORKSPACE.id ? `&start=myface:${encodeURIComponent(share.account)}` : ''}` : '/?mode=stick-reel' } };
+    });
+  res.json({ scripts: [...pending, ...scripts] });
+}));
 app.delete('/api/stick/ready-scripts/:id', studioRoute(async (req, res) => {
   const id = routeParam(req.params.id); if (!(await readyScripts(res)).some((item) => item.id === id)) return void res.status(404).json({ error: 'That script is gone.' });
   await fs.rm(path.join(readyScriptsDir(), `${id}.json`), { force: true }); res.json({ removed: true });
@@ -4033,11 +4047,12 @@ async function runShare(share: Share) {
   const myFace = ctx.account && studio.faceLook ? ctx.account.id : undefined;
   try {
     await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, async () => {
-      let source: ReelSource | undefined;
-      if (link) {
+      let source = share.source as ReelSource | undefined;
+      if (link && !source) {
         if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
         Object.assign(share, { state: 'reading', stage: 'Reading the reel…' }); await save();
         source = await fetchReelSource({ input: link, workDir: work(ctx.dir), ffmpeg: settings.ffmpegBin, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', progress: (stage) => { share.stage = stage; } });
+        share.source = source;
       }
       Object.assign(share, { state: 'writing', stage: 'Writing the script…' }); await save();
       // Same writer and settings as "Write my version" on the phone (POST /api/stick/script with the source).
@@ -4047,14 +4062,21 @@ async function runShare(share: Share) {
       const ready = { id: `share-${share.id}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: share.account, createdAt: new Date().toISOString(), sharedBy: share.username,
         ...(link ? { source: { url: source?.url || link, platform: source?.platform ?? '', uploader: source?.uploader ?? '' } } : {}) };
       await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
-      Object.assign(share, { state: 'done', stage: 'Ready to check', readyId: ready.id, title: script.title, finishedAt: new Date().toISOString() }); await save();
+      Object.assign(share, { state: 'done', stage: 'Ready to check', readyId: ready.id, title: script.title, finishedAt: new Date().toISOString(), source: undefined, retryAt: undefined }); await save();
       const from = source?.uploader ? `From @${source.uploader.replace(/^@/, '')}'s reel` : link ? 'From the reel you shared' : 'From your idea';
       void notifyShare(share.username, share.account, { title: 'Your script is ready to check', body: `${from}: ${script.title}`, url: `/?mode=stick-reel&ready=${encodeURIComponent(ready.id)}`, tag: `share-${share.id}` });
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    Object.assign(share, { state: 'failed', stage: 'Failed', error: reason.slice(0, 500), finishedAt: new Date().toISOString() }); await save();
     console.warn(`[share] ${share.id}: ${reason.slice(0, 300)}`);
+    // The writer's AI account is at its usage limit: wait for the reset and carry on (no "failed" ping).
+    if (isUsageLimit(reason) && (share.attempts ?? 0) < 12) {
+      const at = retryTime(reason);
+      Object.assign(share, { state: 'waiting', stage: 'Waiting for the AI to be free', attempts: (share.attempts ?? 0) + 1, retryAt: new Date(at).toISOString() }); await save();
+      setTimeout(() => thinkingLane.add(() => runShare(share)), at - Date.now());
+      return;
+    }
+    Object.assign(share, { state: 'failed', stage: 'Failed', error: shareProblem(reason, Boolean(link)), finishedAt: new Date().toISOString(), source: undefined }); await save();
     // Tapping it opens the same reel in the app, where the video can be uploaded instead of the link.
     const retry = link ? `/?mode=stick-reel&link=${encodeURIComponent(link)}${myFace ? `&start=myface:${encodeURIComponent(myFace)}` : ''}` : '/#home';
     void notifyShare(share.username, share.account, { title: link ? "Couldn't read that reel" : "Couldn't write that script", body: link ? 'Tap to try it in the app, or upload the video instead.' : 'Tap to try it in the app.', url: retry, tag: `share-${share.id}` });
@@ -4062,7 +4084,10 @@ async function runShare(share: Share) {
 }
 async function resumeShares() {
   await sweepShares(sharesDir()).catch(() => undefined);
-  for (const share of await loadShares(sharesDir())) if (share.state !== 'done' && share.state !== 'failed') { share.state = 'waiting'; thinkingLane.add(() => runShare(share)); }
+  for (const share of await loadShares(sharesDir())) if (share.state !== 'done' && share.state !== 'failed') {
+    share.state = 'waiting'; const wait = Math.max(0, Date.parse(share.retryAt ?? '') - Date.now() || 0);
+    setTimeout(() => thinkingLane.add(() => runShare(share)), wait);
+  }
 }
 // The shortcut: checked by its share key, not the login. It answers with one line of text ("Show Result").
 app.post('/api/share', (req, res) => {
@@ -4072,6 +4097,7 @@ app.post('/api/share', (req, res) => {
     if (!key) return reply(401, "This shortcut's key doesn't work any more. In PractiReel, open Me → Share from Instagram and make a new key.");
     const { text, notes } = sharedText(req.body);
     if (!text) return reply(400, 'Nothing was shared. Share a reel from Instagram, or copy its link and run the shortcut.');
+    if (/^\s*(Bearer\s+)?prs_[\w-]{20,64}\s*$/.test(text)) return reply(400, "That's your key, not a reel. Share a reel from Instagram, or copy the reel's link and run the shortcut.");
     if (sharesToday(await loadShares(sharesDir()), key.username, key.account) >= SHARES_PER_DAY) return reply(429, `That's ${SHARES_PER_DAY} shares today. Try again tomorrow.`);
     const share: Share = { id: randomUUID(), account: key.account, username: key.username, role: key.role, input: text, ...(notes ? { notes } : {}), state: 'waiting', createdAt: new Date().toISOString() };
     await saveShare(sharesDir(), share);
@@ -4090,7 +4116,7 @@ app.get('/api/share/setup', route(async (req, res) => {
   const owner = await shareOwner(req, res); const key = await shareKeyFor(shareKeysFile(), owner.username, owner.account);
   const shortcut = await fs.stat(path.join(REPO_DIR, 'public', 'shortcuts', SHORTCUT_FILE)).then(() => `/shortcuts/${SHORTCUT_FILE}`, () => null);
   const recent = (await loadShares(sharesDir())).filter((share) => share.username === owner.username && share.account === owner.account).slice(-5).reverse()
-    .map(({ id, state, stage, title, error, readyId, createdAt }) => ({ id, state, stage, title, error, readyId, createdAt }));
+    .map(({ id, state, stage, title, error, readyId, createdAt, retryAt }) => ({ id, state, stage, title, error, readyId, createdAt, retryAt }));
   res.json({ account: { id: owner.account, name: owner.accountName }, key: key ? { createdAt: key.createdAt, lastUsedAt: key.lastUsedAt } : null, shortcut, recent });
 }));
 app.post('/api/share/setup', route(async (req, res) => {

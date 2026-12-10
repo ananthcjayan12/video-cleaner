@@ -4,7 +4,7 @@ import type { ListedReel, ReelCounts } from '../../../server/reel-list';
 import { compact } from '../SharePanel';
 import { firstSlot, postedAt, totals } from '../PostsPage';
 import { Button, Hero, HeroLinks, IconTile, List, MiniStat, Notice, Pill, Row, Section, Title } from '../ui/blocks';
-import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type PlanInfo, type ReadyScript } from './shared';
+import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding } from './shared';
 
 /**
  * Home (B1), and A6 for an account with no reels yet: the next topic as the one big action, then what needs the user,
@@ -77,10 +77,10 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
   const toPost = (needItems ?? []).filter((p) => reelGroup(p).group === 'ready');
   const needs: Array<{ key: string; row: React.ReactNode }> = [
     ...urgent.map(reelRow),
-    ...scripts.map((s) => ({ key: s.id, row: <Row lead={<IconTile name="doc" />} title={s.title} sub={`${s.lines.length} lines · written ${shortDay(s.createdAt)}`} pill={<Pill status="script" />} href={`/?mode=stick-reel&ready=${encodeURIComponent(s.id)}`} trail={<Button kind="secondary" small href={`/?mode=stick-reel&ready=${encodeURIComponent(s.id)}`}>Check</Button>} /> })),
+    ...scripts.map((s) => ({ key: s.id, row: <ScriptRow s={s} /> })),
     ...toPost.map(reelRow),
   ];
-  const needsCount = (counts?.needs ?? 0) + scripts.length;
+  const needsCount = (counts?.needs ?? 0) + scriptsNeeding(scripts);
   const making = counts?.making ? makingList.items ?? [] : [];
 
   const reach = week?.configured && (week.instagram || week.youtube) ? week : null;

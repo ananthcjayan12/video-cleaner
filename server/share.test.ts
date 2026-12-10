@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { shareRecipients, type PushSubscriber } from './push.js';
-import { createShareKey, findShareKey, firstLink, loadShares, saveShare, shareKeyFor, shareReply, sharedText, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
+import { createShareKey, findShareKey, firstLink, isUsageLimit, retryTime, shareProblem, loadShares, saveShare, shareKeyFor, shareReply, sharedText, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
 import { memberRoute } from './workspaces.js';
 
 test('a share key is stored as a hash, found by its Bearer header and replaced by a new one', async () => {
@@ -80,4 +80,16 @@ test('a member may set up their own share key', () => {
   assert.equal(memberRoute('GET', '/api/share/setup').allowed, true);
   assert.equal(memberRoute('POST', '/api/share/setup').allowed, true);
   assert.equal(memberRoute('DELETE', '/api/share/setup').allowed, false);
+});
+
+test('a usage limit waits for the reset instead of failing', () => {
+  const message = "claude-practireel exited 1: {\"result\":\"You've hit your 5-hour limit · resets 9:10pm (UTC)\"}";
+  assert.equal(isUsageLimit(message), true);
+  assert.equal(isUsageLimit('yt-dlp: ERROR: login required'), false);
+  const now = Date.parse('2026-12-10T20:45:00Z');
+  assert.equal(new Date(retryTime(message, now)).toISOString(), '2026-12-10T21:11:00.000Z');
+  assert.equal(new Date(retryTime("resets 1am (UTC)", now)).toISOString(), '2026-12-11T01:01:00.000Z', 'after midnight: the next day');
+  assert.equal(retryTime('limit reached', now), now + 15 * 60_000);
+  assert.match(shareProblem('yt-dlp: ERROR: this reel is private', true), /Upload the video/);
+  assert.doesNotMatch(shareProblem('claude exited 1: {"x":1}', true), /claude/);
 });
