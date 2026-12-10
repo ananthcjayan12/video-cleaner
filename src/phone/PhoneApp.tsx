@@ -37,7 +37,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   const [ideas, setIdeas] = useState<{ niche: Niche; label: string; week: Idea[]; all: Idea[] } | null>(null);
   const [pending, setPending] = useState<PendingReel | null>(null);
   const [toast, setToast] = useState(() => takeConnectResult());
-  // Redesign v2 (2026-12): opt-in per phone with ?ui=v2 until it replaces these screens; ?ui=v1 goes back.
+  // Redesign v2 (2026-12) is the default; ?ui=v1 keeps these old screens on a phone, ?ui=v2 goes back to the new ones.
   // v2 loads reels a page at a time itself, so here a change only bumps `listVersion` (no full reel list).
   const [v2] = useState(wantsV2);
   const [listVersion, setListVersion] = useState(0);
@@ -322,6 +322,11 @@ function ProfilePage({ me, onToast }: { me: Me | null; onToast: (text: string) =
           <a className="pr-btn block" href="/?advanced=1">Engine settings and full editor</a>
         </div>
       )}
+      <div className="pr-card">
+        <span className="pr-label">New design</span>
+        <small>You are on the old screens on this phone. The new design is simpler and loads long lists a bit at a time.</small>
+        <a className="pr-btn primary block" href="/?ui=v2">Use the new design</a>
+      </div>
       <button type="button" className="pr-btn danger block" onClick={() => void fetch('/api/logout', { method: 'POST' }).then(() => window.location.replace('/login'))}>Log out</button>
     </main>
   );

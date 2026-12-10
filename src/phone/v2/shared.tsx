@@ -9,16 +9,16 @@ export const go = (hash: string) => { window.location.hash = hash; };
 export const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 export function greeting() { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
 
-/** v2 is opt-in: ?ui=v2 turns it on for this phone, ?ui=v1 turns it off. */
+/** The new design is the default. `?ui=v1` keeps the old screens on this phone (until `?ui=v2` or "Use the new design"). */
 export function wantsV2() {
   try {
     const ui = new URLSearchParams(window.location.search).get('ui');
-    if (ui === 'v2') window.localStorage.setItem('pr-ui', 'v2');
-    if (ui === 'v1') window.localStorage.removeItem('pr-ui');
-    return window.localStorage.getItem('pr-ui') === 'v2';
-  } catch { return false; }
+    if (ui === 'v1') window.localStorage.setItem('pr-ui', 'v1');
+    if (ui === 'v2') window.localStorage.removeItem('pr-ui');
+    return window.localStorage.getItem('pr-ui') !== 'v1';
+  } catch { return true; }
 }
-export function leaveV2() { try { window.localStorage.removeItem('pr-ui'); } catch { /* private mode */ } window.location.replace('/?ui=v1'); }
+export function leaveV2() { try { window.localStorage.setItem('pr-ui', 'v1'); } catch { /* private mode */ } window.location.replace('/?ui=v1'); }
 
 /** A content plan as Home, Make and Me use it: the next topic and how far along it is. */
 export type PlanInfo = { account: string; plan: ContentPlan; videoTypes: VideoType[]; next?: PlanItem; done: number; total: number };

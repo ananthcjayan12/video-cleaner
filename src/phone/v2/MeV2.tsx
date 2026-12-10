@@ -74,7 +74,7 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
         <List className="ui-list-compact-controls">
           <Row className="ui-row-wrap" lead={<IconTile name="bell" />} title="Notifications" sub={push ? PUSH_TEXT[push] : 'Checking…'}
             trail={<Toggle label="Notifications" checked={push === 'on'} disabled={!canPush} onChange={() => void togglePush()} />} />
-          <Row className="ui-row-wrap" lead={<IconTile name="sparkle" />} title="New design (preview)" sub="Turn off to go back to the old screens on this phone."
+          <Row className="ui-row-wrap" lead={<IconTile name="sparkle" />} title="New design" sub="Turn off to use the old screens on this phone. Profile there has a button to come back."
             trail={<Toggle label="New design" checked onChange={() => leaveV2()} />} />
         </List>
       </Section>
