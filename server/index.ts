@@ -9,7 +9,7 @@ import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
-import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retryTime, saveShare, shareKeyFor, shareProblem, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
+import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retryTime, saveShare, shareFile, shareKeyFor, shareProblem, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
@@ -3882,7 +3882,7 @@ app.get('/api/stick/ready-scripts', studioRoute(async (req, res) => {
     .reverse().map((share) => {
       const link = firstLink(share.input);
       return { id: `pending-${share.id}`, title: share.title ?? '', lines: [] as string[], ...(share.account !== PERSONAL_WORKSPACE.id ? { myFace: share.account } : {}), account: share.account, createdAt: share.createdAt,
-        pending: { state: share.state, stage: share.stage, error: share.error, retryAt: share.retryAt, from: link ? 'reel' : 'idea',
+        pending: { state: share.state, stage: share.stage, error: share.error, retryAt: share.retryAt, from: link ? 'reel' : 'idea', ...(share.notes ? { notes: share.notes } : {}),
           retryUrl: link ? `/?mode=stick-reel&link=${encodeURIComponent(link)}${share.account !== PERSONAL_WORKSPACE.id ? `&start=myface:${encodeURIComponent(share.account)}` : ''}` : '/?mode=stick-reel' } };
     });
   res.json({ scripts: [...pending, ...scripts] });
@@ -4030,6 +4030,8 @@ const SHORTCUT_FILE = 'Make-a-PractiReel.shortcut';
 const shareKeysFile = () => path.join(CONFIG_DIR, 'share-keys.json');
 const sharesDir = () => path.join(studioDir(), 'shares');
 const thinkingLane = new ThinkingLane();
+/** Shares removed from the list while still being written: their script is thrown away. */
+const removedShares = new Set<string>();
 /** The studio a share works in: the same folders and settings as studioContext gives that account on the phone. */
 async function shareStudio(accountId: string, role: 'admin' | 'member'): Promise<StudioContext | null> {
   if (accountId === PERSONAL_WORKSPACE.id) return role === 'admin' ? { workspace: await workspaceFor(PERSONAL_WORKSPACE.id), dir: studioDir() } : null;
@@ -4038,7 +4040,8 @@ async function shareStudio(accountId: string, role: 'admin' | 'member'): Promise
   return { workspace, account: { id: workspace.id, niche: workspace.niche }, dir: path.join(studioDir(), 'accounts', workspace.id.replace(/[^a-zA-Z0-9_-]/g, '')) };
 }
 async function runShare(share: Share) {
-  const save = () => saveShare(sharesDir(), share).catch(() => undefined);
+  if (removedShares.has(share.id)) return;
+  const save = () => removedShares.has(share.id) ? Promise.resolve() : saveShare(sharesDir(), share).catch(() => undefined);
   const link = firstLink(share.input); const work = (dir: string) => path.join(dir, 'sources', `share-${share.id}`);
   const ctx = await shareStudio(share.account, share.role);
   if (!ctx) { Object.assign(share, { state: 'failed', stage: 'Failed', error: 'Making reels from a link is not on for this account.', finishedAt: new Date().toISOString() }); await save(); return; }
@@ -4059,6 +4062,7 @@ async function runShare(share: Share) {
       const concept = [link ? '' : share.input, share.notes ?? ''].filter(Boolean).join('\n\n').slice(0, 3000);
       const script = await writeStickScript({ concept, seconds: studio.scriptSeconds || 45, sourceText: source ? sourceBrief(source) : undefined, jithu: isJithuStudio(ctx.account),
         settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work') });
+      if (removedShares.has(share.id)) return;
       const ready = { id: `share-${share.id}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: share.account, createdAt: new Date().toISOString(), sharedBy: share.username,
         ...(link ? { source: { url: source?.url || link, platform: source?.platform ?? '', uploader: source?.uploader ?? '' } } : {}) };
       await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
@@ -4069,6 +4073,7 @@ async function runShare(share: Share) {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`[share] ${share.id}: ${reason.slice(0, 300)}`);
+    if (removedShares.has(share.id)) return;
     // The writer's AI account is at its usage limit: wait for the reset and carry on (no "failed" ping).
     if (isUsageLimit(reason) && (share.attempts ?? 0) < 12) {
       const at = retryTime(reason);
@@ -4103,9 +4108,17 @@ app.post('/api/share', (req, res) => {
     await saveShare(sharesDir(), share);
     const ahead = thinkingLane.ahead(); thinkingLane.add(() => runShare(share));
     const notifications = (await loadSubscribers()).some((s) => s.username === key.username || (s.role === 'member' && s.workspaceId === key.account));
-    reply(202, shareReply({ isLink: Boolean(firstLink(text)), ahead, notifications }));
+    reply(202, shareReply({ isLink: Boolean(firstLink(text)), ahead, notifications, note: Boolean(notes) }));
   })().catch((error) => reply(500, `Something went wrong: ${error instanceof Error ? error.message : String(error)}`));
 });
+// Reels → Edit → Delete on a shared reel (still being written, or one that did not work): it leaves the list for good.
+app.post('/api/stick/shares/:id/remove', studioRoute(async (req, res) => {
+  const id = routeParam(req.params.id).replace(/^pending-/, ''); const user = userOf(res);
+  const share = (await loadShares(sharesDir())).find((item) => item.id === id);
+  if (!share || (user.role !== 'admin' && share.account !== user.workspaceId)) return void res.status(404).json({ error: 'That share is gone.' });
+  removedShares.add(share.id); await fs.rm(shareFile(sharesDir(), share.id), { force: true });
+  res.json({ removed: true });
+}));
 /** Me → "Share from Instagram": this login's key for the account it works in, and its last shares. */
 async function shareOwner(req: express.Request, res: express.Response) {
   const user = userOf(res); const ctx = await studioContext(res, req);

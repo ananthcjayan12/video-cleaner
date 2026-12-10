@@ -101,9 +101,9 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
 
   let page: React.ReactNode = null;
   if (!ready && ['home', 'ideas', 'reels', 'posts', 'profile'].includes(route)) page = <div className="ui-content"><Loading /></div>;
-  else if (route === 'home' || route === 'ideas') page = <HomeV2 me={me} account={account} workspace={workspace} top={top} plan={plan} faceAccount={faceAccount} ideas={ideas} scripts={scripts}
+  else if (route === 'home' || route === 'ideas') page = <HomeV2 onScriptsChanged={() => void loadScripts()} me={me} account={account} workspace={workspace} top={top} plan={plan} faceAccount={faceAccount} ideas={ideas} scripts={scripts}
     needs={summary.items} counts={summary.counts} version={version} disabled={disabled} onMake={() => setMakeOpen(true)} onToast={onToast} />;
-  else if (route === 'reels') page = <ReelsV2 top={top} account={account} version={version} counts={summary.counts} scripts={scripts} onMake={() => setMakeOpen(true)} onChanged={onChanged} onToast={onToast} />;
+  else if (route === 'reels') page = <ReelsV2 top={top} account={account} version={version} counts={summary.counts} scripts={scripts} onMake={() => setMakeOpen(true)} onChanged={onChanged} onScriptsChanged={() => void loadScripts()} onToast={onToast} />;
   else if (route === 'posts') page = <PostsV2 me={me} account={account} accountButton={accountButton} onToast={onToast} />;
   else if (route === 'plan' && planAccount) page = <PlanV2 account={owner ? planAccount : me?.workspace?.id ?? planAccount} name={accountOf(me, planAccount)?.name ?? ''} owner={owner} onToast={onToast} />;
   else if (route === 'reel' && reelId && stepPage) page = <ReadyV2 id={reelId} reel={reel} me={me} onToast={onToast} onChanged={onChanged} onMake={() => setMakeOpen(true)} />;

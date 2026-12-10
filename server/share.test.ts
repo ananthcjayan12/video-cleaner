@@ -37,6 +37,7 @@ test('what the shortcut sends: JSON text, a list, or plain text', () => {
 test('the one-line reply says what happens next', () => {
   assert.match(shareReply({ isLink: true, ahead: 0, notifications: true }), /from this reel.*about 2 minutes.*tell you/);
   assert.match(shareReply({ isLink: false, ahead: 2, notifications: false }), /your idea.*2 shares are ahead.*turn on notifications/);
+  assert.match(shareReply({ isLink: true, ahead: 0, notifications: true, note: true }), /this reel, with your note\./);
 });
 
 test('shares on disk: today count, and finished ones leave after a week', async () => {
@@ -80,6 +81,8 @@ test('a member may set up their own share key', () => {
   assert.equal(memberRoute('GET', '/api/share/setup').allowed, true);
   assert.equal(memberRoute('POST', '/api/share/setup').allowed, true);
   assert.equal(memberRoute('DELETE', '/api/share/setup').allowed, false);
+  assert.equal(memberRoute('DELETE', '/api/stick/ready-scripts/share-abc').allowed, true);
+  assert.equal(memberRoute('POST', '/api/stick/shares/abc/remove').allowed, true);
 });
 
 test('a usage limit waits for the reset instead of failing', () => {

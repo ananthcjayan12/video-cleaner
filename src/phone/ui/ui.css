@@ -926,3 +926,6 @@ body:has(.prx) { background: #F5F7F6; }
 /* Me → Share from Instagram: the share key (shown once) and the hand set-up steps. */
 .prx .ui-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--caption, 12px); font-weight: 600; overflow-wrap: anywhere; }
 .prx ol.ui-steps-text { display: grid; gap: var(--s8); padding-left: calc(var(--s12) + 1.2em); list-style: decimal; }
+/* Reels: the title with Edit at its end. */
+.prx .ui-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s8); }
+.prx .ui-title-row > .ui-btn { margin-top: var(--s4, 4px); }

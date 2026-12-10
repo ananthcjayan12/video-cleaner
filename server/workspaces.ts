@@ -187,6 +187,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (pathname === '/api/projects/select' && method === 'POST') return { allowed: true };
   // Stick studio: the server lets a member in only when the owner allowed stick reels for their account.
   if (/^\/api\/stick\/[a-z-]+(\/[^/]+){0,2}$/.test(pathname) && ['GET', 'PUT', 'POST'].includes(method)) return { allowed: true };
+  if (/^\/api\/stick\/ready-scripts\/[\w-]+$/.test(pathname) && method === 'DELETE') return { allowed: true }; // Reels → Edit → Delete a script to check
   // Their own content plan (Pooja's): the same stick-studio check keeps a member to their own account.
   if (pathname === '/api/content-plan' && method === 'GET') return { allowed: true };
   if ((pathname === '/api/content-plan/topics' || pathname === '/api/content-plan/about') && method === 'GET') return { allowed: true }; // "Your plan" a page at a time

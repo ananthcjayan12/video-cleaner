@@ -38,9 +38,10 @@ export function ShareSheet({ account, onClose, onToast }: { account: string; onC
     <ol className="ui-sunk ui-steps-text">
       <li>Open the <b>Shortcuts</b> app → <b>+</b>. Name it <b>Make a PractiReel</b>.</li>
       <li>Tap <b>ⓘ</b> → turn on <b>Show in Share Sheet</b>.</li>
+      <li>Add <b>Ask for Input</b> (Text). Prompt: <b>Anything to change or add?</b></li>
       <li>Add <b>Get Contents of URL</b>. URL: the address below. Method <b>POST</b>.</li>
       <li>Header <b>Authorization</b> = <b>Bearer</b>, a space, then your key.</li>
-      <li>Request Body <b>JSON</b>: key <b>text</b> = <b>Shortcut Input</b>.</li>
+      <li>Request Body <b>JSON</b>: key <b>text</b> = <b>Shortcut Input</b>, and key <b>notes</b> = <b>Provided Input</b>.</li>
       <li>Add <b>Show Result</b>, so you see our reply.</li>
     </ol>
     <List className="ui-list-compact-controls">
@@ -73,7 +74,7 @@ export function ShareSheet({ account, onClose, onToast }: { account: string; onC
             </List>}
       </Section>
       <Section title="2 · HOW TO SHARE">
-        <p className="ui-sunk">In Instagram, tap <b>Share</b> on a reel → <b>More</b> → <b>Make a PractiReel</b>. Or copy the reel's link and run the shortcut.</p>
+        <p className="ui-sunk">In Instagram, tap <b>Share</b> on a reel → <b>More</b> → <b>Make a PractiReel</b>. Or copy the reel's link and run the shortcut. It asks <b>Anything to change or add?</b>: type an instruction for the script (e.g. "make it for parents of kids", "add our free check-up offer"), or tap Done to skip.</p>
       </Section>
       {setup.recent.length > 0 && <Section title="LAST SHARES">
         <List className="ui-list-compact-controls">

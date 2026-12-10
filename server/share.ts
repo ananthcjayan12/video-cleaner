@@ -72,8 +72,8 @@ export function sharedText(body: unknown): { text: string; notes?: string } {
 export const firstLink = (text: string) => /https?:\/\/\S+/i.exec(text)?.[0].replace(/[),.;!?'"]+$/, '') ?? '';
 
 /** The one line the shortcut shows ("Show Result"). */
-export function shareReply(options: { isLink: boolean; ahead: number; notifications: boolean }) {
-  const what = options.isLink ? 'Got it! Writing your script from this reel.' : 'Got it! Writing your script from your idea.';
+export function shareReply(options: { isLink: boolean; ahead: number; notifications: boolean; note?: boolean }) {
+  const what = `Got it! Writing your script from ${options.isLink ? 'this reel' : 'your idea'}${options.note ? ', with your note' : ''}.`;
   const when = options.ahead > 0 ? ` ${options.ahead} ${options.ahead === 1 ? 'share is' : 'shares are'} ahead of it, so give it a few minutes.` : ' It takes about 2 minutes.';
   const ping = options.notifications ? " We'll tell you when it's ready to check." : ' Open PractiReel to check it (turn on notifications in the app to get a ping).';
   return `${what}${when}${ping}`;

@@ -4,7 +4,7 @@ import type { ListedReel, ReelCounts } from '../../../server/reel-list';
 import { compact } from '../SharePanel';
 import { firstSlot, postedAt, totals } from '../PostsPage';
 import { Button, Hero, HeroLinks, IconTile, List, MiniStat, Notice, Pill, Row, Section, Title } from '../ui/blocks';
-import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding } from './shared';
+import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval } from './shared';
 
 /**
  * Home (B1), and A6 for an account with no reels yet: the next topic as the one big action, then what needs the user,
@@ -15,12 +15,13 @@ type Props = {
   ideas: { label: string; week: Idea[]; all: Idea[] } | null; scripts: ReadyScript[];
   /** The first few reels that need the user, and the count of each group (the frame loads them for the tab badge too). */
   needs: ListedReel[] | null; counts: ReelCounts | null; version: number;
-  disabled: boolean; onMake: () => void; onToast: (text: string) => void;
+  disabled: boolean; onMake: () => void; onScriptsChanged: () => void; onToast: (text: string) => void;
 };
 const myFace = (account: string) => `/?mode=stick-reel&start=myface:${encodeURIComponent(account)}`;
 
-export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, scripts, needs: needItems, counts, version, disabled, onMake, onToast }: Props) {
+export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, scripts, needs: needItems, counts, version, disabled, onMake, onScriptsChanged, onToast }: Props) {
   const owner = me?.role === 'admin';
+  const removal = useScriptRemoval(onScriptsChanged, onToast);
   const money = credits(workspace);
   const brandNew = counts !== null && !counts.all && !scripts.length;
   // Only what Home shows is loaded: the reels being made right now (refreshed every 5 s while there are any).
@@ -77,7 +78,7 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
   const toPost = (needItems ?? []).filter((p) => reelGroup(p).group === 'ready');
   const needs: Array<{ key: string; row: React.ReactNode }> = [
     ...urgent.map(reelRow),
-    ...scripts.map((s) => ({ key: s.id, row: <ScriptRow s={s} /> })),
+    ...scripts.map((s) => ({ key: s.id, row: <ScriptRow s={s} onRemove={removal.ask} /> })),
     ...toPost.map(reelRow),
   ];
   const needsCount = (counts?.needs ?? 0) + scriptsNeeding(scripts);
@@ -116,5 +117,6 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
         <List>{otherIdeas.map((item) => <Row key={item.id} className="ui-row-compact" lead={<IconTile name="sparkle" />} title={item.title} href={`#record-${encodeURIComponent(item.id)}`} />)}</List>
       </Section>}
     </div>
+    {removal.confirm}
   </>;
 }
