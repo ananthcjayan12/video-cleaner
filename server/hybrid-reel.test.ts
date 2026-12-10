@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hybridSwitchesFrom, timeHybridBeats, type HybridBeat } from './hybrid-reel.js';
+import { hybridSwitchesFrom, spreadBrollModes, timeHybridBeats, type HybridBeat, type HybridSegment } from './hybrid-reel.js';
 
 // 20 words, one every 0.5 s (no pauses), 10 s of narration.
 const words = Array.from({ length: 20 }, (_, i) => ({ id: `w${i}`, text: `word${i}`, start: i * 0.5, end: i * 0.5 + 0.45 }));
@@ -28,4 +28,28 @@ test('Jithu/Ananthu options (owner, 2026-12-10): no face, no stick scenes, blurr
   assert.equal(none.talking.on, false); assert.equal(none.stick.on, false); assert.equal(none.broll.faceBg, false); assert.equal(none.broll.on, true);
   assert.equal(hybridSwitchesFrom({}).broll.faceBg, true);
   assert.equal(hybridSwitchesFrom({ broll: { on: true } }).broll.faceBg, true);
+});
+
+test('B-roll like a pro editor (owner, 2026-12-10): card/blur at most 1 in 4 pictures and never back to back', () => {
+  const segs = Array.from({ length: 8 }, (_, i): HybridSegment => ({ id: `s${i}`, kind: 'broll', mode: i % 2 ? 'card' : 'blur', start: i, end: i + 1, prompt: 'p' }));
+  spreadBrollModes(segs, ['full', 'blur', 'card']);
+  const small = segs.filter((seg) => seg.mode !== 'full');
+  assert.equal(small.length, 2);
+  segs.forEach((seg, i) => { if (i && seg.mode !== 'full') assert.equal(segs[i - 1].mode, 'full'); });
+  // when the owner allows only cards, nothing is changed
+  const cards = Array.from({ length: 4 }, (_, i): HybridSegment => ({ id: `c${i}`, kind: 'broll', mode: 'card', start: i, end: i + 1, prompt: 'p' }));
+  spreadBrollModes(cards, ['card']);
+  assert.ok(cards.every((seg) => seg.mode === 'card'));
+});
+
+test('real camera face (owner, 2026-12-10): full screen, about the asked share, last beat is her face', () => {
+  const real = hybridSwitchesFrom({ talking: { on: true, real: true, share: 0.5, count: 1, minSec: 1, maxSec: 3, notBeforeSec: 0 }, stick: { on: false, hook: false, maxScenes: 0 } });
+  assert.equal(real.talking.real, true); assert.equal(real.talking.share, 0.5);
+  const face = (id: string): HybridBeat => ({ startWordId: id, kind: 'talking' });
+  const good = timeHybridBeats([broll('w0'), face('w4'), broll('w8'), face('w10'), broll('w14'), face('w16')], words, 10, real);
+  assert.deepEqual(good.errors, []);
+  const bad = timeHybridBeats([broll('w0'), broll('w4'), broll('w8'), broll('w10'), broll('w14'), { startWordId: 'w16', kind: 'talking', mode: 'split', prompt: 'x', look: 'photo' }], words, 10, real);
+  assert.ok(bad.errors.some((e) => /no split/.test(e)), bad.errors.join('\n'));
+  assert.ok(bad.errors.some((e) => /% of the reel/.test(e)), bad.errors.join('\n'));
+  assert.ok(bad.errors.some((e) => /picture beats in a row/.test(e)), bad.errors.join('\n'));
 });

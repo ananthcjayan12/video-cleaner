@@ -12,7 +12,9 @@ import { generateStructuredText, type TextModelChoice, type TextModelConfig } fr
 
 export type HybridBrollMode = 'full' | 'blur' | 'card';
 export type HybridSwitches = {
-  talking: { on: boolean; count: number; minSec: number; maxSec: number; notBeforeSec: number; look: string };
+  /** real/share (owner, 2026-12-10): her own camera recording, not an AI face. Nothing to hide, so her face is full
+   *  screen and comes back often between the pictures, about `share` of the reel (count/notBeforeSec/pause rules are AI-only). */
+  talking: { on: boolean; count: number; minSec: number; maxSec: number; notBeforeSec: number; look: string; real?: boolean; share?: number };
   /** faceBg: picture cards float over a blurred video of the creator's face (owner, 2026-12-10: optional; with no face
    *  moments in the reel, a saved face clip from an earlier reel is used). Off: the picture itself, blurred. */
   broll: { on: boolean; modes: HybridBrollMode[]; faceBg?: boolean };
@@ -41,7 +43,8 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
   const look = typeof t.look === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(t.look) ? t.look : d.talking.look;
   const switches: HybridSwitches = {
     talking: { on: t.on !== undefined ? Boolean(t.on) : d.talking.on, count: Math.round(num(t.count, d.talking.count, 1, 8)), minSec: num(t.minSec, d.talking.minSec, 1, 6),
-      maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look },
+      maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look,
+      ...(t.real ? { real: true, share: num(t.share, 0.5, 0.15, 0.8) } : {}) },
     broll: { on: b.on !== undefined ? Boolean(b.on) : d.broll.on, modes: modes.length ? modes : d.broll.modes, faceBg: b.faceBg !== undefined ? Boolean(b.faceBg) : d.broll.faceBg },
     stick: { on: s.on !== undefined ? Boolean(s.on) : d.stick.on, maxScenes: Math.round(num(s.maxScenes, d.stick.maxScenes, 0, 12)), hook: s.hook !== undefined ? Boolean(s.hook) : d.stick.hook },
   };
@@ -84,8 +87,9 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
     'You are the director of a short vertical (9:16) Instagram reel. The voice-over is finished; you decide what the viewer SEES at every moment.',
     `Field: ${options.field}. Total length: ${options.duration.toFixed(1)} s.`,
     `Visual kinds you may use: ${allowed}. Use nothing else.`,
-    sw.talking.on ? `- talking: the creator's own face talking to camera (it is an AI twin, so keep it short so nobody notices). EXACTLY ${sw.talking.count} talking beats, each ${sw.talking.minSec}-${sw.talking.maxSec} s long, spread across the reel at intervals, NONE before ${sw.talking.notBeforeSec} s, never two in a row. Pick the lines where an AI face will look MOST NATURAL (owner rule): calm, conversational lines a person says straight to camera at an even pace, such as a short personal remark, a simple direct question to the viewer, the call to action. Avoid lines with numbers, lists or long English technical terms, big emotions (shouting, laughing, shock), and any line with a pause inside it (marked \"||\" in the transcript): a pause freezes the AI face and gives it away. mode "split" = the face in a rounded panel on the top half and a picture in a panel below it (write that picture's prompt: a photo that shows what the line is about), which hides the AI face better; mode "none" = the face full screen. ${sw.talking.count <= 3 ? `With only ${sw.talking.count} face moments, spend each on the single most natural line in the reel (a warm personal remark, a direct question to the viewer, the call to action), never on an ordinary line. ` : ''}EVERY talking beat is split except the LAST talking beat (best on the call to action), which is the face full screen (owner, 2026-12-09). The split picture fills a LANDSCAPE 3:2 card under the face (about 1000 x 680 px; it is made as a horizontal 3:2 image), never a tall picture: write its prompt for a wide 3:2 frame, with the subject centred and filling the middle, nothing important near the edges (the card has rounded corners and a label in its top-left corner), and no text in the picture. For split beats also give "label": 1-3 English words naming what the picture shows or the point being made (e.g. "ZIRCONIA CROWN", "A TIER", "GUM LINE"); "" for every other beat.` : '',
-    sw.broll.on ? `- broll: one AI picture that SHOWS exactly what is being said. mode = ${sw.broll.modes.join(' | ')} (full = full screen photo, made in high resolution; blur and card = the photo on a white-edged 4:5 card in the middle, over the creator's face video blurred behind it). Mix the modes, but keep "full" for the 3-5 strongest moments: card and blur pictures are made 4 to a sheet, full ones one by one. 1.5-3.5 s each. Set "look": "photo" = a hyper-realistic, original photograph (a real moment, real Indian people and places, real light, never stock or AI-looking); "screenshot" = a real-looking screenshot of the very latest phone or computer app (current 2026 interface, dark or light mode, sharp readable text written out in the prompt) for anything about apps, chats, dashboards, Instagram stats, reports or AI tools. When the line names a real tool or app (ElevenLabs, Gemini, Google Flow, Claude, Codex, Instagram, iPhone Shortcuts…), the screenshot shows THAT product's real, latest interface: name the product in the prompt and describe its actual screen (which page, what is on it), never a made-up look-alike; screens of no particular product use a made-up app name. Write "prompt" in English: for a photo who, what, where, light, camera angle; for a screenshot the product, the screen, its exact text and numbers. Photos have no logos or brand names.` : '',
+    sw.talking.on && sw.talking.real ? `- talking: the creator's REAL camera recording, full screen (mode "none", prompt "", look "none"). It is real footage, so there is nothing to hide: show her face OFTEN, cutting back to her between pictures like a creator cutting between herself and B-roll. About ${Math.round((sw.talking.share ?? 0.5) * 100)}% of the reel is her face, in talking beats of ${sw.talking.minSec}-${sw.talking.maxSec} s. Never more than 3 picture beats in a row without coming back to her face. Her face fits best on personal remarks, direct questions to the viewer, advice and the call to action (the LAST beat is her face); pictures fit the facts, things and places she describes. Never use mode "split".`
+      : sw.talking.on ? `- talking: the creator's own face talking to camera (it is an AI twin, so keep it short so nobody notices). EXACTLY ${sw.talking.count} talking beats, each ${sw.talking.minSec}-${sw.talking.maxSec} s long, spread across the reel at intervals, NONE before ${sw.talking.notBeforeSec} s, never two in a row. Pick the lines where an AI face will look MOST NATURAL (owner rule): calm, conversational lines a person says straight to camera at an even pace, such as a short personal remark, a simple direct question to the viewer, the call to action. Avoid lines with numbers, lists or long English technical terms, big emotions (shouting, laughing, shock), and any line with a pause inside it (marked \"||\" in the transcript): a pause freezes the AI face and gives it away. mode "split" = the face in a rounded panel on the top half and a picture in a panel below it (write that picture's prompt: a photo that shows what the line is about), which hides the AI face better; mode "none" = the face full screen. ${sw.talking.count <= 3 ? `With only ${sw.talking.count} face moments, spend each on the single most natural line in the reel (a warm personal remark, a direct question to the viewer, the call to action), never on an ordinary line. ` : ''}EVERY talking beat is split except the LAST talking beat (best on the call to action), which is the face full screen (owner, 2026-12-09). The split picture fills a LANDSCAPE 3:2 card under the face (about 1000 x 680 px; it is made as a horizontal 3:2 image), never a tall picture: write its prompt for a wide 3:2 frame, with the subject centred and filling the middle, nothing important near the edges (the card has rounded corners and a label in its top-left corner), and no text in the picture. For split beats also give "label": 1-3 English words naming what the picture shows or the point being made (e.g. "ZIRCONIA CROWN", "A TIER", "GUM LINE"); "" for every other beat.` : '',
+    sw.broll.on ? `- broll: one AI picture that SHOWS exactly what is being said. mode = ${sw.broll.modes.join(' | ')} (full = full screen photo, made in high resolution; blur and card = the photo on a white-edged 4:5 card in the middle, over the creator's face video blurred behind it). Present them like a professional short-form editor, NOT a slideshow (owner, 2026-12-10): "full" is the normal B-roll cutaway, so most pictures are full screen; ${sw.broll.modes.filter((m) => m !== 'full').length ? `"card" / "blur" (a picture floating over the blurred video) is only an occasional change of rhythm: at most 1 in 4 pictures, never two in a row, best where the speaker should stay felt (a reassuring or personal line), never for the strongest moments. ` : ''}Vary the rhythm: short 1.5-2 s cuts on fast lists, 2.5-3.5 s on a picture that needs reading. 1.5-3.5 s each. Set "look": "photo" = a hyper-realistic, original photograph (a real moment, real Indian people and places, real light, never stock or AI-looking); "screenshot" = a real-looking screenshot of the very latest phone or computer app (current 2026 interface, dark or light mode, sharp readable text written out in the prompt) for anything about apps, chats, dashboards, Instagram stats, reports or AI tools. When the line names a real tool or app (ElevenLabs, Gemini, Google Flow, Claude, Codex, Instagram, iPhone Shortcuts…), the screenshot shows THAT product's real, latest interface: name the product in the prompt and describe its actual screen (which page, what is on it), never a made-up look-alike; screens of no particular product use a made-up app name. Write "prompt" in English: for a photo who, what, where, light, camera angle; for a screenshot the product, the screen, its exact text and numbers. Photos have no logos or brand names.` : '',
     sw.stick.on && sw.stick.hook ? `- stick: an animated stick-figure explainer scene with the creator's cartoon head (good for a small story moment, a process, an owner juggling tasks, a before/after). The FIRST beat is ALWAYS a stick beat: the hook (owner rule), 2.5-6 s, an eye-catching moment that stops the scroll. Besides that opening hook, at most ${sw.stick.maxScenes} more stick beats, 2.5-6 s each. Also write "stickBrief": 2-3 sentences telling the stick-figure animator the story and the scenes you want, starting with the opening hook scene.`
       : sw.stick.on ? `- stick: an animated stick-figure scene with the creator's cartoon head. RARE: at most ${sw.stick.maxScenes}, 2.5-6 s, never the first beat, only when a small story moment cannot be shown as a real photo; otherwise use none. This reel is photo-first. Write "stickBrief" (2-3 sentences for the animator) if you use one, else an empty string.`
       : 'Write "stickBrief" as an empty string.',
@@ -129,12 +133,14 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
     }
     return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: beat.kind, mode: beat.kind === 'broll' ? beat.mode : split ? 'split' : undefined, prompt: beat.kind === 'broll' || split ? beat.prompt?.trim() : undefined, ...(beat.kind === 'broll' || split ? { look: beat.look === 'screenshot' ? 'screenshot' as const : 'photo' as const } : {}), ...(split && beat.label?.trim() ? { label: beat.label.trim().toUpperCase().slice(0, 22) } : {}), start, end };
   });
+  spreadBrollModes(segments, switches.broll.modes);
   const sw = switches; const tol = 0.45;
   for (const seg of segments) {
     const len = seg.end - seg.start; const at = `${seg.id} (${seg.kind}, ${seg.start.toFixed(1)}-${seg.end.toFixed(1)} s)`;
     if (seg.kind === 'talking' && !sw.talking.on || seg.kind === 'broll' && !sw.broll.on || seg.kind === 'stick' && !sw.stick.on) errors.push(`${at}: ${seg.kind} is switched off`);
     if (seg.kind === 'talking') {
       if (len < sw.talking.minSec - tol || len > sw.talking.maxSec + tol) errors.push(`${at}: talking must be ${sw.talking.minSec}-${sw.talking.maxSec} s, it is ${len.toFixed(1)} s`);
+      if (sw.talking.real) continue; // her real recording: no AI-face rules (start, pauses)
       if (seg.start < sw.talking.notBeforeSec) errors.push(`${at}: no talking before ${sw.talking.notBeforeSec} s`);
       const inside = words.filter((word) => word.start > seg.start + 0.05 && word.start < seg.end - 0.05);
       const gap = inside.findIndex((word) => { const prev = words[index.get(word.id)! - 1]; return prev && prev.end > seg.start && word.start - prev.end >= PAUSE; });
@@ -165,9 +171,18 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
   segments.forEach((seg, i) => { if (i && seg.kind === 'talking' && segments[i - 1].kind === 'talking') errors.push(`${seg.id}: two talking beats in a row`); });
   // owner, 2026-12-09: the face is small (split screen) every time except the last talking beat, the call to action
   const faces = segments.filter((seg) => seg.kind === 'talking');
-  faces.slice(0, -1).forEach((seg) => { if (seg.mode !== 'split') errors.push(`${seg.id}: talking beats before the last one must be mode "split" with a picture prompt`); });
-  const talking = segments.filter((seg) => seg.kind === 'talking').length;
-  if (sw.talking.on && talking !== sw.talking.count) errors.push(`use exactly ${sw.talking.count} talking beats (now ${talking})`);
+  if (sw.talking.on && sw.talking.real) {
+    // Her real face (owner, 2026-12-10): full screen, often, about `share` of the reel, and the reel ends on her.
+    faces.forEach((seg) => { if (seg.mode === 'split') errors.push(`${seg.id}: her real face is full screen: mode "none", no split`); });
+    const share = sw.talking.share ?? 0.5; const seconds = faces.reduce((n, seg) => n + seg.end - seg.start, 0) / Math.max(1, duration);
+    if (seconds < share - 0.12 || seconds > share + 0.15) errors.push(`her face is ${Math.round(seconds * 100)}% of the reel; make it about ${Math.round(share * 100)}%`);
+    let run = 0; segments.forEach((seg, i) => { run = seg.kind === 'talking' ? 0 : run + 1; if (run > 3 && i > 3) errors.push(`${seg.id}: ${run} picture beats in a row; come back to her face`); });
+    if (segments.length && segments.at(-1)!.kind !== 'talking') errors.push('the last beat (the call to action) must be her face');
+  } else {
+    faces.slice(0, -1).forEach((seg) => { if (seg.mode !== 'split') errors.push(`${seg.id}: talking beats before the last one must be mode "split" with a picture prompt`); });
+    const talking = faces.length;
+    if (sw.talking.on && talking !== sw.talking.count) errors.push(`use exactly ${sw.talking.count} talking beats (now ${talking})`);
+  }
   // owner, 2026-12-02: "always add stick animation as first scene as a hook"; the hook is on top of the stick limit
   const hook = sw.stick.on && sw.stick.hook && segments[0]?.kind === 'stick';
   if (sw.stick.on && sw.stick.hook && segments.length && !hook) errors.push(`${segments[0].id}: the first beat must be a stick beat (the hook)`);
@@ -175,6 +190,25 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
   if (stick > sw.stick.maxScenes) errors.push(sw.stick.hook ? `at most ${sw.stick.maxScenes} stick beats after the opening hook (now ${stick})` : `at most ${sw.stick.maxScenes} stick beats (now ${stick})`);
   if (!sw.stick.hook && segments[0]?.kind === 'stick') errors.push(`${segments[0].id}: open on a photo, not a stick beat`);
   return { segments, errors };
+}
+
+/**
+ * B-roll presentation like a professional editor (owner, 2026-12-10): full-screen cutaways are the norm; a picture card
+ * over the blurred video ("card" / "blur") is an occasional change of rhythm, at most 1 in 4 pictures and never two
+ * back to back. Extra ones become full screen (in place, no repair pass needed).
+ */
+export function spreadBrollModes(segments: HybridSegment[], modes: HybridBrollMode[]) {
+  if (!modes.includes('full')) return segments;
+  const pictures = segments.filter((seg) => seg.kind === 'broll');
+  const cap = Math.max(1, Math.floor(pictures.length / 4));
+  let used = 0;
+  segments.forEach((seg, i) => {
+    if (seg.kind !== 'broll' || (seg.mode !== 'card' && seg.mode !== 'blur')) return;
+    const prev = segments[i - 1];
+    const backToBack = prev && (prev.kind === 'broll' || prev.kind === 'own') && (prev.mode === 'card' || prev.mode === 'blur');
+    if (backToBack || used >= cap) seg.mode = 'full'; else used++;
+  });
+  return segments;
 }
 
 /** The director: one AI call, plus up to 3 repair passes when it breaks the owner's limits. */

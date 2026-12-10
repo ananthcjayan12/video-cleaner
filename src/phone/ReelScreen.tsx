@@ -348,7 +348,7 @@ function FaceStyleCard({ id, again, onJob, onToast }: { id: string; again: boole
   const start = () => { setBusy(true); void api.faceStyleReel(id, faceStyleBody(style)).then((next) => { onJob(next); onToast('Editing it again as face + pictures…'); }).catch((e) => onToast((e as Error).message)).finally(() => setBusy(false)); };
   return (
     <details className="pr-card"><summary style={{ cursor: 'pointer', minHeight: 28, fontWeight: 600 }}>{again ? 'Edit again: face + pictures' : 'Edit it as face + pictures'}</summary>
-      <small className="muted" style={{ display: 'block', margin: '6px 0' }}>Like your AI face reels: your face only a few short times (or never), pictures the rest, no Pixar clips. Your checked talk stays the same; the pictures, cut, captions and cover are made again (about 15–25 minutes).</small>
+      <small className="muted" style={{ display: 'block', margin: '6px 0' }}>Lots of pictures, with you full screen coming back between them (it is your real video, nothing to hide), no Pixar clips. Your checked talk stays the same; the pictures, cut, captions and cover are made again (about 15–25 minutes).</small>
       <FaceStyleFields value={style} onChange={setStyle} />
       <button type="button" className="pr-btn primary block" disabled={busy} onClick={start}>{busy ? 'Starting…' : 'Edit it this way'}</button>
     </details>

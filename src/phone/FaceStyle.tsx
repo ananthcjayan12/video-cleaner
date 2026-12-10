@@ -1,23 +1,21 @@
 /**
- * "Face + pictures" for a camera reel (owner, 2026-12-10): her talk is cleaned and checked as usual, then edited like
- * a "my face + my voice" reel: her real face only a few short times (or never), pictures for the rest, no Pixar.
+ * "Face + pictures" for a camera reel (owner, 2026-12-10): her talk is cleaned and checked as usual, then edited with
+ * lots of pictures (no Pixar) and her real face full screen coming back often between them. Nothing is hidden: it is
+ * her own recording (the short, split-screen face moments are only for the AI face).
  */
-export type FaceStyle = { faces: number; length: 'short' | 'long'; sticks: number; faceBg: boolean };
-export const DEFAULT_FACE_STYLE: FaceStyle = { faces: 5, length: 'short', sticks: 0, faceBg: true };
-const SECONDS = { short: { minSec: 2, maxSec: 3.2 }, long: { minSec: 3, maxSec: 5 } } as const;
+export type FaceStyle = { face: 'none' | 'less' | 'half' | 'more'; sticks: number; faceBg: boolean };
+export const DEFAULT_FACE_STYLE: FaceStyle = { face: 'half', sticks: 0, faceBg: true };
+const FACE_LABEL = { none: 'None', less: 'Less · ~30%', half: 'Half · ~50%', more: 'More · ~65%' } as const;
 /** What the server takes (POST /auto "faceStyle", POST /auto/face-style). */
-export const faceStyleBody = (style: FaceStyle) => ({ faces: style.faces, ...SECONDS[style.length], sticks: style.sticks, faceBg: style.faceBg });
+export const faceStyleBody = (style: FaceStyle) => ({ face: style.face, sticks: style.sticks, faceBg: style.faceBg });
 
 export function FaceStyleFields({ value, onChange }: { value: FaceStyle; onChange: (next: FaceStyle) => void }) {
   const set = (patch: Partial<FaceStyle>) => onChange({ ...value, ...patch });
   return (
     <>
-      <div className="pr-field">Your face<div className="pr-chips">
-        {[0, 2, 3, 4, 5, 6].map((n) => <button key={n} type="button" className={`pr-chip${value.faces === n ? ' on' : ''}`} onClick={() => set({ faces: n })}>{n === 0 ? 'None' : `${n} times`}</button>)}
-      </div><small>{value.faces ? 'Short moments of you talking (from your video); pictures the rest of the time. Your voice plays all through.' : 'Only pictures; your voice plays all through.'}</small></div>
-      {value.faces > 0 && <div className="pr-field">Each face moment<div className="pr-chips">
-        {(['short', 'long'] as const).map((id) => <button key={id} type="button" className={`pr-chip${value.length === id ? ' on' : ''}`} onClick={() => set({ length: id })}>{id === 'short' ? 'Short' : 'Longer'} · {SECONDS[id].minSec}–{SECONDS[id].maxSec} s</button>)}
-      </div></div>}
+      <div className="pr-field">How much of you<div className="pr-chips">
+        {(['none', 'less', 'half', 'more'] as const).map((id) => <button key={id} type="button" className={`pr-chip${value.face === id ? ' on' : ''}`} onClick={() => set({ face: id })}>{FACE_LABEL[id]}</button>)}
+      </div><small>{value.face === 'none' ? 'Only pictures; your voice plays all through.' : 'You, full screen, coming back again and again between the pictures. It ends on you.'}</small></div>
       <div className="pr-field">Stick-figure scenes<div className="pr-chips">
         {[0, 1].map((n) => <button key={n} type="button" className={`pr-chip${value.sticks === n ? ' on' : ''}`} onClick={() => set({ sticks: n })}>{n ? '1 (rare)' : 'None'}</button>)}
       </div></div>

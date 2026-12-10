@@ -131,7 +131,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
         {!pending.narrated && !apiOnly && <div className="pr-field">Edit style<div className="pr-chips">
           <button type="button" className={`pr-chip${faceStyle ? '' : ' on'}`} onClick={() => setFaceStyle(null)}>Talking video</button>
           <button type="button" className={`pr-chip${faceStyle ? ' on' : ''}`} onClick={() => setFaceStyle(faceStyle ?? DEFAULT_FACE_STYLE)}>Face + pictures</button>
-        </div><small>{faceStyle ? 'Like your AI face reels: your face only a few short times, pictures the rest. No Pixar clips.' : 'You on screen, with pictures and graphics over parts of it.'}</small></div>}
+        </div><small>{faceStyle ? 'Lots of pictures, with you full screen coming back between them. No Pixar clips.' : 'You on screen, with pictures and graphics over parts of it.'}</small></div>}
         {faceStyle && !pending.narrated && <FaceStyleFields value={faceStyle} onChange={setFaceStyle} />}
         {!pending.narrated && !faceStyle && <BrollShareSlider value={brollShare} onChange={setBrollShare} />}
         {!faceStyle && allowed?.pixar.on && <div className="pr-field">Pixar cartoon clips<div className="pr-chips">{[0, 0.2, 0.3, 0.4, 0.5].map((share) => (

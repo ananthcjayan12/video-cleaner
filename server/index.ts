@@ -4492,13 +4492,16 @@ async function startStickRender(project: Project, input?: unknown, options: { he
 }
 
 /**
- * "Face + pictures" switches for a camera reel (owner, 2026-12-10): her real face a few times (or never), pictures for
- * the rest, at most 1 stick scene and never as the opening, picture cards over her blurred recording (optional).
+ * "Face + pictures" switches for a camera reel (owner, 2026-12-10): lots of pictures, no Pixar, and her REAL face full
+ * screen coming back often between them ("it is the original video, no need to hide the face"): face = about how much
+ * of the reel is her (none / less 30% / half 50% / more 65%); at most 1 stick scene, never the opening; picture cards
+ * over her blurred recording (optional).
  */
+const FACE_SHARE: Record<string, number> = { none: 0, less: 0.3, half: 0.5, more: 0.65 };
 function cameraFaceSwitches(raw: unknown) {
-  const body = (raw && typeof raw === 'object' ? raw : {}) as { faces?: unknown; minSec?: unknown; maxSec?: unknown; sticks?: unknown; faceBg?: unknown };
-  const faces = Math.max(0, Math.min(8, Math.round(Number(body.faces ?? 5)) || 0)); const sticks = Math.max(0, Math.min(1, Math.round(Number(body.sticks ?? 0)) || 0));
-  return hybridSwitchesFrom({ talking: { on: faces > 0, count: Math.max(1, faces), minSec: Number(body.minSec ?? 2), maxSec: Number(body.maxSec ?? 3.2), notBeforeSec: 3 },
+  const body = (raw && typeof raw === 'object' ? raw : {}) as { face?: unknown; sticks?: unknown; faceBg?: unknown };
+  const share = FACE_SHARE[String(body.face ?? 'half')] ?? 0.5; const sticks = Math.max(0, Math.min(1, Math.round(Number(body.sticks ?? 0)) || 0));
+  return hybridSwitchesFrom({ talking: { on: share > 0, real: true, share: share || 0.5, count: 1, minSec: 2, maxSec: 7, notBeforeSec: 0 },
     broll: { on: true, faceBg: body.faceBg !== false }, stick: { on: sticks > 0, hook: false, maxScenes: sticks } });
 }
 
