@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UI kit · PractiReel</title>
+  <link rel="stylesheet" href="assets/blocks.css">
+</head>
+<body class="ui-catalogue">
+<header><h1>PractiReel UI kit · v2</h1>
+<p>Every screen is made of these blocks. One primary button per screen.</p>
+</header>
+<section class="ui-tokens ui-list"><h2>0 · Tokens</h2>
+<div class="ui-swatches"><span><i style="--swatch:#F5F7F6"></i><b>bg</b>#F5F7F6</span><span><i style="--swatch:#FFFFFF"></i><b>card</b>#FFFFFF</span><span><i style="--swatch:#EBF0EF"></i><b>sunk</b>#EBF0EF</span><span><i style="--swatch:#D6E0DE"></i><b>line</b>#D6E0DE</span><span><i style="--swatch:#0F2A2E"></i><b>ink</b>#0F2A2E</span><span><i style="--swatch:#5B7175"></i><b>muted</b>#5B7175</span><span><i style="--swatch:#0E8A7D"></i><b>teal</b>#0E8A7D</span><span><i style="--swatch:#0B7267"></i><b>teal-dark</b>#0B7267</span><span><i style="--swatch:#D6F2EE"></i><b>teal-soft</b>#D6F2EE</span><span><i style="--swatch:#E5483B"></i><b>YouTube</b>#E5483B</span><span><i style="--swatch:#B4570B"></i><b>amber</b>#B4570B</span><span><i style="--swatch:#FDEBD8"></i><b>amber-soft</b>#FDEBD8</span><span><i style="--swatch:#D92D20"></i><b>red</b>#D92D20</span><span><i style="--swatch:#FDE4E1"></i><b>red-soft</b>#FDE4E1</span><span><i style="--swatch:#127A3E"></i><b>green</b>#127A3E</span><span><i style="--swatch:#DDF3E4"></i><b>green-soft</b>#DDF3E4</span><span><i style="--swatch:#3730A3"></i><b>indigo</b>#3730A3</span><span><i style="--swatch:#E0E7FF"></i><b>indigo-soft</b>#E0E7FF</span><span><i style="--swatch:#1D5FD0"></i><b>blue</b>#1D5FD0</span><span><i style="--swatch:#DCE8FB"></i><b>blue-soft</b>#DCE8FB</span></div>
+<div class="ui-type"><span style="--size:28px">Heading 1 · 28 px</span><span style="--size:22px">Heading 2 · 22 px</span><span style="--size:18px">Title · 18 px</span><span style="--size:16px">Body · 16 px</span><span style="--size:14px">Sub · 14 px</span><span style="--size:12px">Caption · 12 px</span></div>
+</section>
+<main class="ui-catalogue-grid">
+<article class="ui-specimen"><h3>Frames · Screen layouts</h3>
+<code>ui-frame-tab · ui-frame-step · ui-sheet</code><p>Use a frame to place navigation, content and actions.</p>
+<div class="ui-example "><div class="ui-frames"><figure><i aria-hidden="true"></i><figcaption>Tab page</figcaption></figure><figure><i aria-hidden="true"></i><figcaption>Step page</figcaption></figure><figure><i aria-hidden="true"></i><figcaption>Sheet</figcaption></figure></div>
+</div>
+<div class="ui-example"><code>ui-frame-density · 8 px gap / is-tight · 4 px gap</code>
+<div class="ui-content ui-frame-density">
+  <div class="ui-list ui-row">Compact group</div>
+  <div class="ui-list ui-row">Next block</div>
+</div>
+<div class="ui-content ui-frame-density is-tight">
+  <div class="ui-list ui-row">Tight group</div>
+  <div class="ui-list ui-row">Next block</div>
+</div>
+</div>
+</article>
+<article class="ui-specimen"><h3>1 · Top bar</h3>
+<code>ui-topbar</code><p>Use it for navigation, identity or an account switcher.</p>
+<div class="ui-example "><header class="ui-topbar is-back"><a class="ui-btn quiet" href="b1-home.html#needs-you"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>Reels</a><button type="button" class="ui-btn quiet is-icon" aria-label="More options" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3"/></svg></button></header>
+<header class="ui-topbar is-close"><button type="button" class="ui-btn quiet" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>Close</button></header>
+<header class="ui-topbar is-brand"><button type="button" class="ui-btn quiet" ><img src="assets/icon-192.png" alt="">PractiReel</button></header>
+<header class="ui-topbar is-account"><button type="button" class="ui-btn quiet" id="account"><span class="ui-avatar" aria-hidden="true">A</span>Ananthu<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span class="ui-ring" style="--p:70">14 left</span></header>
+</div>
+<div class="ui-example"><code>ui-profile</code>
+<header class="ui-topbar ui-profile"><span class="ui-avatar" aria-hidden="true">A</span><div class="ui-title"><h1>Ananthu</h1>
+<p>@ananthu.automates</p>
+</div></header>
+</div>
+</article>
+<article class="ui-specimen"><h3>2 · Step bar</h3>
+<code>ui-steps</code><p>Use it to show the current step and what comes next.</p>
+<div class="ui-example "><ol class="ui-steps" aria-label="Progress"><li class="is-done"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span>Start</li>
+<li class="is-current" aria-current="step"><span aria-hidden="true">2</span>Check</li>
+<li class=""><span aria-hidden="true">3</span>Make</li>
+<li class=""><span aria-hidden="true">4</span>Post</li>
+</ol>
+<ol class="ui-steps" aria-label="Progress"><li class="is-done"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span>Field</li>
+<li class="is-current" aria-current="step"><span aria-hidden="true">2</span>Voice</li>
+<li class=""><span aria-hidden="true">3</span>Photos</li>
+</ol>
+<ol class="ui-steps" aria-label="Progress"><li class="is-done"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span>Start</li>
+<li class="is-done"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span>Check</li>
+<li class="is-failed"><span aria-hidden="true">!</span>Make</li>
+<li class=""><span aria-hidden="true">4</span>Post</li>
+</ol>
+</div>
+<div class="ui-example is-dark"><ol class="ui-steps is-dark" aria-label="Progress"><li class="is-current" aria-current="step"><span aria-hidden="true">1</span>Start</li>
+<li class=""><span aria-hidden="true">2</span>Check</li>
+<li class=""><span aria-hidden="true">3</span>Make</li>
+<li class=""><span aria-hidden="true">4</span>Post</li>
+</ol>
+</div>
+</article>
+<article class="ui-specimen"><h3>3 · Title</h3>
+<code>ui-title</code><p>Use it to give the screen a heading and optional help.</p>
+<div class="ui-example "><header class="ui-title"><h1>Reels</h1>
+</header>
+<header class="ui-title"><h1>Check your script</h1>
+<p>Tap a line to change it.</p>
+</header>
+</div>
+<div class="ui-example"><code>ui-title-centered</code>
+<header class="ui-title ui-title-centered"><img src="assets/icon-192.png" alt="" width="64" height="64">
+<h1>PractiReel</h1>
+<p>Reels for your clinic or business, made in your own voice.</p>
+</header>
+</div>
+<div class="ui-example"><code>ui-title-timed</code>
+<header class="ui-title ui-title-timed"><h1>Making your reel</h1><span class="ui-timer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>3:12</span><p>Reel 14 · WhatsApp deadline</p></header>
+</div>
+</article>
+<article class="ui-specimen"><h3>4 · Action bar</h3>
+<code>ui-actionbar</code><p>Use it to anchor the next action at the bottom.</p>
+<div class="ui-example "><footer class="ui-actionbar"><button type="button" class="ui-btn primary block" >Next</button></footer>
+</div>
+<div class="ui-example "><footer class="ui-actionbar"><p>Takes 2 minutes.</p>
+<button type="button" class="ui-btn primary block" >Next</button><a class="ui-btn quiet" href="#">I'll do it later</a></footer>
+</div>
+<div class="ui-example "><footer class="ui-actionbar"><button type="button" class="ui-btn primary block" >Try again</button><div class="ui-actions"><button type="button" class="ui-btn secondary" >Start from a step</button><button type="button" class="ui-btn secondary" >WhatsApp us</button></div>
+</footer>
+</div>
+</article>
+<article class="ui-specimen"><h3>5 · Button</h3>
+<code>ui-btn</code><p>Use it to perform an action with a clear priority.</p>
+<div class="ui-example "><div class="ui-actions"><button type="button" class="ui-btn primary" >Primary</button><button type="button" class="ui-btn secondary" >Secondary</button></div>
+<div class="ui-actions"><button type="button" class="ui-btn quiet" >Quiet</button><button type="button" class="ui-btn danger" >Danger</button></div>
+<div class="ui-actions"><button type="button" class="ui-btn secondary small" >Small</button><button type="button" class="ui-btn secondary" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>With icon</button></div>
+<button type="button" class="ui-btn primary block" >Full width</button><div class="ui-actions"><button type="button" class="ui-btn primary" disabled>Disabled</button><button type="button" class="ui-btn secondary" disabled><span class="ui-spinner" aria-hidden="true"></span> Loading</button></div>
+</div>
+<div class="ui-example"><code>ui-btn-warning</code>
+<div class="ui-actions"><button class="ui-btn secondary small ui-btn-warning" type="button">Use a safer line</button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>6 · Hero card</h3>
+<code>ui-hero</code><p>Use it to suggest the next reel on Home.</p>
+<div class="ui-example "><section class="ui-hero"><span class="ui-label">NEXT UP · REEL 14 OF 50</span><h2>From 1 January your WhatsApp offers may stop</h2>
+<p>Your face + voice · 60 s · PDF guide</p>
+<button type="button" class="ui-btn primary block" >Write it</button><div class="ui-actions"><a class="ui-btn quiet" href="a6-home-new.html#topics">Pick another topic</a><span aria-hidden="true">·</span><a class="ui-btn quiet" href="c1-script.html">My own idea</a></div>
+</section>
+</div>
+<div class="ui-example "><section class="ui-hero"><span class="ui-label">YOUR FIRST REEL</span><h2>3 stretches for a stiff back after a desk day</h2>
+<p>Your face + voice · 45 s · ready in about 10 min</p>
+<button type="button" class="ui-btn primary block" >Make my first reel</button><div class="ui-actions"><a class="ui-btn quiet" href="a6-home-new.html#topics">Pick another topic</a><span aria-hidden="true">·</span><a class="ui-btn quiet" href="c1-script.html">My own idea</a></div>
+</section>
+</div>
+<div class="ui-example"><code>ui-hero-compact · tighter padding and meta spacing</code>
+<section class="ui-hero ui-hero-compact">
+  <span class="ui-label">NEXT UP</span>
+  <h2>Three stretches for a stiff back</h2>
+  <p>Your face + voice · 45 s</p>
+  <button class="ui-btn primary block" type="button">Write it</button>
+</section>
+</div>
+</article>
+<article class="ui-specimen"><h3>7 · Section</h3>
+<code>ui-section</code><p>Use it to group related blocks under a label.</p>
+<div class="ui-example "><section class="ui-section"><header><h2>NEEDS YOU</h2>
+<a class="ui-btn quiet" href="#">See all<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></header>
+<div class="ui-list"><div class="ui-row is-reel"><figure class="ui-media is-s"><img src="assets/cover2.jpg" alt="Reel cover"></figure><span class="ui-row-copy"><strong>3 staff, 3 phones, 3 prices</strong><span>Made today · 0:58</span><span class="ui-pill ready">Ready to post</span></span><button type="button" class="ui-btn secondary small" >Post</button></div>
+<div class="ui-row is-reel"><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></svg></span><span class="ui-row-copy"><strong>Reel 15 · One inbox 1</strong><span>AI wrote it 10 min ago</span><span class="ui-pill script">Script to check</span></span><button type="button" class="ui-btn secondary small" >Check</button></div>
+</div>
+</section>
+<section class="ui-section"><header><h2>MAKING NOW</h2>
+</header>
+<div class="ui-list"><button class="ui-row is-reel" type="button"><span class="ui-icon-tile"><span class="ui-spinner" aria-hidden="true"></span></span><span class="ui-row-copy"><strong>Reel 13 · Staff-proof logins</strong><span>Pictures &amp; scenes · 4 of 7</span><span class="ui-pill making"><span class="ui-spinner" aria-hidden="true"></span>Making</span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
+</section>
+</div>
+</article>
+<article class="ui-specimen"><h3>8 · List card and row</h3>
+<code>ui-list · ui-row</code><p>Use it for reels, topics, settings and menu actions.</p>
+<div class="ui-example "><div class="ui-list"><div class="ui-row is-reel"><figure class="ui-media is-s"><img src="assets/cover2.jpg" alt="Reel cover"></figure><span class="ui-row-copy"><strong>3 staff, 3 phones, 3 prices</strong><span>Made today · 0:58</span><span class="ui-pill ready">Ready to post</span></span><button type="button" class="ui-btn secondary small" >Post</button></div>
+<div class="ui-row is-reel"><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></svg></span><span class="ui-row-copy"><strong>Reel 15 · One inbox 1</strong><span>AI wrote it 10 min ago</span><span class="ui-pill script">Script to check</span></span><button type="button" class="ui-btn secondary small" >Check</button></div>
+</div>
+<div class="ui-list"><button class="ui-row is-topic" type="button"><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 6.3L21 12l-6.3 2.7L12 21l-2.7-6.3L3 12l6.3-2.7z"/></svg></span><span class="ui-row-copy"><strong>Why your knee clicks on the stairs</strong><span>From your plan</span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+<button class="ui-row is-setting" type="button"><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 11h4m2 0h4M7 15h10"/></svg></span><span class="ui-row-copy"><strong>Language</strong></span><span>Malayalam</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+<div class="ui-row is-toggle"><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14l-2-3V9A5 5 0 0 0 7 9v5zm5 3a2 2 0 0 0 4 0"/></svg></span><span class="ui-row-copy"><strong>Notifications</strong><span>Tell me when a reel needs me</span></span><button type="button" class="ui-toggle" role="switch" aria-label="Notifications" aria-checked="true" ></button></div>
+<button class="ui-row is-action" type="button"><span class="ui-avatar" aria-hidden="true">A</span><span class="ui-row-copy"><strong>Switch account</strong></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+<div class="ui-row is-action"><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></svg></span><span class="ui-row-copy"><strong>More actions</strong></span><button type="button" class="ui-btn quiet is-icon" aria-label="More actions" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3"/></svg></button></div>
+<button class="ui-row is-danger" type="button"><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 18H2zM12 9v4m0 4h.1"/></svg></span><span class="ui-row-copy"><strong>Delete this reel</strong></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
+</div>
+<div class="ui-example"><code>ui-row-expanded · details and actions</code>
+<div class="ui-list">
+<div class="ui-row ui-row-expanded"><span class="ui-row-copy"><span>Reel 15 · One inbox 1</span><strong>An Instagram DM asked the price; nobody replied for 6 hours</strong></span>
+<div class="ui-row-facts"><p>Say: Free community edition; the AI agent is paid</p><p>Show: one shared inbox on a phone</p></div>
+<div class="ui-actions"><a class="ui-btn primary small" href="b4-start.html">Write it</a><button type="button" class="ui-btn quiet">Adjust</button><button type="button" class="ui-btn quiet is-icon" aria-label="Mark posted or skip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3"/></svg></button></div></div>
+</div>
+</div>
+<div class="ui-example"><code>ui-row-expanded is-highlighted · options</code>
+<div class="ui-list">
+<div class="ui-row-expanded is-highlighted"><button class="ui-row" type="button" aria-expanded="true"><figure class="ui-media is-s"><img src="assets/cover2.jpg" alt=""></figure><span class="ui-row-copy"><strong>0:08 · Picture</strong><span>3 phones on a desk</span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+<div class="ui-chips"><button type="button" class="is-on" aria-pressed="true">New picture</button><button type="button" aria-pressed="false">Picture only</button><button type="button" aria-pressed="false">Remove</button></div></div>
+</div>
+</div>
+</article>
+<article class="ui-specimen"><h3>9 · Status pill</h3>
+<code>ui-pill</code><p>Use it for reel status, contextual tags and owner access.</p>
+<div class="ui-example "><div class="ui-pills"><span class="ui-pill draft">Draft</span><span class="ui-pill script">Script to check</span><span class="ui-pill turn">Your turn</span><span class="ui-pill making"><span class="ui-spinner" aria-hidden="true"></span>Making</span><span class="ui-pill ready">Ready to post</span><span class="ui-pill scheduled">Scheduled</span><span class="ui-pill posted"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Posted</span><span class="ui-pill problem">Problem</span><span class="ui-pill tag">Next</span><span class="ui-pill owner">Owner</span><span class="ui-pill tag">Most used</span></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>10 · Chips</h3>
+<code>ui-chips</code><p>Use it for short single-select choices and scrollable filters.</p>
+<div class="ui-example "><div class="ui-chips"><button type="button" class="is-on" aria-pressed="true">Needs you <span>2</span></button><button type="button" class="" aria-pressed="false">Making 1</button><button type="button" class="" aria-pressed="false">Ready 3</button><button type="button" class="" aria-pressed="false">Drafts 1</button><button type="button" class="" aria-pressed="false">All 28</button></div>
+<div class="ui-chips"><button type="button" class="" aria-pressed="false"><svg class="ui-ig" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg> Instagram</button><button type="button" class="" aria-pressed="false"><svg class="ui-yt" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="5" fill="#D92D20"/><path d="m10 8 6 4-6 4z" fill="white"/></svg> YouTube</button><button type="button" class="is-on" aria-pressed="true">All 28</button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>11 · Segmented</h3>
+<code>ui-seg</code><p>Use it to switch between views of the same information.</p>
+<div class="ui-example "><div class="ui-seg"><button type="button" class="is-on" aria-pressed="true">Malayalam</button><button type="button" class="" aria-pressed="false">English</button></div>
+<div class="ui-seg"><button type="button" class="is-on" aria-pressed="true">7 days</button><button type="button" class="" aria-pressed="false">30 days</button><button type="button" class="" aria-pressed="false">All time</button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>12 · Choice cards</h3>
+<code>ui-choice</code><p>Use it to present options with room for a description.</p>
+<div class="ui-example "><div class="ui-choice "><button type="button" class="is-on" aria-pressed="true" ><span class="ui-choice-diagram" aria-hidden="true"></span><span><strong>Mostly full screen</strong><small>Pictures fill the screen.</small></span><span class="ui-pill tag">Most used</span><span class="ui-choice-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span></button>
+<button type="button" class="" aria-pressed="false" ><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1"/><path d="m4 17 5-4 3 2 4-5 5 5"/></svg></span><span><strong>Half and half</strong><small>Use both picture layouts.</small></span><span class="ui-choice-mark"></span></button>
+<button type="button" class="" aria-pressed="false" disabled><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg></span><span><strong>My voice</strong><small>Add a voice sample first.</small></span><span class="ui-choice-mark"></span></button></div>
+<div class="ui-choice is-grid"><button type="button" class="is-on" aria-pressed="true" ><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><span><strong>Physiotherapy</strong></span><span class="ui-choice-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span></button>
+<button type="button" class="" aria-pressed="false" ><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 6.3L21 12l-6.3 2.7L12 21l-2.7-6.3L3 12l6.3-2.7z"/></svg></span><span><strong>Business &amp; AI</strong></span><span class="ui-choice-mark"></span></button></div>
+<div class="ui-choice multi is-grid"><button type="button" class="is-on" aria-pressed="true" ><svg class="ui-ig" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg><span><strong>Instagram</strong><small>@ananthu.automates</small></span><span class="ui-choice-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span></button>
+<button type="button" class="is-on" aria-pressed="true" ><svg class="ui-yt" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="5" fill="#D92D20"/><path d="m10 8 6 4-6 4z" fill="white"/></svg><span><strong>YouTube Shorts</strong><small>Ananthu Automates</small></span><span class="ui-choice-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span></button></div>
+</div>
+<div class="ui-example"><code>ui-choice-wrapped · picture placement diagrams</code>
+<div class="ui-choice ui-choice-wrapped"><button type="button" class="is-on" aria-pressed="true"><span class="ui-choice-diagram ui-choice-diagram-full" aria-hidden="true"></span><span><strong>Mostly full screen</strong><small>Most pictures fill the screen; a few float as cards.</small></span><span class="ui-choice-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span></button>
+<button type="button" aria-pressed="false"><span class="ui-choice-diagram ui-choice-diagram-mixed" aria-hidden="true"></span><span><strong>Half and half</strong><small>Half fill the screen, half float as cards with you talking, blurred, behind them.</small></span><span class="ui-choice-mark"></span></button>
+<button type="button" aria-pressed="false"><span class="ui-choice-diagram ui-choice-diagram-cards" aria-hidden="true"></span><span><strong>Mostly cards</strong><small>Most pictures float as cards with you talking, blurred, behind them.</small></span><span class="ui-choice-mark"></span></button>
+</div>
+</div>
+</article>
+<article class="ui-specimen"><h3>13 · Toggle</h3>
+<code>ui-toggle</code><p>Use it inside a row for an on or off setting.</p>
+<div class="ui-example "><div class="ui-list"><div class="ui-row "><span class="ui-row-copy"><strong>Notifications</strong><span>On</span></span><button type="button" class="ui-toggle" role="switch" aria-label="Notifications" aria-checked="true" ></button></div>
+<div class="ui-row "><span class="ui-row-copy"><strong>Notifications</strong><span>Off</span></span><button type="button" class="ui-toggle" role="switch" aria-label="Notifications" aria-checked="false" ></button></div>
+<div class="ui-row "><span class="ui-row-copy"><strong>Notifications</strong><span>Unavailable</span></span><button type="button" class="ui-toggle" role="switch" aria-label="Notifications" aria-checked="false" disabled></button></div>
+</div>
+</div>
+</article>
+<article class="ui-specimen"><h3>14 · Field</h3>
+<code>ui-field</code><p>Use it for labeled input with help or an error.</p>
+<div class="ui-example "><div class="ui-field "><label for="field-name">Username</label><input id="field-name" value="rebirthphysio"><small>Use the name from your account.</small></div>
+<div class="ui-field is-focus"><label for="field-notes">Notes</label><textarea id="field-notes" rows="2">Keep the language simple.</textarea></div>
+<div class="ui-field is-error"><label for="field-email">Email</label><input id="field-email" type="email" value="ananthu" aria-invalid="true"><small>Enter a complete email address.</small></div>
+</div>
+<div class="ui-example"><code>ui-field-with-action</code>
+<div class="ui-field ui-field-with-action"><label for="password">Password</label>
+<input id="password" type="password" autocomplete="current-password" value="password">
+<button type="button" class="ui-btn quiet is-icon" aria-label="Show password"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg></button>
+</div>
+</div>
+<div class="ui-example"><code>ui-field-control</code>
+<div class="ui-field"><label for="guide-link">Link to send in the DM</label><div class="ui-field-control"><input id="guide-link" value="srshti.co.in/g/whatsapp-inr" readonly><button type="button" class="ui-btn quiet small">Copy</button></div></div>
+</div>
+<div class="ui-example"><code>ui-field-inline</code>
+<div class="ui-field ui-field-inline"><label for="top-line">Top line</label><input id="top-line" value="3 NUMBER വേണ്ട" lang="ml"></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>15 · Ask box</h3>
+<code>ui-ask</code><p>Use it for text and voice instructions to AI.</p>
+<div class="ui-example "><div class="ui-ask"><textarea rows="1" aria-label="Tell AI what to change" placeholder="Tell AI what to change…"></textarea><button type="button" class="ui-btn quiet is-icon" aria-label="Record a voice note" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg></button><button type="button" class="ui-btn quiet is-icon" aria-label="Send changes" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 18-7-7 18-3-8-8-3zm8 3L21 3"/></svg></button></div>
+<div class="ui-ask"><textarea rows="1" aria-label="Tell AI what to change" placeholder="Tell AI what to change…">Make the first line shorter.</textarea><button type="button" class="ui-btn quiet is-icon" aria-label="Record a voice note" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg></button><button type="button" class="ui-btn quiet is-icon" aria-label="Send changes" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 18-7-7 18-3-8-8-3zm8 3L21 3"/></svg></button></div>
+<div class="ui-ask is-recording"><span>Recording · 0:08</span><button type="button" class="ui-btn danger" >Stop</button></div>
+<div class="ui-ask is-sending"><textarea rows="1" aria-label="Tell AI what to change" placeholder="Tell AI what to change…">Make the first line shorter.</textarea><button type="button" class="ui-btn quiet is-icon" aria-label="Record a voice note" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg></button><button type="button" class="ui-btn quiet is-icon" aria-label="Sending" disabled><span class="ui-spinner" aria-hidden="true"></span></button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>16 · Progress and timer</h3>
+<code>ui-progress · ui-timer</code><p>Use it to show elapsed time and the state of each stage.</p>
+<div class="ui-example "><span class="ui-timer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>3:12</span><ol class="ui-progress ui-list"><li class="is-done"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><div><strong>Your voice</strong><small>1:02</small></div>
+</li>
+<li class="is-running"><span aria-hidden="true"><span class="ui-spinner" aria-hidden="true"></span></span><div><strong>Pictures &amp; scenes</strong><small>4 of 7 pictures</small></div>
+</li>
+<li class="is-todo"><span aria-hidden="true"></span><div><strong>Finishing</strong><small>Captions, cover, post caption</small></div>
+</li>
+<li class="is-failed"><span aria-hidden="true">!</span><div><strong>Pictures &amp; scenes</strong><small>Stopped at picture 5 of 7</small></div>
+</li>
+</ol>
+</div>
+<div class="ui-example"><code>ui-progress-compact</code>
+<ol class="ui-progress ui-list ui-progress-compact"><li class="is-done"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><div><strong>Your voice</strong><small>1:02</small></div>
+</li>
+<li class="is-running"><span aria-hidden="true"><span class="ui-spinner" aria-hidden="true"></span></span><div><strong>Pictures &amp; scenes</strong><small>4 of 7 pictures</small></div>
+</li>
+<li class="is-todo"><span aria-hidden="true"></span><div><strong>Finishing</strong><small>Captions, cover, post caption</small></div>
+</li>
+</ol>
+</div>
+</article>
+<article class="ui-specimen"><h3>17 · Media</h3>
+<code>ui-media</code><p>Use it for a large reel preview, cover or row thumbnail.</p>
+<div class="ui-example "><div class="ui-media-samples"><figure class="ui-media"><img src="assets/cover2.jpg" alt="Reel cover"><button type="button" class="ui-btn is-icon" aria-label="Play reel" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 11 7-11 7z"/></svg></button><figcaption>0:58</figcaption></figure><figure class="ui-media is-m"><img src="assets/cover4.jpg" alt="Reel cover"><button type="button" class="ui-btn is-icon" aria-label="Play reel" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 11 7-11 7z"/></svg></button><figcaption>0:58</figcaption></figure><figure class="ui-media is-s"><img src="assets/cover5.jpg" alt="Reel cover"></figure></div>
+</div>
+<div class="ui-example"><code>ui-media-fit</code>
+<figure class="ui-media ui-media-fit"><img src="assets/cover2.jpg" alt="Reel cover"></figure>
+</div>
+</article>
+<article class="ui-specimen"><h3>18 · Audio</h3>
+<code>ui-audio</code><p>Use it to preview a voice track.</p>
+<div class="ui-example "><div class="ui-audio"><button type="button" class="ui-btn is-icon" aria-label="Play" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 11 7-11 7z"/></svg></button><span aria-hidden="true"><i style="--h:8px"></i><i style="--h:13px"></i><i style="--h:6px"></i><i style="--h:20px"></i><i style="--h:29px"></i><i style="--h:17px"></i><i style="--h:25px"></i><i style="--h:10px"></i><i style="--h:16px"></i><i style="--h:24px"></i><i style="--h:29px"></i><i style="--h:12px"></i><i style="--h:18px"></i><i style="--h:9px"></i><i style="--h:16px"></i><i style="--h:24px"></i><i style="--h:12px"></i><i style="--h:6px"></i><i style="--h:14px"></i></span><small>0:00 / 1:02</small></div>
+<div class="ui-audio is-playing"><button type="button" class="ui-btn is-icon" aria-label="Pause" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg></button><span aria-hidden="true"><i style="--h:8px"></i><i style="--h:13px"></i><i style="--h:6px"></i><i style="--h:20px"></i><i style="--h:29px"></i><i style="--h:17px"></i><i style="--h:25px"></i><i style="--h:10px"></i><i style="--h:16px"></i><i style="--h:24px"></i><i style="--h:29px"></i><i style="--h:12px"></i><i style="--h:18px"></i><i style="--h:9px"></i><i style="--h:16px"></i><i style="--h:24px"></i><i style="--h:12px"></i><i style="--h:6px"></i><i style="--h:14px"></i></span><small>0:24 / 1:02</small></div>
+</div>
+<div class="ui-example"><code>ui-audio-card</code>
+<section class="ui-audio-card ui-list"><h2>Your voice is ready</h2>
+<div class="ui-audio"><button type="button" class="ui-btn is-icon" aria-label="Play" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 11 7-11 7z"/></svg></button><span aria-hidden="true"><i style="--h:8px"></i><i style="--h:13px"></i><i style="--h:6px"></i><i style="--h:20px"></i><i style="--h:29px"></i><i style="--h:17px"></i><i style="--h:25px"></i><i style="--h:10px"></i><i style="--h:16px"></i><i style="--h:24px"></i><i style="--h:29px"></i><i style="--h:12px"></i><i style="--h:18px"></i><i style="--h:9px"></i><i style="--h:16px"></i><i style="--h:24px"></i><i style="--h:12px"></i><i style="--h:6px"></i><i style="--h:14px"></i></span><small>0:00 / 1:02</small></div><button type="button" class="ui-btn quiet">Sounds wrong? Redo voice</button></section>
+</div>
+</article>
+<article class="ui-specimen"><h3>19 · Notice</h3>
+<code>ui-notice</code><p>Use it for information, success, warnings and errors.</p>
+<div class="ui-example "><div class="ui-notice info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.1"/></svg><div><strong>You can close the app.</strong><p>We'll tell you when it's ready.</p>
+</div>
+</div>
+<div class="ui-notice success"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><div><strong>Scheduled for today, 7:00 pm</strong><p>It posts by itself.</p>
+</div>
+</div>
+<div class="ui-notice warning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 18H2zM12 9v4m0 4h.1"/></svg><div><strong>This sounds like a promise.</strong><p>Try “can help with”.</p>
+</div>
+</div>
+<div class="ui-notice error"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 18H2zM12 9v4m0 4h.1"/></svg><div><strong>The reel stopped.</strong><p>Nothing was lost or counted.</p>
+<button type="button" class="ui-btn secondary small" >Try again</button></div>
+</div>
+</div>
+<div class="ui-example"><code>ui-notice-inline</code>
+<div class="ui-notice error ui-notice-inline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 18H2zM12 9v4m0 4h.1"/></svg><div><strong>YouTube didn't take “₹1”</strong></div><button type="button" class="ui-btn secondary small">Retry</button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>20 · Empty state</h3>
+<code>ui-empty</code><p>Use it to show what someone can do with an empty list.</p>
+<div class="ui-example "><div class="ui-empty ui-list"><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 15v-3m5 3V9m5 6V6"/></svg></span><h3>See how your reels do</h3>
+<p>Connect Instagram to see views, likes and followers here.</p>
+<button type="button" class="ui-btn primary block" >Connect Instagram</button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>21 · Results card</h3>
+<code>ui-stat</code><p>Use it for channel results or a compact weekly summary.</p>
+<div class="ui-example "><div class="ui-stat ui-list"><span class="ui-label">Views</span><strong>12.4k</strong><em>▲ 18% vs the 7 days before</em><div class="ui-stat-chart" aria-label="Views increased from Thursday to Wednesday"><span style="--h:33%">Thu</span><span style="--h:40%">Fri</span><span style="--h:27%">Sat</span><span style="--h:58%">Sun</span><span style="--h:50%">Mon</span><span style="--h:69%">Tue</span><span style="--h:84%">Wed</span></div>
+<small><span class="ui-legend-ig">Instagram 10.9k</span> · <span class="ui-legend-yt">YouTube 1.5k</span></small><dl><div><dt>Posted</dt><dd>5</dd></div>
+<div><dt>Scheduled</dt><dd>2</dd></div>
+<div><dt>Likes</dt><dd>1.1k</dd></div>
+</dl></div>
+<div class="ui-stat ui-list is-mini"><dl><div><dt>posted</dt><dd>3</dd></div>
+<div><dt>scheduled</dt><dd>2</dd></div>
+<div><dt>views <em>▲18%</em></dt><dd>12.4k</dd></div>
+</dl></div>
+</div>
+<div class="ui-example"><code>ui-stat-compact</code>
+<div class="ui-stat ui-list ui-stat-compact"><span class="ui-label">VIEWS</span><div class="ui-stat-headline"><strong>12.4k</strong><em>▲ 18% vs the 7 days before</em></div><div class="ui-stat-chart" aria-label="Views increased from Thursday to Wednesday"><span style="--h:33%">Thu</span><span style="--h:40%">Fri</span><span style="--h:27%">Sat</span><span style="--h:58%">Sun</span><span style="--h:50%">Mon</span><span style="--h:69%">Tue</span><span style="--h:84%">Wed</span></div>
+<small><span class="ui-legend-ig">Instagram 10.9k</span> · <span class="ui-legend-yt">YouTube 1.5k</span></small><dl><div><dt>Posted</dt><dd>5</dd></div>
+<div><dt>Scheduled</dt><dd>2</dd></div>
+<div><dt>Likes</dt><dd>1.1k</dd></div>
+</dl></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>22 · Channel card</h3>
+<code>ui-channel</code><p>Use it for platform connection status and audience size.</p>
+<div class="ui-example "><div class="ui-channel ui-list"><header><svg class="ui-ig" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg><strong>@ananthu.automates</strong></header>
+<strong>2,418</strong><p>Followers · <em>+34 this week</em></p>
+<p>Connected</p>
+</div>
+<div class="ui-channel ui-list"><header><svg class="ui-yt" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="5" fill="#D92D20"/><path d="m10 8 6 4-6 4z" fill="white"/></svg><strong>YouTube Shorts</strong></header>
+<p>Not connected</p>
+<button type="button" class="ui-btn secondary small" >Connect</button></div>
+<div class="ui-channel ui-list"><header><svg class="ui-ig" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg><strong>Instagram</strong></header>
+<p>Needs reconnect</p>
+<button type="button" class="ui-btn secondary small" >Reconnect</button></div>
+</div>
+<div class="ui-example"><code>ui-channel-grid</code>
+<div class="ui-channel-grid"><div class="ui-channel ui-list"><header><svg class="ui-ig" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg><strong>@ananthu.automates</strong></header>
+<strong>2,418</strong><p>Followers <em>+34 this week</em></p>
+<p>Connected</p>
+</div><div class="ui-channel ui-list"><header><svg class="ui-yt" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="5" fill="#D92D20"/><path d="m10 8 6 4-6 4z" fill="white"/></svg><strong>Ananthu Automates</strong></header>
+<strong>312</strong><p>Subscribers <em>+5 this week</em></p>
+<p>Connected</p>
+</div></div>
+</div>
+<div class="ui-example"><code>ui-channel-row</code>
+<div class="ui-list">
+<div class="ui-row ui-channel ui-channel-row"><span class="ui-icon-tile"><svg class="ui-ig" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></span><span class="ui-row-copy"><strong>Instagram</strong><span>Not connected</span></span><span class="ui-pill tag">Needed</span></div>
+<div class="ui-row ui-channel ui-channel-row"><span class="ui-icon-tile"><svg class="ui-yt" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="5" fill="#D92D20"/><path d="m10 8 6 4-6 4z" fill="white"/></svg></span><span class="ui-row-copy"><strong>YouTube Shorts</strong><span>Optional · not connected</span></span><button type="button" class="ui-btn secondary small">Connect</button></div>
+</div>
+</div>
+</article>
+<article class="ui-specimen"><h3>23 · Cover strip</h3>
+<code>ui-covers</code><p>Use it to select or add a reel cover.</p>
+<div class="ui-example "><div class="ui-covers"><button type="button" class="is-on" aria-pressed="true" aria-label="3 Staff, 3 Phones, 3 Prices"><img src="assets/cover2.jpg" alt=""></button><button type="button" class="" aria-pressed="false" aria-label="₹1"><img src="assets/cover4.jpg" alt=""></button><button type="button" class="" aria-pressed="false" aria-label="The Dollar That Blocks Your Offer"><img src="assets/cover5.jpg" alt=""></button><button type="button">+ New</button></div>
+</div>
+<div class="ui-example"><code>ui-photo-slots</code>
+<div class="ui-covers ui-photo-slots">
+<figure><button type="button" class="is-filled" aria-label="Front photo added"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg><span class="ui-choice-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span></button><figcaption>Front</figcaption></figure>
+<figure><button type="button" aria-label="Add smiling photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><figcaption>Smiling</figcaption></figure>
+<figure><button type="button" aria-label="Add side photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><figcaption>Side</figcaption></figure>
+</div>
+</div>
+<div class="ui-example"><code>ui-covers-compact</code>
+<div class="ui-covers ui-covers-compact"><button type="button" class="is-on" aria-pressed="true"><img src="assets/cover2.jpg" alt="3 Staff, 3 Phones, 3 Prices"></button><button type="button" aria-pressed="false"><img src="assets/cover5.jpg" alt="The Dollar That Blocks Your Offer"></button><button type="button" aria-pressed="false"><img src="assets/cover4.jpg" alt="₹1"></button><button type="button" aria-pressed="false"><img src="assets/cover1.jpg" alt="Ep 1 · Dr. Shamna MT"></button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>24 · Script lines</h3>
+<code>ui-script</code><p>Use it to review and edit numbered lines, including duo scripts.</p>
+<div class="ui-example "><div class="ui-script ui-list"><ol>
+<li><button type="button"><span lang="ml">1 ജനുവരി മുതൽ നിങ്ങളുടെ WhatsApp offers നിൽക്കാം.</span></button></li>
+<li><button type="button"><span lang="ml">Meta billing ഇനി rupees-ൽ മാത്രം.</span></button></li>
+<li><button type="button"><span lang="ml">31 December-ന് മുൻപ് ഇത് മാറ്റണം.</span></button></li>
+<li class="is-editing"><span contenteditable="true" role="textbox" aria-label="Script line 4" lang="ml">Meta Business settings തുറക്കുക.</span><button type="button" class="ui-btn quiet is-icon" aria-label="Delete line 4" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></li>
+<li><button type="button"><span>Billing → Currency → INR.</span></button></li>
+<li><button type="button"><span>Comment ‘WHATSAPP’ — I'll send the steps PDF.</span></button></li>
+</ol>
+<footer><small>≈ 58 s · 6 lines</small><button type="button" class="ui-btn quiet" >+ Add line</button></footer>
+</div>
+<div class="ui-script ui-list"><ol>
+<li><button type="button"><span lang="ml">1 ജനുവരി മുതൽ നിങ്ങളുടെ WhatsApp offers നിൽക്കാം.</span><span class="ui-pill owner">Speaker 1</span></button></li>
+<li><button type="button"><span lang="ml">Meta billing ഇനി rupees-ൽ മാത്രം.</span><span class="ui-pill owner">Speaker 2</span></button></li>
+</ol>
+<footer><small>≈ 12 s · 2 lines</small><button type="button" class="ui-btn quiet" >+ Add line</button></footer>
+</div>
+</div>
+</article>
+<article class="ui-specimen"><h3>25 · Transcript</h3>
+<code>ui-transcript</code><p>Use it to keep, cut or review flagged sentences.</p>
+<div class="ui-example "><div class="ui-transcript ui-list"><button type="button" aria-pressed="false">Do your gums bleed when you brush?</button><button type="button" class="is-cut" aria-pressed="true"><del>Umm, so, let me tell you…</del><span class="ui-pill draft">Cut</span></button><button type="button" class="is-flagged" aria-pressed="false">This new gel cures gum disease in 3 days.</button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>26 · Checklist</h3>
+<code>ui-checklist</code><p>Use it to show completed setup and what remains.</p>
+<div class="ui-example "><div class="ui-checklist ui-list"><strong>Get set up · 2 of 4 done</strong><span class="ui-bar" style="--p:50" role="progressbar" aria-label="Setup" aria-valuenow="50"></span><div class="ui-row is-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span class="ui-row-copy"><strong>Your field</strong></span></div>
+<div class="ui-row is-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span class="ui-row-copy"><strong>Your voice</strong></span></div>
+<div class="ui-row "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg><span class="ui-row-copy"><strong>Your photos</strong></span><button type="button" class="ui-btn secondary small" >Add</button></div>
+<div class="ui-row "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg><span class="ui-row-copy"><strong>Connect Instagram</strong></span><button type="button" class="ui-btn secondary small" >Connect</button></div>
+</div>
+</div>
+<div class="ui-example"><code>ui-checklist-compact · completed items side by side</code>
+<div class="ui-checklist ui-list ui-checklist-compact"><strong>Get set up · 2 of 4 done</strong><span class="ui-bar" style="--p:50" role="progressbar" aria-label="Setup" aria-valuenow="50" aria-valuetext="2 of 4 done"></span><div class="ui-row is-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span class="ui-row-copy"><strong>Your field</strong></span></div>
+<div class="ui-row is-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg><span class="ui-row-copy"><strong>Your voice</strong></span></div>
+<div class="ui-row "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg><span class="ui-row-copy"><strong>Your photos</strong></span><a class="ui-btn secondary small" href="a5-setup-photos.html">Add</a></div>
+<div class="ui-row "><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg><span class="ui-row-copy"><strong>Connect Instagram</strong><span>Needed to post. You can also do it when you post.</span></span><a class="ui-btn secondary small" href="e3-posts-new.html">Connect</a></div>
+</div>
+</div>
+</article>
+<article class="ui-specimen"><h3>27 · Ring and linear bar</h3>
+<code>ui-ring · ui-bar</code><p>Use them to show allowance or completion.</p>
+<div class="ui-example "><span class="ui-ring" style="--p:70">14 left</span><span class="ui-bar" style="--p:70" role="progressbar" aria-label="Reels left" aria-valuenow="70"></span></div>
+</article>
+<article class="ui-specimen"><h3>28 · Tab bar</h3>
+<code>ui-tabbar</code><p>Use it to switch tabs or open Make, with optional badges.</p>
+<div class="ui-example "><nav class="ui-tabbar" aria-label="Main navigation"><a href="b1-home.html"  aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-6h6v6"/></svg>Home</a>
+<a href="b1-home.html#needs-you" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4l4 5m3-5 4 5m-9 3 5 3-5 3z"/></svg>Reels<span class="ui-badge" aria-label="2 reels need you">2</span></a>
+<a href="c1-script.html" class="is-make"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Make</a>
+<a href="d2-post-sheet.html" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 15v-3m5 3V9m5 6V6"/></svg>Posts</a>
+<a href="#account" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Me</a></nav>
+</div>
+<div class="ui-example "><nav class="ui-tabbar" aria-label="Main navigation"><a href="b1-home.html" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-6h6v6"/></svg>Home</a>
+<a href="b1-home.html#needs-you" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4l4 5m3-5 4 5m-9 3 5 3-5 3z"/></svg>Reels</a>
+<a href="c1-script.html" class="is-make"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Make</a>
+<a href="d2-post-sheet.html"  aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 15v-3m5 3V9m5 6V6"/></svg>Posts</a>
+<a href="#account" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Me</a></nav>
+</div>
+</article>
+<article class="ui-specimen"><h3>29 · Toast</h3>
+<code>ui-toast</code><p>Use it for brief feedback and reversible actions.</p>
+<div class="ui-example "><div class="ui-toast" role="status">Saved</div>
+<div class="ui-toast" role="status">Marked posted<button type="button" class="ui-btn quiet" >Undo</button></div>
+</div>
+</article>
+<article class="ui-specimen"><h3>30 · Sheet</h3>
+<code>ui-sheet · ui-scrim</code><p>Use it for a short task over the current screen.</p>
+<div class="ui-example is-sheet"><header class="ui-title"><h1>Your reel is ready</h1>
+</header>
+<div class="ui-scrim" aria-hidden="true"></div>
+<section class="ui-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-heading"><header><h2 id="sheet-heading">Post it</h2>
+<button type="button" class="ui-btn quiet is-icon" aria-label="Close" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+<div class="ui-content"><section class="ui-section"><header><h2>WHEN</h2>
+</header>
+<div class="ui-chips"><button type="button" class="is-on" aria-pressed="true">Now</button><button type="button" class="" aria-pressed="false">Pick a time</button></div>
+</section>
+</div>
+<footer class="ui-actionbar"><button type="button" class="ui-btn primary block" >Continue</button></footer>
+</section>
+</div>
+<div class="ui-example is-sheet"><code>ui-sheet-back</code>
+<div class="ui-title"><h2>Post it</h2></div>
+<div class="ui-scrim" aria-hidden="true"></div>
+<section class="ui-sheet" role="dialog" aria-labelledby="sheet-back-example">
+  <header class="ui-sheet-back">
+    <button type="button" class="ui-btn quiet is-icon" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <h2 id="sheet-back-example">More options</h2>
+  </header>
+  <div class="ui-content"><p>Choose who sees it first.</p></div>
+</section>
+</div>
+</article>
+<article class="ui-specimen"><h3>31 · Confirm</h3>
+<code>ui-sheet is-confirm</code><p>Use it for an action that cannot be undone.</p>
+<div class="ui-example is-sheet"><header class="ui-title"><h1>Your reel is ready</h1>
+</header>
+<div class="ui-scrim" aria-hidden="true"></div>
+<section class="ui-sheet is-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-heading"><header><h2 id="confirm-heading">Delete this reel?</h2>
+<button type="button" class="ui-btn quiet is-icon" aria-label="Close" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+<div class="ui-content"><p>The reel, cover and caption will be deleted.</p>
+</div>
+<footer class="ui-actionbar"><button type="button" class="ui-btn danger block" >Delete reel</button><button type="button" class="ui-btn quiet" >Keep it</button></footer>
+</section>
+</div>
+</article>
+<article class="ui-specimen">
+<h3>32 · Camera and teleprompter</h3>
+<code>ui-camera · ui-teleprompter · ui-record-button</code>
+<p>Use the camera variant for a tappable prompt and video recording controls.</p>
+<div class="ui-example is-dark ui-camera">
+<button type="button" class="ui-list ui-teleprompter">
+  <span class="ui-label">POINT 1 OF 3 · TAP FOR THE NEXT</span>
+  <span>Start with a question your patients ask: ‘Why do my gums bleed when I brush?’</span>
+</button>
+<div class="ui-actions"><a class="ui-btn quiet" href="c5-upload.html">Upload instead</a><button type="button" class="ui-btn is-icon ui-record-button" aria-label="Record video"></button><button type="button" class="ui-btn quiet">Tips</button></div>
+</div>
+</article>
+<article class="ui-specimen">
+<h3>33 · Voice recorder</h3>
+<code>ui-recorder · ui-record-button · ui-teleprompter</code>
+<p>Use a reading passage with a microphone button and elapsed time for voice samples.</p>
+<div class="ui-example">
+<p class="ui-list ui-teleprompter">Hi, I'm from Rebirth Physio Fitness. Every week I'll share one simple tip to help you move better and stay out of pain. Today: three stretches for a stiff back after a long day at the desk.</p>
+<div class="ui-recorder">
+<button type="button" class="ui-btn ui-record-button" aria-labelledby="record-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg></button>
+<strong id="record-label">Tap to record</strong>
+<p>0:00 of about 0:20</p>
+</div>
+</div>
+</article>
+<article class="ui-specimen"><h3>Shared · Icons and identity</h3>
+<code>ui-icon-tile · ui-avatar · ui-ig · ui-yt</code><p>Use these in rows, buttons and account controls.</p>
+<div class="ui-example "><div class="ui-pills"><span class="ui-avatar" aria-hidden="true">A</span><svg class="ui-ig" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg><svg class="ui-yt" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="5" width="22" height="14" rx="5" fill="#D92D20"/><path d="m10 8 6 4-6 4z" fill="white"/></svg><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-6h6v6"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4l4 5m3-5 4 5m-9 3 5 3-5 3z"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 15v-3m5 3V9m5 6V6"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1"/><path d="m4 17 5-4 3 2 4-5 5 5"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 18-7-7 18-3-8-8-3zm8 3L21 3"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 11 7-11 7z"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14l-2-3V9A5 5 0 0 0 7 9v5zm5 3a2 2 0 0 0 4 0"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 15v6h16v-6"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 6.3L21 12l-6.3 2.7L12 21l-2.7-6.3L3 12l6.3-2.7z"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M5 10h14m-7-3v7m0 0-5 7m5-7 5 7"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10h.1m5.9 0h.1M8 14q4 5 8 0"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-3v12M9 9l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="15" rx="3" ry="2"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 11h4m2 0h4M7 15h10"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12q10-14 20 0-10 14-20 0z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 7 2-2a5 5 0 0 1 7 7l-3 3m-2 2-2 2a5 5 0 0 1-7-7l3-3m1 6 6-6"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H4v10h16V11h-2"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 18H2zM12 9v4m0 4h.1"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.1"/></svg></span><span class="ui-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg></span></div>
+</div>
+</article>
+</main>
+</body>
+</html>
