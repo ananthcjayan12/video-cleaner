@@ -71,19 +71,21 @@ export function reelLead(row: ListedReel) {
   return <IconTile name={group === 'problem' ? 'warning' : group === 'draft' ? 'doc' : 'film'} />;
 }
 
+type ListData = { key: string; items: ListedReel[]; next?: string; counts: ReelCounts };
 /**
  * One group of one account's reels, a page at a time (20 by default). `more()` adds the next page; a new `version`
  * (something changed) or `poll` reloads what is on screen. Answers for an older account or group are dropped.
  */
 export function useReelList(account: string, group: ReelGroup, { limit = 20, version = 0, poll = 0, skip = false } = {}) {
-  const [items, setItems] = useState<ListedReel[] | null>(null);
-  const [next, setNext] = useState<string | undefined>();
-  const [counts, setCounts] = useState<ReelCounts | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const key = `${account}|${group}|${limit}`;
+  // What is loaded carries the account + group it is for, so rows or counts of another account are never shown
+  // (after a switch the list reads as loading until its own first page is in).
+  const [data, setData] = useState<ListData | null>(null);
+  const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const mine = data?.key === key ? data : null;
   const current = useRef(key); current.current = key;
-  const shown = useRef(0); shown.current = items?.length ?? 0;
+  const shown = useRef(0); shown.current = mine?.items.length ?? 0;
   const generation = useRef(0); // every reload starts a new one: a "more" page asked before it is dropped (no gaps)
   const reload = useCallback(async (fresh: boolean) => {
     const asked = key; generation.current += 1;
@@ -91,14 +93,15 @@ export function useReelList(account: string, group: ReelGroup, { limit = 20, ver
       // A reload keeps about as many reels on screen as were there (up to one big page).
       const page = await api.reels({ account, group, limit: fresh ? limit : Math.min(50, Math.max(limit, shown.current)) });
       if (current.current !== asked) return;
-      setItems(page.items); setNext(page.next); setCounts(page.counts); setError('');
-    } catch (err) { if (current.current === asked) setError(errorText(err)); }
+      setData({ key: asked, items: page.items, next: page.next, counts: page.counts }); setFailed(null);
+    } catch (err) { if (current.current === asked) setFailed({ key: asked, text: errorText(err) }); }
   }, [account, group, limit, key]);
-  useEffect(() => { if (skip) return; setItems(null); setNext(undefined); void reload(true); }, [reload, skip]);
+  useEffect(() => { if (!skip) void reload(true); }, [reload, skip]);
   const reloadNow = useRef(reload); reloadNow.current = reload;
   const seenVersion = useRef(version); // a list that just mounted has loaded already; only later changes reload it
   useEffect(() => { if (version === seenVersion.current) return; seenVersion.current = version; if (!skip) void reloadNow.current(false); }, [version, skip]);
   useEffect(() => { if (skip || !poll) return; const timer = window.setInterval(() => void reload(false), poll); return () => window.clearInterval(timer); }, [poll, reload, skip]);
+  const next = mine?.next;
   const busy = useRef(false);
   const more = useCallback(async () => {
     if (!next || busy.current) return;
@@ -106,12 +109,15 @@ export function useReelList(account: string, group: ReelGroup, { limit = 20, ver
     try {
       const page = await api.reels({ account, group, cursor: next, limit });
       if (current.current !== asked || generation.current !== started) return;
-      setItems((list) => { const seen = new Set((list ?? []).map((row) => row.id)); return [...(list ?? []), ...page.items.filter((row) => !seen.has(row.id))]; });
-      setNext(page.next); setCounts(page.counts);
-    } catch (err) { if (current.current === asked) setError(errorText(err)); }
+      setData((had) => {
+        if (!had || had.key !== asked) return had;
+        const seen = new Set(had.items.map((row) => row.id));
+        return { key: asked, items: [...had.items, ...page.items.filter((row) => !seen.has(row.id))], next: page.next, counts: page.counts };
+      });
+    } catch (err) { if (current.current === asked) setFailed({ key: asked, text: errorText(err) }); }
     finally { busy.current = false; setLoading(false); }
   }, [account, group, key, limit, next]);
-  return { items, next, counts, loading, error, more, reload: () => reload(false) };
+  return { items: mine?.items ?? null, next, counts: mine?.counts ?? null, loading, error: failed?.key === key ? failed.text : '', more, reload: () => reload(false) };
 }
 
 /** Top-bar account button. Owners with several accounts get the ▾ and the switch sheet. */

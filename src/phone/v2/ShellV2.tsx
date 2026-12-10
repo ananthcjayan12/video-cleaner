@@ -28,10 +28,13 @@ export function ShellV2({ me, route: asked, version, ideas, toast, onToast, onCh
   const stick = owner || Boolean(me?.workspace?.stickReels);
   const [faces, setFaces] = useState<Array<{ id: string; name: string }> | null>(null);
   const [plans, setPlans] = useState<Record<string, PlanInfo> | null>(null);
+  const signedIn = Boolean(me);
   useEffect(() => {
-    setFaces(null); setPlans(null); // `stick` turns true once the login is known: start again so no page uses half-loaded accounts
+    // Nothing is decided before the login is known: an empty list from then would make Home load the wrong account first.
+    setFaces(null); setPlans(null);
+    if (!signedIn) return;
     if (stick) void api.studio().then((info) => setFaces(info.faceVoiceAccounts ?? [])).catch(() => setFaces([])); else setFaces([]);
-  }, [stick]);
+  }, [stick, signedIn]);
   useEffect(() => {
     if (!faces) return;
     void Promise.all(faces.map((face) => api.contentPlan(face.id).then(({ plan, account, videoTypes }) => plan ? [face.id, planInfo(account, plan, videoTypes)] as const : null).catch(() => null)))
