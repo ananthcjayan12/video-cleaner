@@ -26,6 +26,8 @@ type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean;
   myFace?: string; faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; guide?: boolean;
   /** "Approve & make the reel": the reel starts by itself when the voice is ready (no voice check). */
   autoReel?: boolean;
+  /** Opened from a "Script to check" (?ready=<id>): approving it takes it off that list. */
+  readyId?: string;
   /** Picture cards over a blurred video of your face (owner, 2026-12-10: optional for Jithu and Ananthu). */
   faceBg?: boolean;
   /** Pictures full screen vs cards over the blurred face video (owner, 2026-12-10; AI reels default: mostly full screen). */
@@ -202,7 +204,7 @@ export function StickStudio() {
     const duo = flow.script.duo?.map((line) => ({ ...line, text: line.text.trim() })).filter((line) => line.text);
     const script = duo ? { ...flow.script, duo, lines: duo.map((line) => line.text) } : { ...flow.script, lines: flow.script.lines.map((line) => line.trim()).filter(Boolean) };
     const then = thenReel && flow.myFace && !duo ? { title: script.title, ...hybridRequest(flow, photoFirst), media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) } : undefined;
-    const { job } = await api.narrate(script, Boolean(flow.myFace), then);
+    const { job } = await api.narrate(script, Boolean(flow.myFace), then, flow.readyId);
     setNarration(job);
     setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined, autoReel: Boolean(then) });
     // A planned topic remembers its approved script, so the next part of its series continues the same story.
@@ -288,8 +290,8 @@ export function StickStudio() {
 
   function openReady(item: { id: string; title: string; lines: string[]; myFace?: string }) {
     const seconds_ = flow.seconds; newReel();
-    setFlow({ seconds: seconds_, mode: 'idea', concept: item.title, script: { title: item.title, lines: item.lines }, ...(item.myFace ? { myFace: item.myFace } : {}) });
-    // Kept in the list until a reel with this title exists (server: readyScripts), so going back loses nothing.
+    setFlow({ seconds: seconds_, mode: 'idea', concept: item.title, script: { title: item.title, lines: item.lines }, readyId: item.id, ...(item.myFace ? { myFace: item.myFace } : {}) });
+    // Kept in the list until it is approved (POST /api/stick/narrate with readyId), so going back loses nothing.
     show('script');
   }
   // Opened from the phone Home "Ready script" card (?ready=<id>).
@@ -500,7 +502,10 @@ export function StickStudio() {
             <section className="pr-card">
               <div className="pr-bar" role="progressbar" aria-valuenow={Math.round((narration?.progress ?? 0) * 100)}><i style={{ width: `${Math.max(5, Math.round((narration?.progress ?? 0) * 100))}%` }} /></div>
               <div className="pr-row" style={{ justifyContent: 'space-between' }}><small className="muted">{narration?.stage ?? 'Starting…'} · {voiceLabel}</small><button type="button" className="pr-btn small danger" onClick={stopVoice}>Stop</button></div>
-              {flow.autoReel && <p className="muted" style={{ margin: '8px 0 0' }}><strong>The reel starts by itself</strong> as soon as the voice is ready. You can close the app: it shows in Reels → Making, and we tell you when it's ready.</p>}
+              {flow.autoReel && <>
+                <p className="muted" style={{ margin: '8px 0 0' }}><strong>The reel starts by itself</strong> as soon as the voice is ready. You can leave this page: the reel shows in Reels → Making in about a minute, and we tell you when it's ready.</p>
+                <a className="pr-btn block" style={{ marginTop: 12 }} href="/?phone=1#reels">Back to my reels</a>
+              </>}
             </section>
           )}
           {narration?.state === 'failed' && !flow.uploadId && (

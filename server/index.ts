@@ -4165,6 +4165,9 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   // "Approve & make the reel" (owner, 2026-12-11): the reel starts by itself when this voice is ready, no voice check.
   const thenReel = myVoice && studio.faceLook && req.body?.then && typeof req.body.then === 'object' ? req.body.then as Record<string, unknown> : undefined;
   const admin = isAdmin(res);
+  // Approved from a "Script to check": it leaves Home and Reels now, not only once its reel exists.
+  const readyId = typeof req.body?.readyId === 'string' && /^[\w-]{1,64}$/.test(req.body.readyId) ? req.body.readyId : '';
+  if (readyId && (await readyScripts(res)).some((item) => item.id === readyId)) await fs.rm(path.join(readyScriptsDir(), `${readyId}.json`), { force: true });
   const job = newNarrationJob(); if (thenReel) job.thenReel = true;
   // One voice at a time (ElevenLabs / Gemini): a second one waits its turn instead of being refused.
   const turn = voiceLine; let finished!: () => void; voiceLine = new Promise<void>((resolve) => { finished = resolve; });
