@@ -1,5 +1,5 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
-import { ANANTHU, POOJA, availablePoses, cleanHeadline, composeStickThumbnail, JITHU, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
+import { ANANTHU, POOJA, availablePoses, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
@@ -13,7 +13,7 @@ import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-u
 import { DEFAULT_TALKING_HEAD_PROMPT, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
 import { pickOwnClipStarts } from './own-clip-timing.js';
-import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, stickOffset, stickRenderRanges, type HybridPlan, type OwnMedia, type StickRange } from './hybrid-reel.js';
+import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, stickOffset, stickRenderRanges, type HybridPlan, type HybridSwitches, type OwnMedia, type StickRange } from './hybrid-reel.js';
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
@@ -58,7 +58,7 @@ import {
   type BrollPlanSettings,
   type ImageProvider,
   type VideoProvider,
-  CODEX_IMAGE_EFFORT, CODEX_IMAGE_MODEL, setCodexImageDefaults, brollShareSettings,
+  CODEX_IMAGE_EFFORT, CODEX_IMAGE_MODEL, setCodexImageDefaults, brollShareSettings, generateWithAgentCli, type ImageProviderConfig,
 } from './broll.js';
 import {
   addEmotionCue,
@@ -2919,7 +2919,31 @@ async function loadPlacedCutaways(project: Project) {
 }
 
 /** The hybrid reel's edit step: segments -> auto/video.mp4, the narration mastered once, and the files the finish reads. */
-async function buildHybridBase(project: Project, dir: string, python: string, ffmpegBin: string, W: number, H: number, note: (detail: string) => void) {
+/**
+ * A face clip to loop (blurred) behind picture cards when a reel has no face moments (owner, 2026-12-10: "use any old
+ * cached loop video"): the longest face clip of the account's latest reel that has one, kept as
+ * ~/.video-cleaner/face-loops/<workspace>.mp4 so it survives that reel being deleted.
+ */
+async function cachedFaceLoop(project: Project) {
+  const workspace = projectWorkspaceId(project);
+  const cache = path.join(os.homedir(), '.video-cleaner', 'face-loops', `${workspace.replace(/[^\w.-]/g, '_')}.mp4`);
+  if (await fs.stat(cache).then((stat) => stat.size > 20_000, () => false)) return cache;
+  await hydrateProjects();
+  const others = await Promise.all([...projects.values()].filter((other) => other.id !== project.id && projectWorkspaceId(other) === workspace).map(async (other) => {
+    const dir = path.join(other.workDir, 'auto', 'hybrid-talking');
+    const clips = await Promise.all((await fs.readdir(dir).catch(() => [] as string[])).filter((name) => name.endsWith('.mp4')).map(async (name) => {
+      const file = path.join(dir, name); const stat = await fs.stat(file).catch(() => null); return stat ? { file, size: stat.size, at: stat.mtimeMs } : null; }));
+    const found = clips.filter((clip): clip is { file: string; size: number; at: number } => Boolean(clip && clip.size > 20_000));
+    return found.length ? { at: Math.max(...found.map((clip) => clip.at)), file: found.sort((a, b) => b.size - a.size)[0].file } : null;
+  }));
+  const latest = others.filter((item): item is { at: number; file: string } => Boolean(item)).sort((a, b) => b.at - a.at)[0];
+  if (!latest) return undefined;
+  await fs.mkdir(path.dirname(cache), { recursive: true });
+  await fs.copyFile(latest.file, cache);
+  return cache;
+}
+
+async function buildHybridBase(project: Project, dir: string, python: string, ffmpegBin: string, W: number, H: number, note: (detail: string) => void, switches?: HybridSwitches) {
   const plan = await loadHybridPlan(dir); if (!plan) throw new Error('No director plan.');
   const words = project.transcript!.words; const duration = project.media.duration;
   const theme = await loadBrandTheme(projectWorkspaceId(project), await projectPack(project));
@@ -2932,7 +2956,11 @@ async function buildHybridBase(project: Project, dir: string, python: string, ff
   for (const seg of plan.segments) if (seg.kind === 'own' && seg.ownVideo && seg.file && !clips.has(seg.file)) {
     clips.set(seg.file, await probe(seg.file).then((media) => ({ color: colorVideoFilter(media), wide: (media.height ?? 1) < (media.width ?? 1) * 1.2 }), () => ({ color: 'format=yuv420p', wide: false })));
   }
-  await fs.writeFile(segFile, JSON.stringify({ segments: plan.segments.map((seg) => ({ ...seg, offset: seg.kind === 'stick' && compact ? stickOffset(compact, seg) : seg.start, ...(seg.kind === 'own' && seg.ownVideo && seg.file ? clips.get(seg.file) : {}) })) }));
+  // Picture cards: over a blurred face video (this reel's face clips, else a saved one), unless switched off.
+  const faceBg = switches?.broll.faceBg !== false;
+  const cards = plan.segments.some((seg) => (seg.kind === 'broll' || seg.kind === 'own') && (seg.mode === 'card' || seg.mode === 'blur'));
+  const faceLoop = faceBg && cards && !plan.segments.some((seg) => seg.kind === 'talking' && seg.file) ? await cachedFaceLoop(project).catch(() => undefined) : undefined;
+  await fs.writeFile(segFile, JSON.stringify({ faceBg, ...(faceLoop ? { faceLoop } : {}), segments: plan.segments.map((seg) => ({ ...seg, offset: seg.kind === 'stick' && compact ? stickOffset(compact, seg) : seg.start, ...(seg.kind === 'own' && seg.ownVideo && seg.file ? clips.get(seg.file) : {}) })) }));
   await runPython(python, HYBRID_BASE_SCRIPT, [segFile, dir, String(W), String(H), theme.dark || '#0B0D0C']);
   await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', project.sourcePath, '-af', 'highpass=f=70,loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '48000', '-ac', '1', path.join(dir, 'speech-master.wav')], undefined, 300_000);
   await fs.writeFile(path.join(dir, 'edit.json'), JSON.stringify({ ranges: [{ words: [0, words.length - 1], start: 0, end: duration }], shots: plan.segments.map((seg) => ({ start: seg.start, end: seg.end })) }));
@@ -3409,7 +3437,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     brollPlans.set(project.id, plan);
   });
   const edited = await stage('edit', async (note) => {
-    if (job.options.hybrid) { const result = await buildHybridBase(project, dir, python, settings.ffmpegBin!, W, H, note); job.finalSeconds = result.duration; return result; }
+    if (job.options.hybrid) { const result = await buildHybridBase(project, dir, python, settings.ffmpegBin!, W, H, note, job.options.hybrid); job.finalSeconds = result.duration; return result; }
     // ElevenLabs-timed words are exact: the cutter cuts on them instead of hunting for quiet (see server/stt.ts).
     const aligned = await fs.readFile(path.join(project.workDir, 'transcript.json'), 'utf8').then((text) => JSON.parse(text).aligned === 'elevenlabs', () => false);
     await fs.writeFile(path.join(dir, 'words.json'), JSON.stringify({ words, aligned }));
@@ -3893,6 +3921,14 @@ const stickRoute = (handler: (req: express.Request, res: express.Response, proje
     await handler(req, res, project);
   });
 
+/**
+ * Thumbnail routes: any reel that gets a pose thumbnail, whatever it was made from (owner, 2026-12-10: Pooja's camera
+ * reel from 2 recordings had its thumbnail made but the reel screen never showed it, because the stick-reel rule
+ * "one recording, up to five minutes" refused the request). jithuOnly still checks the reel gets a thumbnail.
+ */
+const thumbRoute = (handler: (req: express.Request, res: express.Response, project: Project) => Promise<void>) =>
+  route(async (req, res) => { await handler(req, res, getProject(routeParam(req.params.id))); });
+
 // ---- Stick reel post caption (like clinic reels): written after each render, editable, copied/shared with the video.
 type StickCaption = { state: 'running' | 'ready' | 'failed'; caption: string; hashtags: string[]; credits?: string; error?: string };
 const stickCaptions = new Map<string, StickCaption>();
@@ -3940,7 +3976,8 @@ async function makeStickCaption(project: Project, notes?: string) {
 //  writing: two AI passes (script engine writes 6 Manglish headlines and picks the pose; planning engine, as a Kerala
 //           Instagram editor, keeps the best 3), then the best one is set on the pose photo. Starts with the render.
 //  ready:   the image is there; picking another headline or editing it re-sets it in a few seconds (no AI).
-type StickThumb = { state: 'writing' | 'ready' | 'failed'; plan?: ThumbPlan; text?: StickThumbText; url?: string; file?: string; error?: string };
+/** notes: the owner's request the current headlines were written for (kept so the app shows it and it can be checked). */
+type StickThumb = { state: 'writing' | 'ready' | 'failed'; plan?: ThumbPlan; text?: StickThumbText; url?: string; file?: string; error?: string; notes?: string; iconError?: string };
 const stickThumbs = new Map<string, StickThumb>();
 const stickThumbFile = (project: Project) => path.join(project.workDir, 'stick-thumb.json');
 async function loadStickThumb(project: Project): Promise<StickThumb | null> {
@@ -3950,7 +3987,7 @@ async function loadStickThumb(project: Project): Promise<StickThumb | null> {
   // Older saves (the first flow had choosing/drawing/approve steps) and runs cut short by a restart.
   if (saved.state !== 'ready' && saved.state !== 'failed') Object.assign(saved, { state: saved.url ? 'ready' : 'failed', error: saved.url ? undefined : 'Interrupted by a restart of the app. Make it again.' });
   if (saved.state === 'ready' && !saved.url) Object.assign(saved, { state: 'failed' });
-  return { state: saved.state, plan: saved.plan, text: saved.text, url: saved.url, file: saved.file, error: saved.error };
+  return { state: saved.state, plan: saved.plan, text: saved.text, url: saved.url, file: saved.file, error: saved.error, notes: saved.notes, iconError: saved.iconError };
 }
 async function saveStickThumb(project: Project, thumb: StickThumb) { if (projects.has(project.id)) await atomicWriteJson(stickThumbFile(project), thumb).catch(() => undefined); }
 /** Jithu is in the reel: every duo reel, and solo reels in the owner's own studio with his faces. */
@@ -4007,11 +4044,25 @@ async function recentThumbs(project: Project, count = 6) {
   }));
   return used.filter((item): item is { pose: string; look: ThumbLook | undefined; at: number } => Boolean(item)).sort((a, b) => b.at - a.at).slice(0, count);
 }
+/** The story icons: Codex image gen only (owner, 2026-12-10), both on one sheet; the earlier icon files are removed. */
+async function makeStickThumbIcons(project: Project, icons: ThumbIcon[], settings: Settings) {
+  if (!settings.codexBin) throw new Error('Codex CLI was not found.');
+  const route = imageRoute(settings, 'hybrid-pictures');
+  const outDir = path.join(project.workDir, 'thumb-icons');
+  const old = await fs.readdir(outDir).catch(() => [] as string[]);
+  const made = await makeThumbIcons({ icons, ffmpegBin: settings.ffmpegBin!, outDir, draw: async (prompt, outPng) => {
+    await generateWithAgentCli('codex-cli', prompt, { codexBin: settings.codexBin, codexModel: settings.codexModel, codexImageModel: route.codexModel, codexImageEffort: route.codexEffort } as ImageProviderConfig, project.workDir, outPng);
+    await recordUsage({ kind: 'image', provider: 'codex-imagegen', images: 1, task: 'thumbnail icons' }).catch(() => undefined);
+  } });
+  await Promise.all(old.map((name) => fs.rm(path.join(outDir, name), { force: true }).catch(() => undefined)));
+  return made;
+}
 /** The two AI passes, then the best headline set on the picked pose. Keeps the current image until a new one is made. */
 async function writeStickThumb(project: Project, notes?: string) {
   const previous = await loadStickThumb(project);
   if (previous?.state === 'writing') return previous;
-  const job: StickThumb = { ...(previous ?? {}), state: 'writing', error: undefined };
+  const job: StickThumb = { ...(previous ?? {}), state: 'writing', error: undefined, notes };
+  if (notes) console.log(`[stick-thumb] ${project.id}: request: ${notes}`);
   stickThumbs.set(project.id, job);
   const done = (async () => {
     try {
@@ -4026,7 +4077,12 @@ async function writeStickThumb(project: Project, notes?: string) {
       job.plan = plan;
       // The headline look rotates too: Ananthu block/tilt/yellow, Jithu blue/tilt/yellow.
       const look = nextThumbLook(recent.map((item) => item.look), personaLooks(persona));
-      await setStickThumb(project, job, { pose: plan.pose, lines: plan.options[0].lines, highlight: plan.options[0].highlight, ...(plan.options[0].badge ? { badge: plan.options[0].badge } : {}), ...(look ? { look } : {}) });
+      // The 2 story icons beside the head (Jithu, Ananthu): one Codex image gen sheet, cut in two. Without them the
+      // thumbnail is still made, and the app says why the icons are missing.
+      const icons = persona.icons && plan.icons ? await makeStickThumbIcons(project, plan.icons, settings).then((files) => { job.iconError = undefined; return files; }, (error) => {
+        job.iconError = `The icons could not be drawn: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`; console.warn(`[stick-thumb] ${project.id}: ${job.iconError}`); return undefined;
+      }) : undefined;
+      await setStickThumb(project, job, { pose: plan.pose, lines: plan.options[0].lines, highlight: plan.options[0].highlight, ...(plan.options[0].badge ? { badge: plan.options[0].badge } : {}), ...(look ? { look } : {}), ...(icons ? { icons } : {}) });
     } catch (error) {
       Object.assign(job, { state: job.url ? 'ready' : 'failed', error: `The thumbnail could not be made: ${error instanceof Error ? error.message : String(error)}` });
     } finally {
@@ -4038,16 +4094,16 @@ async function writeStickThumb(project: Project, notes?: string) {
   return job;
 }
 const jithuOnly = async (project: Project, res: express.Response) => { if (await thumbPersonaFor(project)) return true; res.status(400).json({ error: 'Thumbnails are made for Jithu reels and your own AI reels.' }); return false; };
-app.get('/api/projects/:id/stick/thumbnail', stickRoute(async (_req, res, project) => {
+app.get('/api/projects/:id/stick/thumbnail', thumbRoute(async (_req, res, project) => {
   res.json({ thumbnail: await thumbPersonaFor(project) ? (await loadStickThumb(project)) ?? { state: 'none' as const } : null });
 }));
-app.post('/api/projects/:id/stick/thumbnail', stickRoute(async (req, res, project) => {
+app.post('/api/projects/:id/stick/thumbnail', thumbRoute(async (req, res, project) => {
   if (!await jithuOnly(project, res)) return;
   const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 2000) : '';
   res.status(202).json({ thumbnail: await writeStickThumb(project, notes || undefined) });
 }));
 /** Another headline (one of the options, or edited) on the same pose: a few seconds, answered when done. */
-app.post('/api/projects/:id/stick/thumbnail/draw', stickRoute(async (req, res, project) => {
+app.post('/api/projects/:id/stick/thumbnail/draw', thumbRoute(async (req, res, project) => {
   if (!await jithuOnly(project, res)) return;
   const thumb = await loadStickThumb(project);
   if (!thumb?.plan || thumb.state === 'writing') return void res.status(409).json({ error: 'The thumbnail is still being written.' });
@@ -4060,7 +4116,8 @@ app.post('/api/projects/:id/stick/thumbnail/draw', stickRoute(async (req, res, p
   const persona = await thumbPersonaFor(project);
   const pose = asked && persona && (await availablePoses(personaPoseDir(persona), persona)).some((p) => p.id === asked) ? asked : thumb.text?.pose ?? thumb.plan.pose;
   const look = THUMB_LOOKS.find((l) => l === req.body?.look) ?? thumb.text?.look;
-  await setStickThumb(project, thumb, { pose, ...(look ? { look } : {}), lines: headline.lines, highlight: headline.highlight, ...(badge ? { badge } : {}) });
+  // The story icons stay with another headline (they are drawn only with a new thumbnail).
+  await setStickThumb(project, thumb, { pose, ...(look ? { look } : {}), lines: headline.lines, highlight: headline.highlight, ...(badge ? { badge } : {}), ...(thumb.text?.icons ? { icons: thumb.text.icons } : {}) });
   await saveStickThumb(project, thumb);
   res.json({ thumbnail: thumb });
 }));

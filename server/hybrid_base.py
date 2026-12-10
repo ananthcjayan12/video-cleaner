@@ -291,10 +291,14 @@ def frames_in(path):
         return 0
 
 
-def nearest_face(segments, seg):
+def nearest_face(segments, seg, face_bg=True, face_loop=None):
+    """The face video behind a picture card: the nearest face clip of this reel, else the saved face loop from an
+    earlier reel (owner, 2026-12-10: reels with no face moments), or none when the blurred face is switched off."""
+    if not face_bg:
+        return None
     faces = [s for s in segments if s["kind"] == "talking" and s.get("file") and Path(s["file"]).exists()]
     if not faces:
-        return None
+        return face_loop if face_loop and Path(face_loop).exists() else None
     mid = (seg["start"] + seg["end"]) / 2
     return min(faces, key=lambda s: abs((s["start"] + s["end"]) / 2 - mid))["file"]
 
@@ -339,7 +343,9 @@ def measure_heads(segments, work):
 
 def main():
     seg_file, out_dir, w, h, dark = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
-    segments = json.loads(Path(seg_file).read_text())["segments"]
+    data = json.loads(Path(seg_file).read_text())
+    segments = data["segments"]
+    face_bg, face_loop = data.get("faceBg", True), data.get("faceLoop")
     parts = out_dir / "hybrid-parts"
     parts.mkdir(parents=True, exist_ok=True)
     measure_heads(segments, parts)
@@ -347,7 +353,7 @@ def main():
     listing = []
     for i, seg in enumerate(segments):
         out = parts / f"{seg['id']}.mp4"
-        segment(seg, out, w, h, dark if dark.startswith("#") is False else "0x" + dark[1:], nearest_face(segments, seg), i)
+        segment(seg, out, w, h, dark if dark.startswith("#") is False else "0x" + dark[1:], nearest_face(segments, seg, face_bg, face_loop), i)
         # a part with missing frames (e.g. a stick beat cut from past the end of the stick drawing) would freeze the
         # picture while the voice runs on (ERPNext part 2, 2026-12-06): stop here instead of making a broken reel
         want, got = seg_frames(seg), frames_in(out)

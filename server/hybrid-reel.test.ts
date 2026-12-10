@@ -22,3 +22,10 @@ test('split face beats: a full-screen face before the last one is a rule break',
   const { errors } = timeHybridBeats(beats, words, 10, sw);
   assert.ok(errors.some((e) => /must be mode "split"/.test(e)), errors.join('\n'));
 });
+
+test('Jithu/Ananthu options (owner, 2026-12-10): no face, no stick scenes, blurred face behind cards on/off', () => {
+  const none = hybridSwitchesFrom({ talking: { on: false, count: 1 }, broll: { on: true, faceBg: false }, stick: { on: false, hook: false, maxScenes: 0 } });
+  assert.equal(none.talking.on, false); assert.equal(none.stick.on, false); assert.equal(none.broll.faceBg, false); assert.equal(none.broll.on, true);
+  assert.equal(hybridSwitchesFrom({}).broll.faceBg, true);
+  assert.equal(hybridSwitchesFrom({ broll: { on: true } }).broll.faceBg, true);
+});

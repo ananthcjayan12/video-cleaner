@@ -13,7 +13,9 @@ import { generateStructuredText, type TextModelChoice, type TextModelConfig } fr
 export type HybridBrollMode = 'full' | 'blur' | 'card';
 export type HybridSwitches = {
   talking: { on: boolean; count: number; minSec: number; maxSec: number; notBeforeSec: number; look: string };
-  broll: { on: boolean; modes: HybridBrollMode[] };
+  /** faceBg: picture cards float over a blurred video of the creator's face (owner, 2026-12-10: optional; with no face
+   *  moments in the reel, a saved face clip from an earlier reel is used). Off: the picture itself, blurred. */
+  broll: { on: boolean; modes: HybridBrollMode[]; faceBg?: boolean };
   /** hook: the first beat is a stick scene (Jithu, Ananthu). Off for photo-first reels (Pooja, 2026-12-08): they open on a photo. */
   stick: { on: boolean; maxScenes: number; hook: boolean };
   /** The owner's own clips and photos (2026-12-03), set by the server from uploads; the director must use each one. */
@@ -25,7 +27,7 @@ export type OwnMedia = { id: string; kind: 'video' | 'image'; file: string; name
 /** The owner's defaults: the face only 4 short times, never at the very start (so viewers don't spot the AI). */
 export const DEFAULT_HYBRID: HybridSwitches = {
   talking: { on: true, count: 4, minSec: 1.5, maxSec: 2.6, notBeforeSec: 3, look: 'ananthu-studio-v4.png' },
-  broll: { on: true, modes: ['full', 'blur', 'card'] },
+  broll: { on: true, modes: ['full', 'blur', 'card'], faceBg: true },
   stick: { on: true, maxScenes: 3, hook: true },
 };
 
@@ -40,7 +42,7 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
   const switches: HybridSwitches = {
     talking: { on: t.on !== undefined ? Boolean(t.on) : d.talking.on, count: Math.round(num(t.count, d.talking.count, 1, 8)), minSec: num(t.minSec, d.talking.minSec, 1, 6),
       maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look },
-    broll: { on: b.on !== undefined ? Boolean(b.on) : d.broll.on, modes: modes.length ? modes : d.broll.modes },
+    broll: { on: b.on !== undefined ? Boolean(b.on) : d.broll.on, modes: modes.length ? modes : d.broll.modes, faceBg: b.faceBg !== undefined ? Boolean(b.faceBg) : d.broll.faceBg },
     stick: { on: s.on !== undefined ? Boolean(s.on) : d.stick.on, maxScenes: Math.round(num(s.maxScenes, d.stick.maxScenes, 0, 12)), hook: s.hook !== undefined ? Boolean(s.hook) : d.stick.hook },
   };
   if (switches.talking.maxSec < switches.talking.minSec) switches.talking.maxSec = switches.talking.minSec;

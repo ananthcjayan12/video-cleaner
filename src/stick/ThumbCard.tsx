@@ -39,13 +39,15 @@ export function ThumbCard({ projectId, initial, title, hint, onToast }: { projec
         <div className="st-thumb">
           <span className="pr-label">{title}</span>
           {thumb.state === 'none' && <button type="button" className="pr-btn" onClick={writeOptions}>Make the thumbnail</button>}
-          {thumb.state === 'writing' && <p className="pr-info">Writing the headline and checking the Malayalam (two AI passes)… about two minutes.</p>}
+          {thumb.state === 'writing' && <p className="pr-info">Writing the headline and checking the Malayalam (two AI passes), then Codex draws the side icons… about a minute or two.</p>}
           {thumb.error && thumb.state !== 'writing' && <p className="pr-error">{thumb.error} {!thumb.url && <button type="button" className="pr-btn text" onClick={writeOptions}>Try again</button>}</p>}
           {thumb.url && (
             <img src={`${thumb.url}?inline=1`} alt="Reel thumbnail" style={{ display: 'block', width: '100%', maxWidth: 260, borderRadius: 14, margin: '6px 0', opacity: showOptions || setting ? 0.5 : 1 }} />
           )}
           {thumb.url && thumb.state !== 'writing' && !showOptions && (
             <>
+              {thumb.iconError && <small className="muted" style={{ display: 'block' }}>{thumb.iconError} Tap ✨ New thumbnail to try again.</small>}
+              {thumb.notes && <small className="muted" style={{ display: 'block' }}>Made for your request: “{thumb.notes}”</small>}
               <SaveFile url={thumb.url} type="image/jpeg" label="Save thumbnail" onToast={onToast} />
               <small className="muted">{hint}</small>
               <div className="pr-grid2">

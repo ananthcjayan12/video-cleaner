@@ -27,6 +27,8 @@ const FACE_SECONDS: Record<FaceLength, (photoFirst: boolean) => { minSec: number
 type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
   /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
   myFace?: string; faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; guide?: boolean;
+  /** Picture cards over a blurred video of your face (owner, 2026-12-10: optional for Jithu and Ananthu). */
+  faceBg?: boolean;
   /** Started from a content plan topic: marked "Making" (with its reel) when the reel starts. */
   planItem?: { account: string; id: string };
   /** The owner's own clips/photos for the hybrid reel; note = where to use it ('' = the director decides). */
@@ -227,7 +229,10 @@ export function StickStudio() {
   const startHybrid = () => act('Starting the reel…', async () => {
     if (!flow.narrationJobId) return;
     const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
-      hybrid: { talking: { count: flow.faces ?? faceDefault, ...FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst) }, broll: { on: flow.pictures ?? true }, stick: { maxScenes: flow.sticks ?? stickDefault } },
+      // "None" (owner, 2026-12-10, Jithu and Ananthu): no AI face at all / no stick scenes, so it opens on a strong photo.
+      hybrid: { talking: { on: (flow.faces ?? faceDefault) > 0, count: Math.max(1, flow.faces ?? faceDefault), ...FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst) },
+        broll: { on: flow.pictures ?? true, faceBg: flow.faceBg ?? true },
+        stick: (flow.sticks ?? stickDefault) === 0 && !photoFirst ? { on: false, hook: false, maxScenes: 0 } : { maxScenes: flow.sticks ?? stickDefault } },
       media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director), guide: flow.guide === true ? true : flow.guide === false ? false : 'auto' });
     markPlanned(id);
     const keep: Flow = { concept: '', seconds: flow.seconds };
@@ -496,17 +501,21 @@ export function StickStudio() {
               {flow.myFace ? (
                 <section className="pr-card pr-options">
                   <strong>What goes in the reel</strong>
-                  <small className="muted">{photoFirst ? 'It opens on a strong photo; the rest is realistic photos with your face a few short times.' : 'It always opens with a stick-figure scene as the hook.'}</small>
+                  <small className="muted">{photoFirst || (flow.sticks ?? stickDefault) === 0 ? 'It opens on a strong photo; the rest is realistic photos' : 'It opens with a stick-figure scene as the hook'}{(flow.faces ?? faceDefault) > 0 ? ' with your face a few short times.' : ', with no AI face.'}</small>
                   <div className="pr-field">Your talking face<div className="pr-chips">
-                    {(photoFirst ? [2, 3, 4, 5, 6] : [2, 3, 4, 6]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.faces ?? faceDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ faces: n })}>{n} short times</button>)}
+                    {(photoFirst ? [2, 3, 4, 5, 6] : [0, 2, 3, 4, 6]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.faces ?? faceDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ faces: n })}>{n === 0 ? 'None' : `${n} short times`}</button>)}
                   </div></div>
-                  <div className="pr-field">Each face moment<div className="pr-chips">
+                  {(flow.faces ?? faceDefault) > 0 && <div className="pr-field">Each face moment<div className="pr-chips">
                     {(['shortest', 'short'] as const).map((id) => { const { minSec, maxSec } = FACE_SECONDS[id](photoFirst); return (
                       <button key={id} type="button" className={`pr-chip${(flow.faceLength ?? 'shortest') === id ? ' on' : ''}`} onClick={() => setFlow({ faceLength: id })}>{id === 'shortest' ? 'Shortest' : 'Short'} · {minSec}–{maxSec} s</button>); })}
-                  </div><small className="muted">Shorter face moments make the AI face harder to notice. About {Math.round((flow.faces ?? faceDefault) * FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst).maxSec)} s of face at most.</small></div>
+                  </div><small className="muted">Shorter face moments make the AI face harder to notice. About {Math.round((flow.faces ?? faceDefault) * FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst).maxSec)} s of face at most.</small></div>}
                   <div className="pr-field">{photoFirst ? 'Stick-figure scenes (rare)' : 'Stick-figure scenes (with the hook)'}<div className="pr-chips">
-                    {(photoFirst ? [0, 1] : [1, 2, 3, 5]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? stickDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n === 0 ? 'None' : n}</button>)}
+                    {(photoFirst ? [0, 1] : [0, 1, 2, 3, 5]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? stickDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n === 0 ? 'None' : n}</button>)}
                   </div></div>
+                  {!photoFirst && (flow.pictures ?? true) && <div className="pr-field">Blurred face behind picture cards<div className="pr-chips">
+                    <button type="button" className={`pr-chip${(flow.faceBg ?? true) ? ' on' : ''}`} onClick={() => setFlow({ faceBg: true })}>On</button>
+                    <button type="button" className={`pr-chip${(flow.faceBg ?? true) ? '' : ' on'}`} onClick={() => setFlow({ faceBg: false })}>Off</button>
+                  </div><small className="muted">{(flow.faceBg ?? true) ? `Smaller pictures float over a blurred video of your face${(flow.faces ?? faceDefault) === 0 ? ' (a saved clip from an earlier reel, no new AI face is made)' : ''}.` : 'Smaller pictures float over a blurred copy of the picture itself.'}</small></div>}
                   <div className="pr-field">Pictures (Codex; ChatGPT if it fails)<div className="pr-chips">
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? ' on' : ''}`} onClick={() => setFlow({ pictures: true })}>On</button>
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? '' : ' on'}`} onClick={() => setFlow({ pictures: false })}>Off</button>

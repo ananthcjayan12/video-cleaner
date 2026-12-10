@@ -329,7 +329,7 @@ export type ReelStatus = { kind?: 'stick'; state?: AutoJob['state']; step?: stri
 /** One headline option for a Jithu thumbnail. */
 export type ThumbHeadline = { lines: string[]; highlight: string[]; why?: string; badge?: string };
 /** A Jithu reel's thumbnail: a separate image to share with Jithu (never added to the video). Made with the render; another headline re-sets it in seconds. */
-export type StickThumb = { state: 'none' | 'writing' | 'ready' | 'failed'; plan?: { options: ThumbHeadline[]; pose: string }; text?: { lines: string[]; highlight: string[]; pose: string; badge?: string }; url?: string; error?: string };
+export type StickThumb = { state: 'none' | 'writing' | 'ready' | 'failed'; plan?: { options: ThumbHeadline[]; pose: string }; text?: { lines: string[]; highlight: string[]; pose: string; badge?: string }; url?: string; error?: string; notes?: string; iconError?: string };
 export type StickCaption = { state: 'running' | 'ready' | 'failed'; caption: string; hashtags: string[]; credits?: string; error?: string };
 /** "Tell the director" (optional step after the voice is approved): how to plan the scenes + screenshots with a "where". */
 export type FreeGuide = {
@@ -440,7 +440,7 @@ export const api = {
   previewVoice: (body: { voice?: string; voiceStyle?: string; line?: string }) => request<{ url: string }>('/api/stick/voice-preview', { method: 'POST', body: JSON.stringify(body) }),
   duoDraft: (projectId: string, narrationId: string) => request<{ draft: unknown }>('/api/stick/duo-draft', { method: 'POST', body: JSON.stringify({ projectId, narrationId }) }),
   narrate: (script: StickScript, myVoice = false) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(myVoice ? { myVoice: true } : {}) }) }),
-  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { count: number }; broll: { on: boolean }; stick: { maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean | 'auto' }) =>
+  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { on?: boolean; count: number; minSec?: number; maxSec?: number }; broll: { on: boolean; faceBg?: boolean }; stick: { on?: boolean; hook?: boolean; maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean | 'auto' }) =>
     request<{ projectId: string }>('/api/stick/hybrid', { method: 'POST', body: JSON.stringify(body) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),
