@@ -22,20 +22,21 @@ export const FACE_SECONDS: Record<FaceLength, (photoFirst: boolean) => { minSec:
 /** The person's choices for one reel. Anything left out uses the default. */
 export type ReelChoices = { faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; faceBg?: boolean; cards?: CardMix; guide?: boolean };
 
-/** Photo-first accounts (Pooja, 2026-12-08): about 10-15 s of face, realistic photos for the rest, stick scenes rare. */
-export function reelDefaults(photoFirst: boolean) {
-  return { faces: photoFirst ? 5 : 4, sticks: photoFirst ? 0 : 3 };
+/** Photo-first accounts (Pooja): realistic photos, stick scenes rare. Owner, 2026-12-11: 2 short face moments
+ *  (2-3.2 s), no stick scenes, pictures half full screen and half cards, PDF auto. Others are unchanged. */
+export function reelDefaults(photoFirst: boolean): { faces: number; sticks: number; faceLength: FaceLength; cards: CardMix } {
+  return photoFirst ? { faces: 2, sticks: 0, faceLength: 'short', cards: 'half' } : { faces: 4, sticks: 3, faceLength: 'shortest', cards: 'few' };
 }
 
 /** The `hybrid` and `guide` parts of the api.startHybrid body. */
 export function hybridRequest(choices: ReelChoices, photoFirst: boolean) {
-  const { faces: faceDefault, sticks: stickDefault } = reelDefaults(photoFirst);
+  const { faces: faceDefault, sticks: stickDefault, faceLength: lengthDefault, cards: cardsDefault } = reelDefaults(photoFirst);
   const faces = choices.faces ?? faceDefault; const sticks = choices.sticks ?? stickDefault;
   return {
     // "None" (owner, 2026-12-10, Jithu and Ananthu): no AI face at all / no stick scenes, so it opens on a strong photo.
     hybrid: {
-      talking: { on: faces > 0, count: Math.max(1, faces), ...FACE_SECONDS[choices.faceLength ?? 'shortest'](photoFirst) },
-      broll: { on: choices.pictures ?? true, faceBg: choices.faceBg ?? true, cardShare: CARD_MIX[choices.cards ?? 'few'].share },
+      talking: { on: faces > 0, count: Math.max(1, faces), ...FACE_SECONDS[choices.faceLength ?? lengthDefault](photoFirst) },
+      broll: { on: choices.pictures ?? true, faceBg: choices.faceBg ?? true, cardShare: CARD_MIX[choices.cards ?? cardsDefault].share },
       stick: sticks === 0 && !photoFirst ? { on: false, hook: false, maxScenes: 0 } : { maxScenes: sticks },
     },
     guide: choices.guide === true ? true : choices.guide === false ? false : 'auto' as const,

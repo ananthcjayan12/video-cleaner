@@ -24,6 +24,8 @@ import { FACE_SECONDS, hybridRequest, reelDefaults, type CardMix, type FaceLengt
 type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
   /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
   myFace?: string; faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; guide?: boolean;
+  /** "Approve & make the reel": the reel starts by itself when the voice is ready (no voice check). */
+  autoReel?: boolean;
   /** Picture cards over a blurred video of your face (owner, 2026-12-10: optional for Jithu and Ananthu). */
   faceBg?: boolean;
   /** Pictures full screen vs cards over the blurred face video (owner, 2026-12-10; AI reels default: mostly full screen). */
@@ -153,7 +155,10 @@ export function StickStudio() {
       try {
         const { job, url } = await api.narration(jobId); if (stop) return;
         setNarration(job);
-        if (job.state === 'ready' && job.uploadId) setFlow({ uploadId: job.uploadId, voiceUrl: url, voiceSeconds: job.seconds });
+        // "Approve & make the reel": the server has started the reel, so open it.
+        if (job.projectId) { openStartedReel(job.projectId); return; }
+        if (job.thenReel && job.state === 'ready' && !job.error) { timer = window.setTimeout(tick, 1500); return; }
+        if (job.state === 'ready' && job.uploadId) setFlow({ uploadId: job.uploadId, voiceUrl: url, voiceSeconds: job.seconds, autoReel: undefined });
         else if (job.state === 'running') timer = window.setTimeout(tick, 1500);
       } catch (err) { if (!stop) { setError(message(err)); setNarration(null); setFlow({ narrationJobId: undefined }); } }
     };
@@ -191,13 +196,15 @@ export function StickStudio() {
     show('script');
   });
 
-  const makeVoice = () => act('Starting the voice…', async () => {
+  /** thenReel: "Approve & make the reel" — the server starts the reel with the usual choices as soon as the voice is ready. */
+  const makeVoice = (thenReel = false) => act(thenReel ? 'Starting…' : 'Starting the voice…', async () => {
     if (!flow.script) return;
     const duo = flow.script.duo?.map((line) => ({ ...line, text: line.text.trim() })).filter((line) => line.text);
     const script = duo ? { ...flow.script, duo, lines: duo.map((line) => line.text) } : { ...flow.script, lines: flow.script.lines.map((line) => line.trim()).filter(Boolean) };
-    const { job } = await api.narrate(script, Boolean(flow.myFace));
+    const then = thenReel && flow.myFace && !duo ? { title: script.title, ...hybridRequest(flow, photoFirst), media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) } : undefined;
+    const { job } = await api.narrate(script, Boolean(flow.myFace), then);
     setNarration(job);
-    setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined });
+    setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined, autoReel: Boolean(then) });
     // A planned topic remembers its approved script, so the next part of its series continues the same story.
     if (flow.planItem) void api.updatePlanItem(flow.planItem.account, flow.planItem.id, { script: { title: script.title, lines: script.lines } }).catch(() => undefined);
     show('voice');
@@ -227,7 +234,13 @@ export function StickStudio() {
 
   /** Photo-first accounts (Pooja, 2026-12-08): about 10-15 s of face, realistic photos for the rest, stick scenes rare. */
   const photoFirst = info?.settings.hybridStyle === 'photo';
-  const { faces: faceDefault, sticks: stickDefault } = reelDefaults(photoFirst);
+  const { faces: faceDefault, sticks: stickDefault, faceLength: lengthDefault, cards: cardsDefault } = reelDefaults(photoFirst);
+  function openStartedReel(id: string) {
+    markPlanned(id);
+    const keep: Flow = { concept: '', seconds: flow.seconds };
+    localStorage.setItem(FLOW_KEY, JSON.stringify(keep)); setFlowState(keep);
+    window.location.href = `/?phone=1#reel-${encodeURIComponent(id)}`;
+  }
   /** "My face + my voice": the approved cloned voice -> hybrid AI reel; its progress shows in the reel page. */
   const startHybrid = () => act('Starting the reel…', async () => {
     if (!flow.narrationJobId) return;
@@ -468,6 +481,9 @@ export function StickStudio() {
               </section>
               <div className="st-voice"><span>Voice: <strong>{voiceLabel}</strong></span><button type="button" className="pr-btn small text" onClick={openSettings}>Change</button></div>
               {error && <p className="pr-error">{error}</p>}
+              {flow.myFace && !flow.script.duo?.length && <button type="button" className="pr-btn block" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice(true)}>
+                Approve &amp; make the reel (skip the voice check)
+              </button>}
               <button type="button" className="pr-btn primary block st-sticky" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice()}>
                 {busy || 'Approve script & make the voice'}
               </button>
@@ -484,6 +500,7 @@ export function StickStudio() {
             <section className="pr-card">
               <div className="pr-bar" role="progressbar" aria-valuenow={Math.round((narration?.progress ?? 0) * 100)}><i style={{ width: `${Math.max(5, Math.round((narration?.progress ?? 0) * 100))}%` }} /></div>
               <div className="pr-row" style={{ justifyContent: 'space-between' }}><small className="muted">{narration?.stage ?? 'Starting…'} · {voiceLabel}</small><button type="button" className="pr-btn small danger" onClick={stopVoice}>Stop</button></div>
+              {flow.autoReel && <p className="muted" style={{ margin: '8px 0 0' }}><strong>The reel starts by itself</strong> as soon as the voice is ready. You can close the app: it shows in Reels → Making, and we tell you when it's ready.</p>}
             </section>
           )}
           {narration?.state === 'failed' && !flow.uploadId && (
@@ -508,8 +525,8 @@ export function StickStudio() {
                   </div></div>
                   {(flow.faces ?? faceDefault) > 0 && <div className="pr-field">Each face moment<div className="pr-chips">
                     {(['shortest', 'short'] as const).map((id) => { const { minSec, maxSec } = FACE_SECONDS[id](photoFirst); return (
-                      <button key={id} type="button" className={`pr-chip${(flow.faceLength ?? 'shortest') === id ? ' on' : ''}`} onClick={() => setFlow({ faceLength: id })}>{id === 'shortest' ? 'Shortest' : 'Short'} · {minSec}–{maxSec} s</button>); })}
-                  </div><small className="muted">Shorter face moments make the AI face harder to notice. About {Math.round((flow.faces ?? faceDefault) * FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst).maxSec)} s of face at most.</small></div>}
+                      <button key={id} type="button" className={`pr-chip${(flow.faceLength ?? lengthDefault) === id ? ' on' : ''}`} onClick={() => setFlow({ faceLength: id })}>{id === 'shortest' ? 'Shortest' : 'Short'} · {minSec}–{maxSec} s</button>); })}
+                  </div><small className="muted">Shorter face moments make the AI face harder to notice. About {Math.round((flow.faces ?? faceDefault) * FACE_SECONDS[flow.faceLength ?? lengthDefault](photoFirst).maxSec)} s of face at most.</small></div>}
                   <div className="pr-field">{photoFirst ? 'Stick-figure scenes (rare)' : 'Stick-figure scenes (with the hook)'}<div className="pr-chips">
                     {(photoFirst ? [0, 1] : [0, 1, 2, 3, 5]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? stickDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n === 0 ? 'None' : n}</button>)}
                   </div></div>
@@ -517,7 +534,7 @@ export function StickStudio() {
                     <button type="button" className={`pr-chip${(flow.faceBg ?? true) ? ' on' : ''}`} onClick={() => setFlow({ faceBg: true })}>On</button>
                     <button type="button" className={`pr-chip${(flow.faceBg ?? true) ? '' : ' on'}`} onClick={() => setFlow({ faceBg: false })}>Off</button>
                   </div><small className="muted">{(flow.faceBg ?? true) ? `Smaller pictures float over a blurred video of your face${(flow.faces ?? faceDefault) === 0 ? ' (a saved clip from an earlier reel, no new AI face is made)' : ''}.` : 'Smaller pictures float over a blurred copy of the picture itself.'}</small></div>}
-                  {(flow.pictures ?? true) && <CardMixField value={flow.cards ?? 'few'} onChange={(cards) => setFlow({ cards })} />}
+                  {(flow.pictures ?? true) && <CardMixField value={flow.cards ?? cardsDefault} onChange={(cards) => setFlow({ cards })} />}
                   <div className="pr-field">Pictures (Codex; ChatGPT if it fails)<div className="pr-chips">
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? ' on' : ''}`} onClick={() => setFlow({ pictures: true })}>On</button>
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? '' : ' on'}`} onClick={() => setFlow({ pictures: false })}>Off</button>

@@ -16,17 +16,17 @@ test('a normal face + voice reel: 4 shortest face moments, 3 stick scenes, mostl
   });
 });
 
-test('a photo-first account (Pooja): 5 face moments, stick scenes left to the planner at 0', () => {
-  assert.deepEqual(reelDefaults(true), { faces: 5, sticks: 0 });
+test('a photo-first account (Pooja): 2 short face moments, no stick scenes, half cards (owner, 2026-12-11)', () => {
+  assert.deepEqual(reelDefaults(true), { faces: 2, sticks: 0, faceLength: 'short', cards: 'half' });
   assert.deepEqual(hybridRequest({}, true), {
     hybrid: {
-      talking: { on: true, count: 5, minSec: 1.2, maxSec: 2 },
-      broll: { on: true, faceBg: true, cardShare: 0.25 },
+      talking: { on: true, count: 2, minSec: 2, maxSec: 3.2 },
+      broll: { on: true, faceBg: true, cardShare: 0.5 },
       stick: { maxScenes: 0 },
     },
     guide: 'auto',
   });
-  assert.deepEqual(hybridRequest({ faceLength: 'short' }, true).hybrid.talking, { on: true, count: 5, minSec: 2, maxSec: 3.2 });
+  assert.deepEqual(hybridRequest({ faceLength: 'shortest', cards: 'few' }, true).hybrid.talking, { on: true, count: 2, minSec: 1.2, maxSec: 2 });
 });
 
 test('"None" turns the AI face and the stick scenes fully off', () => {

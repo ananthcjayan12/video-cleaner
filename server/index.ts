@@ -3977,6 +3977,8 @@ app.get('/api/talking-head/:jobId', route(async (req, res) => {
   if (!job) return void res.status(404).json({ error: 'Talking-head job not found.' });
   res.json({ job: { ...job, abort: undefined } });
 }));
+/** Voices are made one at a time; each new one waits for the one before it. */
+let voiceLine: Promise<void> = Promise.resolve();
 type ScriptJob = { id: string; state: 'running' | 'ready' | 'failed'; script?: StickScript; error?: string; startedAt: number; abort?: AbortController };
 const scriptJobs = new Map<string, ScriptJob>();
 app.post('/api/stick/source', studioRoute(async (req, res, ctx) => {
@@ -4150,7 +4152,6 @@ app.get('/api/stick/voice-preview/:file', studioRoute(async (req, res, ctx) => {
 app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   const parsed = scriptFromBody(req.body?.script); if (!parsed) throw new Error('Approve a script first.');
   const script = pdfCommentScript(parsed); // the comment ask is always the one word (PDF)
-  if ([...narrationJobs.values()].some((job) => job.state === 'running')) return void res.status(409).json({ error: 'A voice is already being made. Wait for it to finish.' });
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
   if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
   const ffmpegBin = settings.ffmpegBin;
@@ -4161,9 +4162,17 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   const direct = !script.duo?.length && speaksWithEleven(studio);
   const cloned = myVoice && Boolean(studio.cloneVoiceId) && !direct;
   if ((cloned || direct) && !settings.elevenLabsApiKey) throw new Error('No ElevenLabs API key is set, so your own voice cannot be made.');
-  const job = newNarrationJob();
+  // "Approve & make the reel" (owner, 2026-12-11): the reel starts by itself when this voice is ready, no voice check.
+  const thenReel = myVoice && studio.faceLook && req.body?.then && typeof req.body.then === 'object' ? req.body.then as Record<string, unknown> : undefined;
+  const admin = isAdmin(res);
+  const job = newNarrationJob(); if (thenReel) job.thenReel = true;
+  // One voice at a time (ElevenLabs / Gemini): a second one waits its turn instead of being refused.
+  const turn = voiceLine; let finished!: () => void; voiceLine = new Promise<void>((resolve) => { finished = resolve; });
+  if ([...narrationJobs.values()].some((other) => other !== job && other.state === 'running')) job.stage = 'Waiting for the voice before it…';
   res.status(202).json({ job: { ...job, abort: undefined } });
   void (async () => {
+    await turn;
+    if (job.abort?.signal.aborted) { Object.assign(job, { state: 'failed', stage: 'Failed', error: 'Stopped.' }); return; }
     const work = path.join(ctx.dir, 'narration', job.id);
     try {
       const wav = path.join(work, 'voice.wav');
@@ -4201,11 +4210,20 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
       Object.assign(job, { state: 'ready', progress: 1, stage: 'Voice ready', uploadId: meta.id, seconds: probed?.duration ?? undefined, ...(reelSpeed !== 1 ? { reelSpeed } : {}) });
       await fs.writeFile(path.join(work, 'job.json'), JSON.stringify({ uploadId: meta.id, seconds: job.seconds, ...(reelSpeed !== 1 ? { reelSpeed } : {}) }));
       await fs.rm(wav, { force: true }).catch(() => undefined);
+      if (thenReel) {
+        job.stage = 'Starting the reel…';
+        try { job.projectId = await startHybridReel(ctx, { ...thenReel, narrationId: job.id, title: script.title }, admin); job.stage = 'The reel is being made'; }
+        catch (error) {
+          job.error = `The voice is ready, but the reel did not start: ${error instanceof Error ? error.message : String(error)}`;
+          void notify(ctx.workspace.id, { title: "Your reel didn't start", body: `${script.title}: open it to start the reel.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` });
+        }
+      }
     } catch (error) {
       if (job.state === 'running') Object.assign(job, { state: 'failed', progress: 0, stage: 'Failed', error: job.abort?.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : String(error) });
       if (!job.abort?.signal.aborted) console.error(`[stick voice] ${job.id} failed (${studio.voice}, ${studio.ttsModel}, ${script.lines.length} lines):`, error instanceof Error ? error.message : error);
+      if (thenReel && !job.abort?.signal.aborted) void notify(ctx.workspace.id, { title: 'The voice could not be made', body: `${script.title}: open it to try again.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` });
     }
-  })();
+  })().finally(() => finished());
 }));
 /** A finished voice lives on disk (narration/<id>/): bring it back after a restart so the draft can carry on. */
 async function voiceFromDisk(id: string, dir: string) {
@@ -4968,6 +4986,12 @@ async function ownMediaFor(project: Project, input: unknown): Promise<OwnMedia[]
  * (stick hook, short talking-head moments, pictures, stick scenes) in the account that owns the voice.
  */
 app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
+  res.status(202).json({ projectId: await startHybridReel(ctx, req.body ?? {}, isAdmin(res)) });
+}));
+/** "Sounds good, make the video" for a face + voice reel; also started by itself when a voice made with "Approve &
+ *  make the reel" is ready (POST /api/stick/narrate with `then`). Returns the reel's id. */
+async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): Promise<string> {
+  const req = { body }; // the same fields the phone sends to POST /api/stick/hybrid
   const studio = await loadStudioSettings(ctx.account); // no account = the owner's studio (Jithu)
   if (!studio.faceLook) throw new Error('This account has no talking-head face set.');
   const narrationId = String(req.body?.narrationId ?? '');
@@ -4978,7 +5002,7 @@ app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
   await hydrateProjects();
   const existing = [...projects.values()].find((p) => p.sourcePath === upload.file && p.workspaceId === ctx.workspace.id);
   const existingState = existing ? autoJobs.get(existing.id)?.state ?? await fs.readFile(autoJobFile(existing), 'utf8').then((text) => (JSON.parse(text) as AutoJob).state, () => undefined) : undefined;
-  if (existing && ['running', 'review', 'completed'].includes(existingState ?? '')) return void res.json({ projectId: existing.id });
+  if (existing && ['running', 'review', 'completed'].includes(existingState ?? '')) return existing.id;
   const media = await probe(upload.file);
   const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 80) : '';
   const project = existing ?? await newProjectFrom([await withDuration(upload.file, media)], ctx.workspace.id, title || undefined);
@@ -4995,14 +5019,14 @@ app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
   if (own.length) hybrid.own = own;
   const options: AutoOptions = {
     targetDurationSec: undefined, imageProvider: 'chatgpt', broll: false, captions: true, review: false, thumbnail: false, postCaption: true,
-    renderOn: isAdmin(res) && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : 'hub', hybrid,
+    renderOn: admin && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : 'hub', hybrid,
     guide: req.body?.guide === true ? true : req.body?.guide === false ? false : 'auto', // "Also make a PDF guide" (server/reel-guide.ts); "auto": when the talk promises one
   };
   const job = newAutoJob(options); job.profile = context.profile;
   if (voice.reelSpeed) job.builtSpeed = voice.reelSpeed; // voice already at reel speed: no speed-up at the end
   startAutoRun(project, job, context);
-  res.status(202).json({ projectId: project.id });
-}));
+  return project.id;
+}
 app.get('/api/projects/:id/auto', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const live = autoJobs.get(project.id);
   const look = packPreview(await projectPack(project));

@@ -573,6 +573,8 @@ export type NarrationJob = {
   uploadId?: string; seconds?: number; error?: string; startedAt: number; abort?: AbortController;
   /** Own-voice takes are sped to the reel speed right here (owner, 2026-12-03), so the reel is built at that speed. */
   reelSpeed?: number;
+  /** "Approve & make the reel": the reel starts by itself when the voice is ready; projectId is that reel. */
+  thenReel?: boolean; projectId?: string;
 };
 export const narrationJobs = new Map<string, NarrationJob>();
 export const newNarrationJob = (): NarrationJob => {
