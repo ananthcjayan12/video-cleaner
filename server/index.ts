@@ -2602,6 +2602,7 @@ app.get('/api/social', route(async (req, res) => {
       workspace.youtube ? youtubeQuotaNow() : null,
     ]);
     if (youtubeStats?.error) errors.push(`YouTube numbers: ${youtubeStats.error}`);
+    if (instagramStats?.state?.error && !/reconnect|permission/i.test(instagramStats.state.error)) errors.push(`Instagram numbers: ${instagramStats.state.error}`);
   }
   const covers = new Map(await Promise.all(mine.map(async (project) => [project.id, (await reelStatus(project).catch(() => null))?.coverUrl] as const)));
   res.json({

@@ -48,6 +48,8 @@ export type YouTubeStats = {
 };
 export type InstagramStats = {
   account: { id: string; username?: string };
+  /** error: why PostPilot cannot read the numbers (e.g. the account must be reconnected for the stats permission). */
+  state?: { listedAt: string | null; error: string | null };
   days: Array<{ day: string; followers: number | null; metrics: Record<string, unknown> | null }>;
   media: Array<{ id: string; permalink?: string; postedAt?: string; likeCount?: number | null; commentsCount?: number | null; metrics: Record<string, unknown> | null }>;
 };

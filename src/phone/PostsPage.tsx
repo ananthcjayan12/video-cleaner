@@ -110,7 +110,8 @@ export function PostsPage({ me, onToast }: { me: Me | null; onToast: (text: stri
     const isIg = platform === 'instagram';
     const kind = isIg ? (reel.instagram?.trial ? 'Trial reel' : 'Reel') : 'Short';
     let chip: React.ReactNode = null; let text: React.ReactNode = kind;
-    if (p.status === 'published' && !upcoming) text = p.views !== undefined ? <><b>{compact(p.views)}</b> views{p.likes !== undefined ? ` · ${compact(p.likes)} likes` : ''}</> : 'Posted · numbers soon';
+    if (p.status === 'published' && !upcoming) text = p.views !== undefined ? <><b>{compact(p.views)}</b> views{p.likes !== undefined ? ` · ${compact(p.likes)} likes` : ''}</>
+      : p.likes !== undefined ? <><b>{compact(p.likes)}</b> likes{p.comments !== undefined ? ` · ${compact(p.comments)} comments` : ''}</> : 'Posted · numbers soon';
     else if (p.status === 'scheduled') chip = <span className={`pr-chip2 ${reel.youtube?.waitingForQuota && !isIg ? 'wait' : 'sched'}`}>{reel.youtube?.waitingForQuota && !isIg ? 'Daily limit' : 'Scheduled'}</span>;
     else if (p.status === 'published') chip = <span className="pr-chip2 ok">Posted</span>;
     else if (failed(p)) chip = <span className="pr-chip2 bad">Failed</span>;
@@ -154,7 +155,9 @@ export function PostsPage({ me, onToast }: { me: Me | null; onToast: (text: stri
               <span className="h"><IgIcon />@{data.instagram.handle}</span>
               <b>{compact(data.instagram.followers)}</b>
               <small>followers{data.instagram.followers !== undefined && data.instagram.followersWeekAgo !== undefined ? ` · ${data.instagram.followers - data.instagram.followersWeekAgo >= 0 ? '+' : ''}${data.instagram.followers - data.instagram.followersWeekAgo} this week` : ''}</small>
-              <span className="ok">Connected</span>
+              {data.instagram.needsReconnect
+                ? <button type="button" className="pr-btn text reconnect" disabled={Boolean(busy)} onClick={() => connect('instagram')}>{busy === 'instagram' ? 'Opening…' : 'Reconnect to see views'}</button>
+                : <span className="ok">Connected</span>}
             </div>
           ) : (
             <button type="button" className="pr-card pr-ch connect" disabled={Boolean(busy)} onClick={() => connect('instagram')}><span className="h"><IgIcon />Instagram</span><small>Post reels and see their numbers</small><span className="go">{busy === 'instagram' ? 'Opening…' : 'Connect'}</span></button>
@@ -178,7 +181,7 @@ export function PostsPage({ me, onToast }: { me: Me | null; onToast: (text: stri
 
         <div className="pr-card pr-hero">
           <span className="pr-label">Views</span>
-          <div className="num"><b>{compact(sum.total)}</b>{sum.change !== null && <span className={`delta${sum.change < 0 ? ' down' : ''}`}>{sum.change < 0 ? '▼' : '▲'} {Math.abs(sum.change)}%</span>}{sum.change !== null && <small>vs the {range} days before</small>}</div>
+          <div className="num"><b>{data.days.length ? compact(sum.total) : '–'}</b>{sum.change !== null && <span className={`delta${sum.change < 0 ? ' down' : ''}`}>{sum.change < 0 ? '▼' : '▲'} {Math.abs(sum.change)}%</span>}{sum.change !== null && <small>vs the {range} days before</small>}</div>
           {data.days.length ? <>
             <div className={`bars${bars.length > 10 ? ' thin' : ''}`} aria-hidden="true">
               {bars.map((b, i) => <div key={i} title={`${b.label}: ${b.ig + b.yt}`}><i className="yt" style={{ height: `${(b.yt / top) * 100}%` }} /><i className="ig" style={{ height: `${(b.ig / top) * 100}%` }} /></div>)}

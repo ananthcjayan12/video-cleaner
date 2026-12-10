@@ -358,7 +358,7 @@ export type SocialReel = { id: string; name: string; coverUrl?: string; instagra
 /** The Posts tab: one account's reels on Instagram and YouTube, with numbers. */
 export type SocialDashboard = {
   workspace: { id: string; name: string }; configured: boolean; errors: string[];
-  instagram: { handle: string; followers?: number; followersWeekAgo?: number } | null;
+  instagram: { handle: string; followers?: number; followersWeekAgo?: number; needsReconnect?: boolean } | null;
   youtube: { channelId: string; title: string; handle?: string; subscribers?: number | null; subscribersWeekAgo?: number | null } | null;
   quota: YouTubeQuota | null;
   days: Array<{ day: string; instagram: number | null; youtube: number | null }>;

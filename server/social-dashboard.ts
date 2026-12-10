@@ -87,7 +87,11 @@ export function socialDashboard(input: {
   const followers = weekChange(instagramStats?.days ?? [], (row) => row.followers);
   const subscribers = weekChange(youtubeStats?.days ?? [], (row) => row.subscribers);
   return {
-    instagram: workspace.instagram ? { handle: workspace.instagram, followers: followers.now, followersWeekAgo: followers.weekAgo } : null,
+    instagram: workspace.instagram ? {
+      handle: workspace.instagram, followers: followers.now, followersWeekAgo: followers.weekAgo,
+      // Instagram stats need the account connected again once (PostPilot asks for the insights permission since 2026-12-09).
+      needsReconnect: /reconnect|permission/i.test(instagramStats?.state?.error ?? '') || undefined,
+    } : null,
     youtube: workspace.youtube ? {
       ...workspace.youtube,
       subscribers: youtubeStats?.channel.subscribers ?? subscribers.now,
