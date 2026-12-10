@@ -6,21 +6,22 @@ import { RecordScreen } from './Record';
 import { NewReel } from './NewReel';
 import { CoverEditor, ReelScreen } from './ReelScreen';
 import { ContentPlanPage } from './ContentPlan';
+import { PostsPage } from './PostsPage';
 import { pushState, registerWorker, turnOffPush, turnOnPush, type PushState } from './notify';
 import { chooseFiles, VIDEO_ACCEPT } from '../device-files';
 import './phone.css';
 
 /**
- * PractiReel phone app: Home (what to say this week), Ideas, My reels, Profile. Routes live in the URL hash so a
+ * PractiReel phone app: Home (what to say this week), Ideas, My reels, Posts (Instagram + YouTube), Profile. Routes live in the URL hash so a
  * notification can open a reel directly (#reel-<id>) and the back button works.
  */
-type Route = { name: 'home' | 'ideas' | 'reels' | 'profile' | 'accounts' | 'new' } | { name: 'record'; ideaId?: string } | { name: 'reel' | 'cover'; id: string } | { name: 'plan'; account: string };
+type Route = { name: 'home' | 'ideas' | 'reels' | 'posts' | 'profile' | 'accounts' | 'new' } | { name: 'record'; ideaId?: string } | { name: 'reel' | 'cover'; id: string } | { name: 'plan'; account: string };
 function parseRoute(hash: string): Route {
   const value = hash.replace(/^#/, '');
   const reel = value.match(/^(reel|cover)-(.+)$/); if (reel) return { name: reel[1] as 'reel' | 'cover', id: decodeURIComponent(reel[2]) };
   const plan = value.match(/^plan-([\w-]{1,64})$/); if (plan) return { name: 'plan', account: plan[1] };
   const record = value.match(/^record(?:-(.+))?$/); if (record) return { name: 'record', ideaId: record[1] ? decodeURIComponent(record[1]) : undefined };
-  return ['ideas', 'reels', 'profile', 'accounts', 'new'].includes(value) ? { name: value as 'ideas' } : { name: 'home' };
+  return ['ideas', 'reels', 'posts', 'profile', 'accounts', 'new'].includes(value) ? { name: value as 'ideas' } : { name: 'home' };
 }
 export const go = (hash: string) => { window.location.hash = hash; };
 
@@ -67,6 +68,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   else if (route.name === 'plan') page = <ContentPlanPage account={route.account} onToast={setToast} />;
   else if (route.name === 'ideas') page = <IdeasPage ideas={ideas} />;
   else if (route.name === 'reels') page = <ReelsPage projects={projects} onChanged={() => void refresh()} onToast={setToast} />;
+  else if (route.name === 'posts') page = <PostsPage me={me} onToast={setToast} />;
   else if (route.name === 'profile') page = <ProfilePage me={me} onToast={setToast} />;
   else if (route.name === 'accounts' && me?.role === 'admin') page = <div className="pr-page"><button className="pr-back" type="button" onClick={() => go('profile')}>‹ Profile</button><AccountsPanel onClose={() => { void api.me().then(onMe); go('profile'); }} /></div>;
   else page = <HomePage me={me} workspaceName={workspace?.name} credits={workspace} ideas={ideas} projects={projects} onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} />;
@@ -79,6 +81,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
         <TabButton id="home" label="Home" on={tab === 'home'} icon={<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />} />
         <TabButton id="ideas" label="Ideas" on={tab === 'ideas'} icon={<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" />} />
         <TabButton id="reels" label="My reels" on={tab === 'reels'} icon={<><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m10 9 5 3-5 3z" /></>} />
+        <TabButton id="posts" label="Posts" on={tab === 'posts'} icon={<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />} />
         <TabButton id="profile" label="Profile" on={tab === 'profile'} icon={<><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></>} />
       </nav></div>
       {toast && <div className="pr-toast" role="status">{toast}</div>}

@@ -1,4 +1,4 @@
-import type { InstagramPost } from './postpilot.js';
+import type { InstagramPost, YouTubePost } from './postpilot.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { loadBrollPlan, type BrollPlan, type BrollScene } from './broll.js';
@@ -42,6 +42,8 @@ export type Project = {
   postedAt?: string;
   /** The reel's Instagram post in PostPilot (scheduled or published to the account's channel). */
   instagramPost?: InstagramPost;
+  /** The reel's YouTube Short in PostPilot (scheduled or published to the account's channel). */
+  youtubePost?: YouTubePost;
   name: string;
   createdAt: string;
   updatedAt: string;
@@ -269,6 +271,7 @@ export async function loadProjectDirectory(workDir: string): Promise<Project | n
     workspaceId: typeof raw.workspaceId === 'string' && raw.workspaceId ? raw.workspaceId : undefined,
     postedAt: typeof raw.postedAt === 'string' ? raw.postedAt : undefined,
     instagramPost: raw.instagramPost && typeof raw.instagramPost === 'object' && typeof raw.instagramPost.account === 'string' ? raw.instagramPost : undefined,
+    youtubePost: raw.youtubePost && typeof raw.youtubePost === 'object' && typeof raw.youtubePost.channelId === 'string' ? raw.youtubePost : undefined,
   };
   syncProjectTimeline(project);
 

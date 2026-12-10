@@ -18,7 +18,38 @@ export type InstagramTrial = 'manual' | 'performance';
 export const instagramTrialValue = (raw: unknown): InstagramTrial | undefined => (raw === 'manual' || raw === 'performance' ? raw : undefined);
 export type InstagramPost = {
   postId?: string; account: string; status: InstagramPostStatus; scheduledFor?: string; url?: string; error?: string; trial?: InstagramTrial;
+  /** Instagram's id of the published reel (matches PostPilot's Instagram stats). */
+  mediaId?: string;
   videoMediaId?: string; coverMediaId?: string; updatedAt: string;
+};
+/** Who can watch a YouTube video. */
+export type YouTubePrivacy = 'public' | 'unlisted' | 'private';
+export const youtubePrivacyValue = (raw: unknown): YouTubePrivacy => (raw === 'unlisted' || raw === 'private' ? raw : 'public');
+/** The account's YouTube channel (Workspace.youtube), connected through PostPilot. */
+export type YouTubeChannelRef = { channelId: string; title: string; handle?: string };
+/** What the reel remembers about its YouTube Short (project.json → youtubePost). */
+export type YouTubePost = {
+  postId?: string; channelId: string; channelTitle: string; status: InstagramPostStatus; scheduledFor?: string; url?: string; error?: string;
+  /** YouTube's video id once it is up (for stats). */
+  videoId?: string;
+  title: string; privacy: YouTubePrivacy;
+  /** The project's daily YouTube quota is used up: PostPilot posts it by itself after the reset (scheduledFor). */
+  waitingForQuota?: boolean;
+  videoMediaId?: string; updatedAt: string;
+};
+/** PostPilot's marker for a post waiting for the YouTube daily limit (apps/worker/src/youtube.ts QUOTA_WAIT). */
+export const YOUTUBE_QUOTA_WAIT = 'YouTube daily upload limit reached';
+export type YouTubeQuota = { day: string; usedUnits: number; dailyUnits: number; uploadUnits: number; uploadsPerDay: number; uploadsLeft: number; resetsAt: string };
+export type YouTubeStats = {
+  channel: { id: string; title: string; handle?: string; subscribers?: number | null; views?: number | null; videos?: number | null; subscribersWeekAgo: number | null; fetchedAt: string | null };
+  days: Array<{ day: string; subscribers: number | null; views: number | null }>;
+  videos: Record<string, { views?: number | null; likes?: number | null; comments?: number | null; privacy?: string; missing?: boolean; fetchedAt: string }>;
+  error?: string;
+};
+export type InstagramStats = {
+  account: { id: string; username?: string };
+  days: Array<{ day: string; followers: number | null; metrics: Record<string, unknown> | null }>;
+  media: Array<{ id: string; permalink?: string; postedAt?: string; likeCount?: number | null; commentsCount?: number | null; metrics: Record<string, unknown> | null }>;
 };
 /** Minimal PostPilot post shape (GET /api/posts/:id). */
 export type PostPilotPost = {
@@ -31,6 +62,12 @@ export type PostPilotPost = {
 export type PostInput = {
   title: string; caption: string; hashtags: string; mediaId: string; thumbnailMediaId: string | null;
   platforms: ['instagram']; instagramAccount: string; action: 'draft' | 'schedule' | 'publish'; scheduledFor?: string; instagramTrial?: InstagramTrial | null;
+};
+/** A YouTube Short of a finished reel (its own PostPilot post, so the Instagram and YouTube posts never hold each other up). */
+export type YouTubePostInput = {
+  title: string; caption: string; hashtags: ''; mediaId: string; thumbnailMediaId: null;
+  platforms: ['youtube']; youtubeChannel: string; youtubeFormat: 'short'; videoMetadata: { width: number; height: number; duration: number };
+  youtubePrivacy: YouTubePrivacy; action: 'draft' | 'schedule' | 'publish'; scheduledFor?: string;
 };
 
 /** "@Name", "name" or "https://www.instagram.com/name?igsh=…" → "name" (empty when it is not a handle). */
@@ -75,6 +112,26 @@ export function confirmTrial(remote: PostPilotPost, trial: InstagramTrial | unde
   if (trial && remote.instagramTrial !== trial) throw new Error('PostPilot did not keep the trial reel choice, so nothing was posted. PostPilot needs updating before trial reels can be posted; you can post it as a normal reel instead.');
 }
 
+/** YouTube refuses < and > in titles and descriptions. */
+const youtubeText = (text: string) => text.replace(/[<>]/g, '');
+/** The Short's title (1–100 characters): what the owner typed, else the reel name. */
+export const youtubeTitle = (value: unknown, fallback: string) => youtubeText(String(value ?? '').trim() || fallback.trim() || 'Short').replace(/\s+/g, ' ').slice(0, 100).trim() || 'Short';
+/** The Short's description: the reel's caption with its hashtags below (YouTube shows the first three over the title). */
+export const youtubeDescription = (caption = '', tags: string[] = []) => youtubeText([caption.trim(), hashtagLine(tags)].filter(Boolean).join('\n\n')).slice(0, 5000);
+
+/** Fold a PostPilot post into what the reel shows (YouTube). */
+export function youtubePostView(post: PostPilotPost, previous: YouTubePost): YouTubePost {
+  const result = post.results?.youtube; const target = post.targetStatuses?.youtube;
+  const waitingForQuota = post.status === 'scheduled' && (post.lastError ?? '').includes(YOUTUBE_QUOTA_WAIT);
+  const status: InstagramPostStatus = post.status === 'published' || result?.ok ? 'published'
+    : post.status === 'scheduled' ? 'scheduled' : post.status === 'draft' ? (previous.status === 'cancelled' ? 'cancelled' : 'draft')
+      : post.status === 'publishing' ? 'publishing' : post.status === 'partial' ? 'partial' : 'failed';
+  const error = status === 'failed' || status === 'partial'
+    ? (target === 'review' ? 'YouTube did not confirm the upload. Check the channel before trying again.' : result?.error || post.lastError || 'YouTube did not accept the Short.')
+    : undefined;
+  return { ...previous, postId: post.id, status, scheduledFor: post.scheduledFor ?? (status === 'scheduled' ? previous.scheduledFor : undefined), url: result?.url ?? previous.url, videoId: result?.id ?? previous.videoId, error, waitingForQuota: waitingForQuota || undefined, updatedAt: new Date().toISOString() };
+}
+
 /** Fold a PostPilot post into what the reel shows. */
 export function postView(post: PostPilotPost, previous: InstagramPost): InstagramPost {
   const result = post.results?.instagram; const target = post.targetStatuses?.instagram;
@@ -84,7 +141,7 @@ export function postView(post: PostPilotPost, previous: InstagramPost): Instagra
   const error = status === 'failed' || status === 'partial'
     ? (target === 'review' ? 'Instagram did not confirm the post. Check the Instagram account before trying again.' : result?.error || post.lastError || 'Instagram did not accept the reel.')
     : undefined;
-  return { ...previous, postId: post.id, status, scheduledFor: post.scheduledFor ?? (status === 'scheduled' ? previous.scheduledFor : undefined), url: result?.url ?? previous.url, error, updatedAt: new Date().toISOString() };
+  return { ...previous, postId: post.id, status, scheduledFor: post.scheduledFor ?? (status === 'scheduled' ? previous.scheduledFor : undefined), url: result?.url ?? previous.url, mediaId: result?.id ?? previous.mediaId, error, updatedAt: new Date().toISOString() };
 }
 
 const MIME: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
@@ -105,10 +162,15 @@ export class PostPilotClient {
     return body as T;
   }
 
-  channels() { return this.request<{ instagram: Array<{ accountId: string; username?: string; displayName: string; isDefault: boolean }> }>('/api/channels'); }
+  channels() { return this.request<{ instagram: Array<{ accountId: string; username?: string; displayName: string; isDefault: boolean }>; youtube?: Array<{ channelId: string; title: string; handle?: string; isDefault: boolean }>; youtubeQuota?: YouTubeQuota }>('/api/channels'); }
   getPost(id: string) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}`); }
-  createPost(input: PostInput) { return this.request<PostPilotPost>('/api/posts', { method: 'POST', body: JSON.stringify(input) }); }
-  updatePost(id: string, input: PostInput) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }); }
+  createPost(input: PostInput | YouTubePostInput) { return this.request<PostPilotPost>('/api/posts', { method: 'POST', body: JSON.stringify(input) }); }
+  /** One-time link (30 min) that runs Google sign-in and adds the YouTube channel, then returns to returnTo. */
+  async connectYouTubeLink(returnTo: string) { return (await this.request<{ url: string }>('/api/connect/youtube', { method: 'POST', body: JSON.stringify({ returnTo }) })).url; }
+  youtubeQuota() { return this.request<YouTubeQuota>('/api/youtube/quota'); }
+  youtubeStats(channelId: string, videoIds: string[]) { return this.request<YouTubeStats>(`/api/youtube/stats?${new URLSearchParams({ channel: channelId, videos: videoIds.slice(0, 50).join(',') })}`); }
+  instagramStats(account: string) { return this.request<InstagramStats>(`/api/instagram/stats?${new URLSearchParams({ account })}`); }
+  updatePost(id: string, input: PostInput | YouTubePostInput) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }); }
   /** One-time link (30 min) that runs Instagram Login and adds the account as a channel, then returns to returnTo. */
   async connectInstagramLink(returnTo: string) { return (await this.request<{ url: string }>('/api/connect/instagram', { method: 'POST', body: JSON.stringify({ returnTo }) })).url; }
   publish(id: string) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}/publish`, { method: 'POST' }); }

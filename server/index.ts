@@ -100,7 +100,8 @@ const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, notify, removeSubscriber, vapidKeys } from './push.js';
-import { confirmTrial, hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, type InstagramPost, type PostInput } from './postpilot.js';
+import { confirmTrial, hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats } from './postpilot.js';
+import { socialDashboard } from './social-dashboard.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
 import { openPassword } from './member-passwords.js';
@@ -233,7 +234,7 @@ nodeRoutes(app, express);
 const PUBLIC_FILES = /^\/(manifest\.webmanifest|sw\.js|icons\/[a-z0-9._-]+\.png|apple-touch-icon\.png)$/;
 const userOf = (res: express.Response) => res.locals.user as SessionUser;
 const isAdmin = (res: express.Response) => userOf(res)?.role === 'admin';
-const CONNECT_RETURNS = new Set(['/api/postpilot/paired', '/api/instagram/connected']);
+const CONNECT_RETURNS = new Set(['/api/postpilot/paired', '/api/instagram/connected', '/api/youtube/connected']);
 app.use((req, res, next) => {
   if (req.path === '/login' || req.path === '/api/login' || PUBLIC_FILES.test(req.path) || req.path.startsWith('/api/node/')) return next();
   // Returns from PostPilot / Instagram: checked by their one-time state, not the login (the phone may come back in another browser).
@@ -2366,12 +2367,12 @@ app.get('/api/projects/:id/instagram', route(async (req, res) => {
 }));
 // ---- Connecting without opening PostPilot: pair PractiReel with PostPilot (one Allow click), and
 // "Connect Instagram" for an account (PostPilot runs the Instagram login and sends the person back here).
-const connectStates = new Map<string, { kind: 'pair' | 'instagram'; expires: number; back: string; url?: string; redirectUri?: string; workspaceId?: string }>();
+const connectStates = new Map<string, { kind: 'pair' | 'instagram' | 'youtube'; expires: number; back: string; url?: string; redirectUri?: string; workspaceId?: string }>();
 function newConnectState(entry: Omit<(typeof connectStates extends Map<string, infer V> ? V : never), 'expires'>) {
   for (const [key, value] of connectStates) if (value.expires < Date.now()) connectStates.delete(key);
   const state = randomBytes(24).toString('base64url'); connectStates.set(state, { ...entry, expires: Date.now() + 30 * 60_000 }); return state;
 }
-function takeConnectState(state: unknown, kind: 'pair' | 'instagram') {
+function takeConnectState(state: unknown, kind: 'pair' | 'instagram' | 'youtube') {
   const entry = connectStates.get(String(state ?? '')); connectStates.delete(String(state ?? ''));
   return entry && entry.kind === kind && entry.expires > Date.now() ? entry : undefined;
 }
@@ -2474,6 +2475,139 @@ app.post('/api/projects/:id/instagram/cancel', route(async (req, res) => {
   await client.updatePost(current.postId, { title: reelTitle(project.name), caption: (job?.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job?.package?.hashtags), mediaId: current.videoMediaId!, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['instagram'], instagramAccount: current.account, action: 'draft', instagramTrial: current.trial ?? null });
   await setInstagramPost(project, { ...current, status: 'cancelled', scheduledFor: undefined, updatedAt: new Date().toISOString() });
   res.json({ post: project.instagramPost });
+}));
+// ---- YouTube Shorts through PostPilot: each account posts to its own channel (Workspace.youtube). Its own PostPilot
+// post (not the Instagram one), so a trial reel, the YouTube daily limit or a failure on one never holds up the other.
+const youtubeUploads = new Set<string>();
+async function setYouTubePost(project: Project, post: YouTubePost) {
+  const wasPublished = project.youtubePost?.status === 'published';
+  project.youtubePost = post;
+  await saveProject(project, false);
+  if (post.status === 'published' && !wasPublished) void notify(projectWorkspaceId(project), { title: 'Your Short is on YouTube', body: `${project.name} was posted to ${post.channelTitle}.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `youtube-${project.id}` });
+}
+async function refreshYouTubePost(project: Project) {
+  const current = project.youtubePost;
+  if (current?.status === 'uploading' && !youtubeUploads.has(project.id)) {
+    await setYouTubePost(project, { ...current, status: 'failed', error: 'Sending was interrupted. Try again.', updatedAt: new Date().toISOString() });
+    return project.youtubePost;
+  }
+  if (!current?.postId || !['scheduled', 'publishing'].includes(current.status)) return current;
+  try { await setYouTubePost(project, youtubePostView(await (await postPilot()).getPost(current.postId), current)); }
+  catch (error) { return { ...current, error: error instanceof Error ? error.message : String(error) }; }
+  return project.youtubePost;
+}
+/** Today's YouTube uploads left (the Google project's daily quota, shared by every channel); asked at most once a minute. */
+let quotaCache: { at: number; quota: YouTubeQuota | null } = { at: 0, quota: null };
+async function youtubeQuotaNow(fresh = false) {
+  if (!fresh && Date.now() - quotaCache.at < 60_000) return quotaCache.quota;
+  const quota = await (await postPilot()).youtubeQuota().catch(() => null);
+  quotaCache = { at: Date.now(), quota }; return quota;
+}
+app.get('/api/projects/:id/youtube', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project)); const settings = await resolvedSettings();
+  const configured = Boolean(settings.postpilotUrl && settings.postpilotApiKey);
+  res.json({ channel: workspace.youtube ?? null, configured, post: configured ? await refreshYouTubePost(project) ?? null : project.youtubePost ?? null, quota: configured && workspace.youtube ? await youtubeQuotaNow() : null, defaultTitle: youtubeTitle('', project.name) });
+}));
+// Body: { workspaceId } (owner) or { projectId }, plus { origin, back }. Customers connect their own channel.
+app.post('/api/youtube/connect', route(async (req, res) => {
+  const user = userOf(res); let workspaceId: string;
+  if (user.role === 'member') workspaceId = user.workspaceId!;
+  else if (typeof req.body?.projectId === 'string') workspaceId = projectWorkspaceId(getProject(req.body.projectId));
+  else workspaceId = String(req.body?.workspaceId || user.workspaceId || PERSONAL_WORKSPACE.id);
+  const data = await loadWorkspaces(); if (!data.workspaces.some((w) => w.id === workspaceId)) return void res.status(404).json({ error: 'Account not found.' });
+  const state = newConnectState({ kind: 'youtube', workspaceId, back: backPath(req.body?.back) });
+  res.json({ url: await (await postPilot()).connectYouTubeLink(`${browserOrigin(req.body?.origin)}/api/youtube/connected?${new URLSearchParams({ s: state })}`) });
+}));
+app.get('/api/youtube/connected', route(async (req, res) => {
+  const entry = takeConnectState(req.query.s, 'youtube');
+  if (!entry) return void res.redirect(302, withParam('/', 'youtube_error', 'The YouTube connection expired. Try again.'));
+  const channelId = String(req.query.channel ?? '');
+  if (req.query.youtube !== 'connected' || !/^[A-Za-z0-9_-]{10,40}$/.test(channelId)) return void res.redirect(302, withParam(entry.back, 'youtube_error', String(req.query.message || 'YouTube was not connected.').slice(0, 300)));
+  const title = String(req.query.title || 'YouTube').slice(0, 100);
+  const data = await loadWorkspaces(); updateWorkspace(data, entry.workspaceId!, { youtube: { channelId, title } }); await saveWorkspaces(data);
+  res.redirect(302, withParam(entry.back, 'youtube', title));
+}));
+// Body: { when: ISO time } or { now: true }, plus { title, privacy: 'public' | 'unlisted' }. Again on a scheduled Short: move it.
+app.post('/api/projects/:id/youtube', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project));
+  const channel = workspace.youtube;
+  if (!channel) return void res.status(409).json({ error: 'Connect the YouTube channel first.' });
+  const client = await postPilot();
+  const now = req.body?.now === true; const scheduledFor = now ? undefined : scheduleTimeValue(req.body?.when);
+  if (youtubeUploads.has(project.id)) return void res.status(409).json({ error: 'The Short is still being sent. Wait a moment.' });
+  const previous = await refreshYouTubePost(project);
+  if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) return void res.status(409).json({ error: previous.status === 'published' ? 'This reel is already on YouTube.' : 'This Short is being posted now.' });
+  const job = await readAutoJob(project);
+  if (job?.state !== 'completed' || !job.outputPath) return void res.status(409).json({ error: 'The reel is not finished yet.' });
+  if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) return void res.status(409).json({ error: 'The finished video file is missing. Make the reel again.' });
+  const media = await probe(job.outputPath);
+  const videoMetadata = { width: media.width ?? 0, height: media.height ?? 0, duration: Math.ceil(media.duration || 0) };
+  if (!videoMetadata.width || videoMetadata.width > videoMetadata.height || videoMetadata.duration > 180) return void res.status(409).json({ error: 'A YouTube Short must be vertical and at most 3 minutes long.' });
+  const reuse = previous?.postId && previous.channelId === channel.channelId && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
+  const post: YouTubePost = { ...(reuse ?? {}), channelId: channel.channelId, channelTitle: channel.title, status: 'uploading', scheduledFor, title: youtubeTitle(req.body?.title, project.name), privacy: youtubePrivacyValue(req.body?.privacy), error: undefined, url: undefined, videoId: undefined, waitingForQuota: undefined, updatedAt: new Date().toISOString() };
+  youtubeUploads.add(project.id); await setYouTubePost(project, post); res.status(202).json({ channel, post });
+  void (async () => {
+    try {
+      const input = (mediaId: string): YouTubePostInput => ({ title: post.title, caption: youtubeDescription(job.package?.caption, job.package?.hashtags), hashtags: '', mediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: channel.channelId, youtubeFormat: 'short', videoMetadata, youtubePrivacy: post.privacy, action: now ? 'draft' : 'schedule', scheduledFor });
+      // The video already sent for Instagram is used again (the same PostPilot workspace); a fresh upload if it is gone.
+      let mediaId = post.videoMediaId ?? project.instagramPost?.videoMediaId ?? await client.uploadFile(job.outputPath!);
+      const save = (id: string) => post.postId ? client.updatePost(post.postId, input(id)) : client.createPost(input(id));
+      let remote = await save(mediaId).catch(async (error) => {
+        if (!/media/i.test(error instanceof Error ? error.message : String(error)) || mediaId === post.videoMediaId) throw error;
+        mediaId = await client.uploadFile(job.outputPath!); return save(mediaId);
+      });
+      Object.assign(post, { videoMediaId: mediaId, postId: remote.id });
+      if (now) remote = await client.publish(remote.id);
+      quotaCache.at = 0;
+      youtubeUploads.delete(project.id); await setYouTubePost(project, youtubePostView(remote, post));
+    } catch (error) {
+      youtubeUploads.delete(project.id);
+      await setYouTubePost(project, { ...post, status: 'failed', error: error instanceof Error ? error.message : String(error), updatedAt: new Date().toISOString() }).catch(() => undefined);
+    }
+  })();
+}));
+app.post('/api/projects/:id/youtube/cancel', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const current = await refreshYouTubePost(project);
+  if (!current?.postId || current.status !== 'scheduled' || !current.videoMediaId) return void res.status(409).json({ error: 'There is no scheduled Short to cancel.' });
+  const job = await readAutoJob(project); const client = await postPilot();
+  const media = job?.outputPath ? await probe(job.outputPath).catch(() => null) : null;
+  await client.updatePost(current.postId, { title: current.title, caption: youtubeDescription(job?.package?.caption, job?.package?.hashtags), hashtags: '', mediaId: current.videoMediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: current.channelId, youtubeFormat: 'short', videoMetadata: { width: media?.width ?? 1080, height: media?.height ?? 1920, duration: Math.ceil(media?.duration || 60) }, youtubePrivacy: current.privacy, action: 'draft' });
+  await setYouTubePost(project, { ...current, status: 'cancelled', scheduledFor: undefined, waitingForQuota: undefined, updatedAt: new Date().toISOString() });
+  res.json({ post: project.youtubePost });
+}));
+
+// ---- Posts tab: everything scheduled, posted or failed on Instagram and YouTube for one account, with the numbers.
+// ?workspace= (owner only; a customer always gets their own account).
+app.get('/api/social', route(async (req, res) => {
+  await hydrateProjects(true); const user = userOf(res);
+  const workspaceId = user.workspaceId || (user.role === 'admin' && typeof req.query.workspace === 'string' ? req.query.workspace : PERSONAL_WORKSPACE.id);
+  const data = await loadWorkspaces();
+  const workspace = data.workspaces.find((w) => w.id === workspaceId) ?? (workspaceId === PERSONAL_WORKSPACE.id ? { ...PERSONAL_WORKSPACE } : undefined);
+  if (!workspace) return void res.status(404).json({ error: 'Account not found.' });
+  const settings = await resolvedSettings(); const configured = Boolean(settings.postpilotUrl && settings.postpilotApiKey);
+  const mine = [...projects.values()].filter((project) => projectWorkspaceId(project) === workspace.id && (project.instagramPost || project.youtubePost));
+  let instagramStats: InstagramStats | null = null; let youtubeStats: YouTubeStats | null = null; let quota: YouTubeQuota | null = null; const errors: string[] = [];
+  if (configured) {
+    const client = await postPilot();
+    // Bring moving posts up to date; fill in the Instagram id of older posted reels once, for their numbers.
+    await Promise.all(mine.map(async (project) => { await refreshInstagramPost(project).catch(() => undefined); await refreshYouTubePost(project).catch(() => undefined); }));
+    for (const project of mine.filter((p) => p.instagramPost?.status === 'published' && p.instagramPost.postId && !p.instagramPost.mediaId).slice(0, 8)) {
+      const remote = await client.getPost(project.instagramPost!.postId!).catch(() => null);
+      if (remote?.results?.instagram?.id) await setInstagramPost(project, { ...project.instagramPost!, mediaId: remote.results.instagram.id });
+    }
+    const videoIds = mine.map((p) => p.youtubePost?.videoId).filter((id): id is string => Boolean(id));
+    [instagramStats, youtubeStats, quota] = await Promise.all([
+      workspace.instagram ? client.instagramStats(`@${workspace.instagram}`).catch((error) => { errors.push(`Instagram numbers: ${error instanceof Error ? error.message : error}`); return null; }) : null,
+      workspace.youtube ? client.youtubeStats(workspace.youtube.channelId, videoIds).catch((error) => { errors.push(`YouTube numbers: ${error instanceof Error ? error.message : error}`); return null; }) : null,
+      workspace.youtube ? youtubeQuotaNow() : null,
+    ]);
+    if (youtubeStats?.error) errors.push(`YouTube numbers: ${youtubeStats.error}`);
+  }
+  const covers = new Map(await Promise.all(mine.map(async (project) => [project.id, (await reelStatus(project).catch(() => null))?.coverUrl] as const)));
+  res.json({
+    workspace: { id: workspace.id, name: workspace.name }, configured, errors,
+    ...socialDashboard({ workspace, projects: mine, covers, instagramStats, youtubeStats, quota }),
+  });
 }));
 app.get('/api/projects/:id/usage', route(async (req, res) => {
   requireAdmin(res); const project = getProject(routeParam(req.params.id)); const entries = await readUsage(usageFile(project.workDir));

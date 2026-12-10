@@ -29,7 +29,10 @@ export type Workspace = { id: string; name: string; profile: EngineProfile; nich
   /** Cartoon cut-aways in this account's camera reels (owner console; owner, 2026-12-03: Pixar ~40% + stick, on for Pooja). */
   cutaways?: import('./cutaway-switches.js').CutawaySwitches;
   /** The account's Instagram handle; finished reels are scheduled to that channel through PostPilot. */
-  instagram?: string; createdAt: string };
+  instagram?: string;
+  /** The account's YouTube channel (connected through PostPilot); finished reels go there as Shorts. */
+  youtube?: { channelId: string; title: string; handle?: string };
+  createdAt: string };
 /** Speeds the owner can pick for an account's reels. */
 export const REEL_SPEEDS = [1, 1.05, 1.1, 1.15, 1.2];
 export const reelSpeedValue = (value: unknown) => REEL_SPEEDS.find((speed) => Math.abs(speed - Number(value)) < 0.001);
@@ -100,6 +103,15 @@ function instagramValue(value: unknown) {
   if (!handle) throw new Error('Enter the Instagram handle (e.g. @clinic) or the profile link.');
   return handle;
 }
+/** null / "" clears the channel; otherwise { channelId: "UC…", title, handle? } as PostPilot reported it. */
+function youtubeValue(value: unknown): Workspace['youtube'] {
+  if (value === null || value === '' || value === undefined) return undefined;
+  const raw = value as { channelId?: unknown; title?: unknown; handle?: unknown };
+  const channelId = String(raw?.channelId ?? '').trim();
+  if (!/^[A-Za-z0-9_-]{10,40}$/.test(channelId)) throw new Error('Unknown YouTube channel.');
+  const handle = String(raw.handle ?? '').trim();
+  return { channelId, title: String(raw.title ?? '').trim().slice(0, 100) || 'YouTube', ...(handle ? { handle: handle.slice(0, 100) } : {}) };
+}
 export function createWorkspace(data: WorkspaceFile, input: { name: string; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; instagram?: unknown }): Workspace {
   const name = String(input.name ?? '').trim().slice(0, 80);
   if (!name) throw new Error('Give the account a name.');
@@ -108,7 +120,7 @@ export function createWorkspace(data: WorkspaceFile, input: { name: string; prof
   data.workspaces.push(workspace);
   return workspace;
 }
-export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; studioMic?: unknown; cutaways?: unknown; instagram?: unknown }) {
+export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; studioMic?: unknown; cutaways?: unknown; instagram?: unknown; youtube?: unknown }) {
   const workspace = data.workspaces.find((w) => w.id === id); if (!workspace) throw new Error('Account not found.');
   if (typeof patch.name === 'string' && patch.name.trim()) workspace.name = patch.name.trim().slice(0, 80);
   if (patch.profile !== undefined) workspace.profile = profileValue(patch.profile);
@@ -121,6 +133,7 @@ export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?:
   if (typeof patch.renderOn === 'string') { if (!/^(hub|auto|node-[a-z0-9-]{1,40})$/.test(patch.renderOn)) throw new Error('Unknown computer.'); workspace.renderOn = patch.renderOn === 'hub' ? undefined : patch.renderOn; }
   if (patch.reelSpeed !== undefined) { const speed = reelSpeedValue(patch.reelSpeed); if (!speed) throw new Error(`Speed must be one of ${REEL_SPEEDS.join(', ')}.`); workspace.reelSpeed = speed; }
   if (patch.instagram !== undefined) workspace.instagram = instagramValue(patch.instagram);
+  if (patch.youtube !== undefined) workspace.youtube = youtubeValue(patch.youtube);
   return workspace;
 }
 /** Empty / 0 / invalid means no monthly limit. */

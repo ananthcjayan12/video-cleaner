@@ -320,7 +320,7 @@ export type CutawaySwitches = { pixar: { on: boolean; share: number }; stick: { 
 export type SceneAction = 'animate' | 'picture' | 'still' | 'remove' | 'restore';
 /** One made scene of a finished reel ("Redo scenes"). */
 export type ReelScene = { id: string; kind: 'cartoon' | 'stick' | 'picture'; start?: number; end?: number; line: string; state: 'clip' | 'still' | 'picture' | 'removed'; actions: SceneAction[] };
-export type Workspace = { instagram?: string; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
+export type Workspace = { instagram?: string; youtube?: { channelId: string; title: string; handle?: string }; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
 export type ConsoleData = { packs: ConsolePack[]; now: number; workspaces: AdminWorkspace[]; reels: ConsoleReel[]; allowedProfiles: EngineProfile[] };
@@ -348,6 +348,22 @@ export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; 
 export type ReelGuide = { hasPdf: boolean; commonKeyword?: string; status?: 'making' | 'ready' | 'failed'; hasOriginal?: boolean; title?: string; keyword?: string; uploaded?: boolean; pdfUrl?: string; link?: string; pdfLink?: string; hubUrl?: string; stale?: boolean; error?: string };
 export type AutoJob = { look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
+export type YouTubePrivacy = 'public' | 'unlisted' | 'private';
+export type YouTubePost = { postId?: string; channelId: string; channelTitle: string; status: InstagramPost['status']; scheduledFor?: string; url?: string; error?: string; videoId?: string; title: string; privacy: YouTubePrivacy; waitingForQuota?: boolean; updatedAt: string };
+/** The Google project's YouTube uploads for today (shared by every channel; resets at midnight Pacific = 1:30 PM India). */
+export type YouTubeQuota = { day: string; usedUnits: number; dailyUnits: number; uploadUnits: number; uploadsPerDay: number; uploadsLeft: number; resetsAt: string };
+export type YouTubeState = { channel: { channelId: string; title: string; handle?: string } | null; configured: boolean; post: YouTubePost | null; quota: YouTubeQuota | null; defaultTitle: string };
+export type PlatformState = { status: InstagramPost['status']; scheduledFor?: string; url?: string; error?: string; postedAt?: string; views?: number; likes?: number; comments?: number; shares?: number };
+export type SocialReel = { id: string; name: string; coverUrl?: string; instagram?: PlatformState & { trial?: InstagramTrial }; youtube?: PlatformState & { waitingForQuota?: boolean; privacy?: YouTubePrivacy; title?: string } };
+/** The Posts tab: one account's reels on Instagram and YouTube, with numbers. */
+export type SocialDashboard = {
+  workspace: { id: string; name: string }; configured: boolean; errors: string[];
+  instagram: { handle: string; followers?: number; followersWeekAgo?: number } | null;
+  youtube: { channelId: string; title: string; handle?: string; subscribers?: number | null; subscribersWeekAgo?: number | null } | null;
+  quota: YouTubeQuota | null;
+  days: Array<{ day: string; instagram: number | null; youtube: number | null }>;
+  reels: SocialReel[];
+};
 export type InstagramPost = { postId?: string; account: string; status: 'uploading' | 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled'; scheduledFor?: string; url?: string; error?: string; trial?: InstagramTrial; updatedAt: string };
 /** A trial reel is shown to non-followers first: 'manual' you share it later from the app, 'performance' Instagram does when it does well. */
 export type InstagramTrial = 'manual' | 'performance';
@@ -356,11 +372,13 @@ export type InstagramState = { channel: string | null; configured: boolean; post
 const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
 /** Open Instagram Login (run by PostPilot) for an account; it comes back to this page linked. */
 export async function connectInstagram(target: { workspaceId?: string; projectId?: string }) { window.location.assign((await api.connectInstagramLink(target)).url); }
-/** The result of a Connect PostPilot / Connect Instagram round trip, read once from the address bar. */
+/** Open Google sign-in (run by PostPilot) for an account's YouTube channel; it comes back to this page linked. */
+export async function connectYouTube(target: { workspaceId?: string; projectId?: string }) { window.location.assign((await api.connectYouTubeLink(target)).url); }
+/** The result of a Connect PostPilot / Instagram / YouTube round trip, read once from the address bar. */
 export function takeConnectResult() {
-  const params = new URLSearchParams(window.location.search); const keys = ['instagram', 'instagram_error', 'postpilot', 'postpilot_error'];
+  const params = new URLSearchParams(window.location.search); const keys = ['instagram', 'instagram_error', 'youtube', 'youtube_error', 'postpilot', 'postpilot_error'];
   if (!keys.some((key) => params.has(key))) return '';
-  const text = params.get('instagram_error') || params.get('postpilot_error') || (params.get('instagram') ? `Instagram ${params.get('instagram')} connected` : 'PostPilot connected. Reels can now be scheduled on Instagram.');
+  const text = params.get('instagram_error') || params.get('youtube_error') || params.get('postpilot_error') || (params.get('instagram') ? `Instagram ${params.get('instagram')} connected` : params.get('youtube') ? `YouTube channel ${params.get('youtube')} connected` : 'PostPilot connected. Reels can now be scheduled on Instagram.');
   for (const key of keys) params.delete(key);
   const query = params.toString(); window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
   return text;
@@ -374,6 +392,11 @@ export const api = {
   postToInstagram: (id: string, body: ({ when: string } | { now: true }) & { trial?: InstagramTrial }) => request<{ channel: string; post: InstagramPost }>(`/api/projects/${id}/instagram`, { method: 'POST', body: JSON.stringify(body) }),
   pairPostPilot: (url: string) => request<{ url: string }>('/api/postpilot/pair', { method: 'POST', body: JSON.stringify({ url, origin: window.location.origin, back: here() }) }),
   connectInstagramLink: (target: { workspaceId?: string; projectId?: string }) => request<{ url: string }>('/api/instagram/connect', { method: 'POST', body: JSON.stringify({ ...target, origin: window.location.origin, back: here() }) }),
+  youtube: (id: string) => request<YouTubeState>(`/api/projects/${id}/youtube`),
+  postToYouTube: (id: string, body: ({ when: string } | { now: true }) & { title?: string; privacy?: YouTubePrivacy }) => request<{ post: YouTubePost }>(`/api/projects/${id}/youtube`, { method: 'POST', body: JSON.stringify(body) }),
+  cancelYouTube: (id: string) => request<{ post: YouTubePost }>(`/api/projects/${id}/youtube/cancel`, { method: 'POST' }),
+  connectYouTubeLink: (target: { workspaceId?: string; projectId?: string }) => request<{ url: string }>('/api/youtube/connect', { method: 'POST', body: JSON.stringify({ ...target, origin: window.location.origin, back: here() }) }),
+  social: (workspace?: string) => request<SocialDashboard>(`/api/social${workspace ? `?${new URLSearchParams({ workspace })}` : ''}`),
   cancelInstagram: (id: string) => request<{ post: InstagramPost }>(`/api/projects/${id}/instagram/cancel`, { method: 'POST' }),
   markPosted: (id: string, posted: boolean) => request<{ postedAt: string | null }>(`/api/projects/${id}/posted`, { method: 'POST', body: JSON.stringify({ posted }) }),
   pushKey: () => request<{ publicKey: string }>('/api/push/key'),
