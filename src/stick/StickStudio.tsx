@@ -9,6 +9,7 @@ import { StudioSettings } from './StudioSettings';
 import '../phone/phone.css';
 import './stick.css';
 import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from '../phone/DirectorNotes';
+import { CARD_MIX, CardMixField, type CardMix } from '../phone/FaceStyle';
 
 /**
  * Stick-figure reels in the PractiReel phone look. Two ways in:
@@ -29,6 +30,8 @@ type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean;
   myFace?: string; faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; guide?: boolean;
   /** Picture cards over a blurred video of your face (owner, 2026-12-10: optional for Jithu and Ananthu). */
   faceBg?: boolean;
+  /** Pictures full screen vs cards over the blurred face video (owner, 2026-12-10; AI reels default: mostly full screen). */
+  cards?: CardMix;
   /** Started from a content plan topic: marked "Making" (with its reel) when the reel starts. */
   planItem?: { account: string; id: string };
   /** The owner's own clips/photos for the hybrid reel; note = where to use it ('' = the director decides). */
@@ -231,7 +234,7 @@ export function StickStudio() {
     const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
       // "None" (owner, 2026-12-10, Jithu and Ananthu): no AI face at all / no stick scenes, so it opens on a strong photo.
       hybrid: { talking: { on: (flow.faces ?? faceDefault) > 0, count: Math.max(1, flow.faces ?? faceDefault), ...FACE_SECONDS[flow.faceLength ?? 'shortest'](photoFirst) },
-        broll: { on: flow.pictures ?? true, faceBg: flow.faceBg ?? true },
+        broll: { on: flow.pictures ?? true, faceBg: flow.faceBg ?? true, cardShare: CARD_MIX[flow.cards ?? 'few'].share },
         stick: (flow.sticks ?? stickDefault) === 0 && !photoFirst ? { on: false, hook: false, maxScenes: 0 } : { maxScenes: flow.sticks ?? stickDefault } },
       media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director), guide: flow.guide === true ? true : flow.guide === false ? false : 'auto' });
     markPlanned(id);
@@ -516,6 +519,7 @@ export function StickStudio() {
                     <button type="button" className={`pr-chip${(flow.faceBg ?? true) ? ' on' : ''}`} onClick={() => setFlow({ faceBg: true })}>On</button>
                     <button type="button" className={`pr-chip${(flow.faceBg ?? true) ? '' : ' on'}`} onClick={() => setFlow({ faceBg: false })}>Off</button>
                   </div><small className="muted">{(flow.faceBg ?? true) ? `Smaller pictures float over a blurred video of your face${(flow.faces ?? faceDefault) === 0 ? ' (a saved clip from an earlier reel, no new AI face is made)' : ''}.` : 'Smaller pictures float over a blurred copy of the picture itself.'}</small></div>}
+                  {(flow.pictures ?? true) && <CardMixField value={flow.cards ?? 'few'} onChange={(cards) => setFlow({ cards })} />}
                   <div className="pr-field">Pictures (Codex; ChatGPT if it fails)<div className="pr-chips">
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? ' on' : ''}`} onClick={() => setFlow({ pictures: true })}>On</button>
                     <button type="button" className={`pr-chip${(flow.pictures ?? true) ? '' : ' on'}`} onClick={() => setFlow({ pictures: false })}>Off</button>

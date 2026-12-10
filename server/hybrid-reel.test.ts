@@ -30,16 +30,24 @@ test('Jithu/Ananthu options (owner, 2026-12-10): no face, no stick scenes, blurr
   assert.equal(hybridSwitchesFrom({ broll: { on: true } }).broll.faceBg, true);
 });
 
-test('B-roll like a pro editor (owner, 2026-12-10): card/blur at most 1 in 4 pictures and never back to back', () => {
-  const segs = Array.from({ length: 8 }, (_, i): HybridSegment => ({ id: `s${i}`, kind: 'broll', mode: i % 2 ? 'card' : 'blur', start: i, end: i + 1, prompt: 'p' }));
-  spreadBrollModes(segs, ['full', 'blur', 'card']);
-  const small = segs.filter((seg) => seg.mode !== 'full');
-  assert.equal(small.length, 2);
-  segs.forEach((seg, i) => { if (i && seg.mode !== 'full') assert.equal(segs[i - 1].mode, 'full'); });
+test('B-roll like a pro editor (owner, 2026-12-10): the card share is a setting, cards spread through the reel', () => {
+  const make = (mode: (i: number) => 'full' | 'card' | 'blur') => Array.from({ length: 8 }, (_, i): HybridSegment => ({ id: `s${i}`, kind: 'broll', mode: mode(i), start: i, end: i + 1, prompt: 'p' }));
+  const cards = (segs: HybridSegment[]) => segs.filter((seg) => seg.mode !== 'full').length;
+  const noTwoInARow = (segs: HybridSegment[]) => segs.forEach((seg, i) => { if (i && seg.mode !== 'full') assert.equal(segs[i - 1].mode, 'full'); });
+  // too many cards: a quarter is kept, never back to back
+  const many = spreadBrollModes(make((i) => (i % 2 ? 'card' : 'blur')), ['full', 'blur', 'card'], 0.25);
+  assert.equal(cards(many), 2); noTwoInARow(many);
+  // all full screen, half and half asked: cards are added, not on the opening beat, never back to back
+  const half = spreadBrollModes(make(() => 'full'), ['full', 'blur', 'card'], 0.5);
+  assert.equal(cards(half), 4); assert.equal(half[0].mode, 'full'); noTwoInARow(half);
+  // mostly cards: up to two in a row
+  const most = spreadBrollModes(make(() => 'card'), ['full', 'blur', 'card'], 0.75);
+  assert.equal(cards(most), 6);
   // when the owner allows only cards, nothing is changed
-  const cards = Array.from({ length: 4 }, (_, i): HybridSegment => ({ id: `c${i}`, kind: 'broll', mode: 'card', start: i, end: i + 1, prompt: 'p' }));
-  spreadBrollModes(cards, ['card']);
-  assert.ok(cards.every((seg) => seg.mode === 'card'));
+  const only = spreadBrollModes(make(() => 'card'), ['card'], 0.25);
+  assert.equal(cards(only), 8);
+  assert.equal(hybridSwitchesFrom({}).broll.cardShare, 0.25);
+  assert.equal(hybridSwitchesFrom({ broll: { cardShare: 0.5 } }).broll.cardShare, 0.5);
 });
 
 test('real camera face (owner, 2026-12-10): full screen, about the asked share, last beat is her face', () => {

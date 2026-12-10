@@ -4498,11 +4498,13 @@ async function startStickRender(project: Project, input?: unknown, options: { he
  * over her blurred recording (optional).
  */
 const FACE_SHARE: Record<string, number> = { none: 0, less: 0.3, half: 0.5, more: 0.65 };
+/** Pictures as cards over her blurred video vs full screen (owner, 2026-12-10: half and half by default, so she stays seen). */
+const CARD_SHARE: Record<string, number> = { few: 0.25, half: 0.5, many: 0.75 };
 function cameraFaceSwitches(raw: unknown) {
-  const body = (raw && typeof raw === 'object' ? raw : {}) as { face?: unknown; sticks?: unknown; faceBg?: unknown };
+  const body = (raw && typeof raw === 'object' ? raw : {}) as { face?: unknown; sticks?: unknown; faceBg?: unknown; cards?: unknown };
   const share = FACE_SHARE[String(body.face ?? 'half')] ?? 0.5; const sticks = Math.max(0, Math.min(1, Math.round(Number(body.sticks ?? 0)) || 0));
   return hybridSwitchesFrom({ talking: { on: share > 0, real: true, share: share || 0.5, count: 1, minSec: 2, maxSec: 7, notBeforeSec: 0 },
-    broll: { on: true, faceBg: body.faceBg !== false }, stick: { on: sticks > 0, hook: false, maxScenes: sticks } });
+    broll: { on: true, faceBg: body.faceBg !== false, cardShare: CARD_SHARE[String(body.cards ?? 'half')] ?? 0.5 }, stick: { on: sticks > 0, hook: false, maxScenes: sticks } });
 }
 
 app.post('/api/projects/:id/auto', route(async (req, res) => {

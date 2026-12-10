@@ -296,7 +296,7 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   /** "Voice-over + clips": the upload is her voice-over; Gemini edits the media onto it. */
   narrated?: boolean;
   /** "Face + pictures" (camera reels): edited like a face + voice reel with her real face a few times (FaceStyle.tsx). */
-  faceStyle?: { face: 'none' | 'less' | 'half' | 'more'; sticks: number; faceBg: boolean };
+  faceStyle?: { face: 'none' | 'less' | 'half' | 'more'; sticks: number; faceBg: boolean; cards: 'few' | 'half' | 'many' };
   /** Set by the server for a "face + pictures" camera reel. */
   cameraFace?: boolean;
   /** Set by the server for a voice-over + clips reel. */
@@ -446,7 +446,7 @@ export const api = {
   previewVoice: (body: { voice?: string; voiceStyle?: string; line?: string }) => request<{ url: string }>('/api/stick/voice-preview', { method: 'POST', body: JSON.stringify(body) }),
   duoDraft: (projectId: string, narrationId: string) => request<{ draft: unknown }>('/api/stick/duo-draft', { method: 'POST', body: JSON.stringify({ projectId, narrationId }) }),
   narrate: (script: StickScript, myVoice = false) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(myVoice ? { myVoice: true } : {}) }) }),
-  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { on?: boolean; count: number; minSec?: number; maxSec?: number }; broll: { on: boolean; faceBg?: boolean }; stick: { on?: boolean; hook?: boolean; maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean | 'auto' }) =>
+  startHybrid: (body: { narrationId: string; title?: string; hybrid: { talking: { on?: boolean; count: number; minSec?: number; maxSec?: number }; broll: { on: boolean; faceBg?: boolean; cardShare?: number }; stick: { on?: boolean; hook?: boolean; maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean | 'auto' }) =>
     request<{ projectId: string }>('/api/stick/hybrid', { method: 'POST', body: JSON.stringify(body) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),
@@ -455,7 +455,7 @@ export const api = {
   generateTalkingHead: (body: { look: string; audioUploadId?: string; narrationJobId?: string; prompt?: string; audioScale?: number; workspaceId?: string; projectName?: string }) => request<{ job: { id: string; state: 'running' | 'ready' | 'failed'; stage: string; projectId?: string; error?: string } }>('/api/talking-head/generate', { method: 'POST', body: JSON.stringify(body) }),
   talkingHeadJob: (jobId: string) => request<{ job: { id: string; state: 'running' | 'ready' | 'failed'; stage: string; projectId?: string; error?: string } }>(`/api/talking-head/${jobId}`),
   /** Re-edit a finished camera reel as "face + pictures" (her checked talk is kept). */
-  faceStyleReel: (id: string, body: { face: 'none' | 'less' | 'half' | 'more'; sticks: number; faceBg: boolean }) => request<AutoJob>(`/api/projects/${id}/auto/face-style`, { method: 'POST', body: JSON.stringify(body) }),
+  faceStyleReel: (id: string, body: { face: 'none' | 'less' | 'half' | 'more'; sticks: number; faceBg: boolean; cards: 'few' | 'half' | 'many' }) => request<AutoJob>(`/api/projects/${id}/auto/face-style`, { method: 'POST', body: JSON.stringify(body) }),
   startAuto: (id: string, options: AutoOptions) => request<AutoJob>(`/api/projects/${id}/auto`, { method: 'POST', body: JSON.stringify(options) }),
   autoStatus: (id: string) => request<AutoJob>(`/api/projects/${id}/auto`),
   /** "Tell the director": a spoken note written down as directions. */
