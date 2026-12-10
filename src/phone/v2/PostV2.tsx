@@ -3,7 +3,7 @@ import { api, connectInstagram, connectYouTube, type AutoJob, type InstagramStat
 import { compact, localInput } from '../SharePanel';
 import { Button, Chips, IconTile, List, Notice, Pill, Row, Section, Seg, Sheet, Spinner, cx } from '../ui/blocks';
 import { Icon, IgGlyph, YtGlyph } from '../ui/icons';
-import { errorText, go } from './shared';
+import { errorText, go, Loading } from './shared';
 
 /**
  * Posting a finished reel in the new design (D2 Post it, D3 More options, D4 connect, D5 where it goes). The same
@@ -154,10 +154,17 @@ export function CaptionFields({ cap, onToast }: { cap: Caption; onToast: (text: 
   </>;
 }
 
-/** D2 + D3 + D4: pick where, check cover and caption, pick when, then Schedule or Post now (asks first). */
-export function PostSheet({ id, posting, cover, cap, onClose, onToast }: {
-  id: string; posting: Posting; cover?: string; cap: Caption; onClose: () => void; onToast: (text: string) => void;
-}) {
+type PostSheetProps = { id: string; posting: Posting; cover?: string; cap: Caption; onClose: () => void; onToast: (text: string) => void };
+/**
+ * D2 + D3 + D4: pick where, check cover and caption, pick when, then Schedule or Post now (asks first). It opens at
+ * once; until Instagram and YouTube have answered it says Loading, and the choices start from what they said.
+ */
+export function PostSheet(props: PostSheetProps) {
+  if (!props.posting.loaded) return <Sheet title="Post it" onClose={props.onClose}><Loading text="Checking Instagram and YouTube…" /></Sheet>;
+  if (!props.posting.configured) return <Sheet title="Post it" onClose={props.onClose}><Notice>Posting from the app is not set up yet. Save the reel to your phone and post it from Instagram.</Notice></Sheet>;
+  return <PostChoices {...props} />;
+}
+function PostChoices({ id, posting, cover, cap, onClose, onToast }: PostSheetProps) {
   const ig = posting.ig ?? NO_INSTAGRAM; const yt = posting.yt ?? NO_YOUTUBE;
   const ids = useId();
   const [view, setView] = useState<'main' | 'more' | 'now'>('main');

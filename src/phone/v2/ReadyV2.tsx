@@ -88,7 +88,8 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
   const save = job.downloadUrl ? <SaveFile url={job.downloadUrl} type="video/mp4" label="Save to phone" className="ui-btn secondary" openClassName="ui-btn secondary" onToast={onToast} /> : null;
   const fix = <Button kind="secondary" onClick={() => setSheet('fix')}>Fix something</Button>;
   let primary: React.ReactNode;
-  if (!posting.loaded) primary = <Button kind="primary" block disabled>Post it</Button>;
+  // Tappable at once: the sheet says Loading until Instagram and YouTube have answered.
+  if (!posting.loaded) primary = <Button kind="primary" block onClick={() => setSheet('post')}>Post it <IgGlyph /><YtGlyph /></Button>;
   else if (posting.canPost) primary = <Button kind="primary" block onClick={() => setSheet('post')}>Post it <IgGlyph />{posting.yt?.configured && <YtGlyph />}</Button>;
   else if (!posting.configured) primary = cap.ready ? <Button kind="primary" block onClick={() => void cap.copy()}>Copy caption</Button> : null;
   else primary = <Button kind="primary" block icon="plus" onClick={onMake}>Make the next reel</Button>;
