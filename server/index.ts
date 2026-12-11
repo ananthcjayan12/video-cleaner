@@ -3880,7 +3880,9 @@ const scriptFromBody = (value: unknown): StickScript | undefined => {
  *  written from a shared reel, server/share.ts). The owner/admins see all;
  *  a member sees only the ones for its own account. Opening one in the studio removes it (the draft lives on the phone). */
 const readyScriptsDir = () => path.join(studioDir(), 'ready-scripts');
-type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; sharedBy?: string; source?: { url: string; platform: string; uploader: string } };
+type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; sharedBy?: string; source?: { url: string; platform: string; uploader: string };
+  /** The instruction sent with the share (owner, 2026-12-11): it goes on to the reel's director, not only the script writer. */
+  notes?: string };
 async function readyScripts(res: express.Response) {
   await hydrateProjects(); const user = userOf(res); const names = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
   const all = (await Promise.all(names.filter((name) => /^[\w-]{1,64}\.json$/.test(name)).map((name) => fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null))))
@@ -4152,7 +4154,7 @@ async function runShare(share: Share) {
       const script = await writeStickScript({ concept, accountRules: await loadMentorRules(ctx.workspace.id), seconds: studio.scriptSeconds || 45, sourceText: source ? sourceBrief(source) : undefined, jithu: isJithuStudio(ctx.account),
         settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work') });
       if (removedShares.has(share.id)) return;
-      const ready = { id: `share-${share.id}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: share.account, createdAt: new Date().toISOString(), sharedBy: share.username,
+      const ready = { id: `share-${share.id}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: share.account, createdAt: new Date().toISOString(), sharedBy: share.username, ...(share.notes ? { notes: share.notes } : {}),
         ...(link ? { source: { url: source?.url || link, platform: source?.platform ?? '', uploader: source?.uploader ?? '' } } : {}) };
       await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
       Object.assign(share, { state: 'done', stage: 'Ready to check', readyId: ready.id, title: script.title, finishedAt: new Date().toISOString(), source: undefined, retryAt: undefined }); await save();
@@ -4254,8 +4256,13 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   const admin = isAdmin(res);
   // Approved from a "Script to check": it leaves Home and Reels now, not only once its reel exists.
   const readyId = typeof req.body?.readyId === 'string' && /^[\w-]{1,64}$/.test(req.body.readyId) ? req.body.readyId : '';
-  if (readyId && (await readyScripts(res)).some((item) => item.id === readyId)) await fs.rm(path.join(readyScriptsDir(), `${readyId}.json`), { force: true });
+  const fromReady = readyId ? (await readyScripts(res)).find((item) => item.id === readyId) : undefined;
+  if (fromReady) await fs.rm(path.join(readyScriptsDir(), `${readyId}.json`), { force: true });
   const job = newNarrationJob(); if (thenReel) job.thenReel = true;
+  // What the creator asked for with the link, topic or share ("no AI picture of the doctor"): kept with the voice so the
+  // reel's director gets it too (owner, 2026-12-11: it reached only the script writer, and the pictures ignored it).
+  const instruction = creatorInstruction(fromReady?.notes, req.body?.instruction);
+  if (instruction) { const keep = path.join(ctx.dir, 'narration', job.id); await fs.mkdir(keep, { recursive: true }); await fs.writeFile(path.join(keep, 'instruction.txt'), instruction); }
   // One voice at a time (ElevenLabs / Gemini): a second one waits its turn instead of being refused.
   const turn = voiceLine; let finished!: () => void; voiceLine = new Promise<void>((resolve) => { finished = resolve; });
   if ([...narrationJobs.values()].some((other) => other !== job && other.state === 'running')) job.stage = 'Waiting for the voice before it…';
@@ -5107,6 +5114,16 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
  * "Tell the director" (owner, 2026-12-03): body.director = { notes, pictures: [{ uploadId, note }] } from the optional step
  * after the voice is approved. Saved in the reel's folder; every planner reads it (director-notes.ts). Nothing sent = no file.
  */
+/** The creator's own instruction for a reel (share notes, the idea or "changes for our version" typed with a link). */
+function creatorInstruction(...parts: unknown[]) {
+  return [...new Set(parts.map((part) => (typeof part === 'string' ? part.trim() : '')).filter(Boolean))].join('\n').slice(0, 1500);
+}
+const INSTRUCTION_HEAD = 'What the creator asked for when making this reel:';
+/** Director-step notes plus the instruction given with the link/topic (once; the director step may already hold it). */
+function withInstruction(notes: string, instruction: string) {
+  if (!instruction || notes.includes(instruction)) return notes;
+  return [notes.trim(), `${INSTRUCTION_HEAD}\n${instruction}`].filter(Boolean).join('\n\n');
+}
 async function saveDirectorFromBody(project: Project, input: unknown): Promise<DirectorNotes | null> {
   if (!input || typeof input !== 'object') return null;
   const body = input as { notes?: unknown; pictures?: unknown };
@@ -5200,7 +5217,10 @@ async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): P
   const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(photoFirst && !asked ? { minSec: 2, maxSec: 3.2 } : {}), ...(raw.talking ?? {}), look: studio.faceLook },
     ...(photoFirst ? { stick: { ...(raw.stick ?? {}), hook: false, maxScenes: Math.min(1, Number(raw.stick?.maxScenes ?? 0) || 0) } } : {}) });
   const own = await ownMediaFor(project, req.body?.media);
-  await saveDirectorFromBody(project, req.body?.director ?? { notes: '' }); // pressing again with no notes clears old ones
+  // The instruction given with the link/topic/share goes to the director with the director-step notes (real-people.ts).
+  const instruction = creatorInstruction(await fs.readFile(path.join(ctx.dir, 'narration', narrationId, 'instruction.txt'), 'utf8').catch(() => ''), req.body?.instruction);
+  const director = (req.body?.director && typeof req.body.director === 'object' ? req.body.director : { notes: '' }) as { notes?: unknown; pictures?: unknown };
+  await saveDirectorFromBody(project, { ...director, notes: withInstruction(String(director.notes ?? ''), instruction) }); // pressing again with no notes clears old ones
   if (own.length) hybrid.own = own;
   const options: AutoOptions = {
     targetDurationSec: undefined, imageProvider: 'chatgpt', broll: false, captions: true, review: false, thumbnail: false, postCaption: true,

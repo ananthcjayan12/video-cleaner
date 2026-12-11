@@ -48,6 +48,12 @@ const PROJECT_KEY = 'video-cleaner:stickProject';
 const AUTO_KEY = 'practireel:stickAuto';
 const LENGTHS = [30, 45, 60, 90];
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/**
+ * What the creator typed for this reel (the idea, or "changes for our version" with a link). It goes to the reel's
+ * director too (owner, 2026-12-11: "no AI picture of the doctor" reached only the script writer). A planned topic's
+ * text is the plan's own brief, and a shared script's instruction is kept on the server, so those send nothing.
+ */
+const creatorInstruction = (flow: Flow) => (flow.readyId || flow.planItem ? '' : flow.concept.trim());
 const loadFlow = (): Flow => { try { return { concept: '', seconds: 0, ...JSON.parse(localStorage.getItem(FLOW_KEY) || '{}') }; } catch { return { concept: '', seconds: 0 }; } };
 /** ?start=myface:<account> or ?start=ai from the Home screen. */
 const startFrom = (value: string | null) => { if (!value) return null; const face = value.match(/^myface:([\w-]{1,64})$/); return face ? { myFace: face[1] } : value === 'ai' ? { myFace: undefined } : null; };
@@ -205,7 +211,7 @@ export function StickStudio() {
     const duo = flow.script.duo?.map((line) => ({ ...line, text: line.text.trim() })).filter((line) => line.text);
     const script = duo ? { ...flow.script, duo, lines: duo.map((line) => line.text) } : { ...flow.script, lines: flow.script.lines.map((line) => line.trim()).filter(Boolean) };
     const then = thenReel && flow.myFace && !duo ? { title: script.title, ...hybridRequest(flow, photoFirst), media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) } : undefined;
-    const { job } = await api.narrate(script, Boolean(flow.myFace), then, flow.readyId);
+    const { job } = await api.narrate(script, Boolean(flow.myFace), then, flow.readyId, creatorInstruction(flow));
     setNarration(job);
     setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined, autoReel: Boolean(then) });
     // A planned topic remembers its approved script, so the next part of its series continues the same story.
@@ -247,7 +253,7 @@ export function StickStudio() {
   /** "My face + my voice": the approved cloned voice -> hybrid AI reel; its progress shows in the reel page. */
   const startHybrid = () => act('Starting the reel…', async () => {
     if (!flow.narrationJobId) return;
-    const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title,
+    const { projectId: id } = await api.startHybrid({ narrationId: flow.narrationJobId, title: flow.script?.title, instruction: creatorInstruction(flow),
       // The face, pictures, stick scenes and PDF guide come from src/reel-request.ts, shared with the redesigned screens.
       ...hybridRequest(flow, photoFirst),
       media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) });

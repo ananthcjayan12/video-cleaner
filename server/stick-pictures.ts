@@ -1,3 +1,4 @@
+import { NO_REAL_PEOPLE } from './real-people.js';
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -31,13 +32,13 @@ const PHONE_SCREEN = 'A real phone screenshot in portrait (9:16), exactly as cap
 export function brollPicturePrompt(prompt: string, kind = 'photo') {
   if (kind === 'screenshot') return `${prompt.trim()}
 
-${PHONE_SCREEN} Vertical 2:3 image.`;
+${PHONE_SCREEN} ${NO_REAL_PEOPLE} Vertical 2:3 image.`;
   if (kind === 'article') return `${prompt.trim()}
 
-${ARTICLE} Landscape 3:2 image, cropped to the headline and first lines, softly lit like a photo of a real page or a sharp screenshot.`;
+${ARTICLE} ${NO_REAL_PEOPLE} Landscape 3:2 image, cropped to the headline and first lines, softly lit like a photo of a real page or a sharp screenshot.`;
   return `${prompt.trim()}
 
-${FILM} ${INDIAN} Landscape 3:2 image, subject in the middle third so it can be cropped wide.`;
+${FILM} ${INDIAN} ${NO_REAL_PEOPLE} Landscape 3:2 image, subject in the middle third so it can be cropped wide.`;
 }
 
 export function setPicturePrompt(setPrompt: string) {
@@ -52,7 +53,7 @@ export function sheetPicturePrompt(photoPrompts: string[], kinds: string[] = [])
 Between the cells and around the outside there must be thick, pure white (#FFFFFF) gutters, about 6% of the image width, perfectly straight, so each photo can be cut out cleanly. Every cell is the same size, filled edge to edge with its own picture, no borders, no rounded corners, no captions, no numbers. No cell may have a pure white background at its edges (screens use dark mode or a light grey / cream app background, paper is off-white), so the white gutters stay clearly separate.
 The 6 pictures (each fills its own cell; they must look like 6 different REAL images collected from a phone, never like AI art):
 ${cells}
-${used.has('photo') ? `PHOTO cells: ${REAL.replace(' No text, no letters, no logos, no watermarks.', ' No added text, logos or watermarks.')} ${INDIAN}\n` : ''}${used.has('screenshot') ? `SCREENSHOT cells: ${SCREEN} Crop to the part that matters so the text is large enough to read in its cell.\n` : ''}${used.has('article') ? `ARTICLE / NOTE cells: ${ARTICLE} Crop to the headline and first lines so they are large enough to read in its cell.\n` : ''}`;
+${used.has('photo') ? `PHOTO cells: ${REAL.replace(' No text, no letters, no logos, no watermarks.', ' No added text, logos or watermarks.')} ${INDIAN}\n` : ''}${used.has('screenshot') ? `SCREENSHOT cells: ${SCREEN} Crop to the part that matters so the text is large enough to read in its cell.\n` : ''}${used.has('article') ? `ARTICLE / NOTE cells: ${ARTICLE} Crop to the headline and first lines so they are large enough to read in its cell.\n` : ''}EVERY cell: ${NO_REAL_PEOPLE}\n`;
 }
 
 function run(bin: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<Buffer> {

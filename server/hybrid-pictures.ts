@@ -1,3 +1,4 @@
+import { NO_REAL_PEOPLE } from './real-people.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { generateWithAgentCli, type ImageProviderConfig } from './broll.js';
@@ -21,7 +22,8 @@ const lookText = (look?: HybridLook) => (look === 'screenshot' ? SCREENSHOT : PH
 
 export function hybridSinglePrompt(prompt: string, look?: HybridLook, wide = false) {
   // Split face beats show the picture in a wide card under the face (owner, 2026-12-09), so those are made landscape.
-  return `${prompt.trim()}\n\n${lookText(look)} ${wide ? 'Horizontal 3:2 (landscape) image, no text, the subject centred and filling the middle with nothing important near the edges (it is shown in a rounded landscape card)' : 'Vertical 9:16 image'}, high resolution, the main subject in the middle so it can be cropped.`;
+  // NO_REAL_PEOPLE (owner, 2026-12-11): never a made-up doctor, clinic name or profile standing in for a real one.
+  return `${prompt.trim()}\n\n${lookText(look)} ${NO_REAL_PEOPLE} ${wide ? 'Horizontal 3:2 (landscape) image, no text, the subject centred and filling the middle with nothing important near the edges (it is shown in a rounded landscape card)' : 'Vertical 9:16 image'}, high resolution, the main subject in the middle so it can be cropped.`;
 }
 
 export function hybridSheetPrompt(cells: Array<{ prompt: string; look?: HybridLook }>) {
@@ -31,7 +33,7 @@ export function hybridSheetPrompt(cells: Array<{ prompt: string; look?: HybridLo
 Between the cells and around the outside there must be thick, pure white (#FFFFFF) gutters, about 5% of the image width, perfectly straight, so each picture can be cut out cleanly. Every cell is the same size, filled edge to edge with its own picture, no borders, no rounded corners, no captions, no numbers. No cell may have a pure white background at its edges (screens use dark mode or a light grey app background, paper is off-white), so the white gutters stay clearly separate. Keep each picture's subject in the middle of its cell, it will be cropped to 4:5.
 The 4 pictures must look like 4 different REAL, original images, never like AI art:
 ${list}
-${looks.has('photo') ? `PHOTO cells: ${PHOTO}\n` : ''}${looks.has('screenshot') ? `SCREENSHOT cells: ${SCREENSHOT} Crop to the part that matters so the text is large enough to read in its cell.\n` : ''}`;
+${looks.has('photo') ? `PHOTO cells: ${PHOTO}\n` : ''}${looks.has('screenshot') ? `SCREENSHOT cells: ${SCREENSHOT} Crop to the part that matters so the text is large enough to read in its cell.\n` : ''}EVERY cell: ${NO_REAL_PEOPLE}\n`;
 }
 
 export type HybridPictureJob =

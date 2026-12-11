@@ -15,6 +15,9 @@ import type { Niche } from './ideas.js';
 import type { Word } from './project-store.js';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
 
+/** Owner, 2026-12-11 (Doctor Files): an AI picture never stands in for a real person, clinic or page the reel names. */
+const REAL_PEOPLE_PICTURES = '  REAL PEOPLE: no picture is ever meant to show a real, named person, clinic or Instagram page the narration talks about (a doctor the reel features, their clinic, their profile or reel): a made-up doctor, clinic name or profile is a lie. Those lines get no photo (a stage template instead, or the creator\'s own picture when the notes give one). Every picture shows anonymous people only, with no names, @handles, profiles, clinic names or sign boards.';
+
 const CURATED_SFX_IDS = [
   'whoosh-transitions-simple-whoosh-1',
   'whoosh-transitions-fast-whoosh',
@@ -229,6 +232,7 @@ export function buildDirectorPrompt(words: Word[], duration: number, brief?: str
       ? '  * article: a cropped editorial screenshot: a business report, printed invoice/bill, handwritten stock sheet, WhatsApp broadcast note, or highlighted playbook page. Write the exact headline and lines. Use a made-up business name, never a real company or person.'
       : '  * article: a cropped editorial screenshot: a news article or blog headline with its first lines, a printed report, a handwritten note or doctor\'s note, a highlighted page. Write the exact headline and lines. Use a made-up publication name, never a real newspaper, website or person; the claim must match the narration and follow the health rules.',
     '  Mix the kinds to fit the story (stories about apps, messages or online things need screenshots; facts and news need articles). Use photo (0-5) on the scenes where that picture explains best (about a third of the scenes); other scenes use a stage template, which builds up on screen step by step.',
+    REAL_PEOPLE_PICTURES,
     '- Every 1-2 seconds something new should happen: a bubble, a punch box, a beat, a list item. Keep the scene headline short (it shows as a yellow tag).',
     '',
     'STICK-FIGURE CHOREOGRAPHY:',
@@ -407,6 +411,7 @@ export function duoPlanPrompt(scenes: StickSceneV2[], words: Word[], niche?: Nic
     '  * photo: a film-still moment (most pictures).',
     '  * screenshot: a portrait phone screen of exactly what is talked about (a Google listing with the wrong hours, a chat, a review, an Instagram post), every word that must appear written out, Indian names, ₹ prices, IST times, generic app look, no real brand logos.',
     '  * article: a cropped page or note (a printed notice, a handwritten sign on a shutter, a headline). Made-up names only.',
+    REAL_PEOPLE_PICTURES,
     '- lines: for EVERY line give its chapter and photo: the index (0-5) of the picture shown on that line, or -1 for none. Use each picture exactly once, on the line it illustrates best. Never on line 0, never on two lines in a row, and prefer Jithu/Vackachan lines that describe a situation or a step (the numbered steps are good places).',
     'SOUND DESIGN (same as our solo reels):',
     `- sfx: a sound on the line's first word, one of: ${CURATED_SFX_IDS.join(', ')}. Use impacts on Vackachan's loud or shouted lines and on punchlines, swishes or pops on reactions; leave it out on plain lines so the sounds stay meaningful (roughly a third to half of the lines).`,
