@@ -6,6 +6,7 @@ import path from 'node:path';
 import { nicheValue, type Niche } from './ideas.js';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
 import { recordUsage } from './usage.js';
+import { mentorRulesBlock } from './mentor-rules.js';
 
 /**
  * "Write it for me" stick-figure reels: concept -> AI script (approved by the owner) -> AI narration (Gemini TTS)
@@ -279,7 +280,7 @@ export function doctorAngle(settings: StickStudioSettings) {
   ].join('\n');
 }
 
-export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean }) {
+export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean; accountRules?: string[] }) {
   const { settings } = input;
   const persona = input.jithu ? jithuPersona(settings) : '';
   const isBusiness = settings.niche === 'business-ai';
@@ -344,6 +345,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
       ? 'BUSINESS RULES: zero hype or fake revenue/profit guarantees (never "guaranteed lakhs/crores", "get rich quick", "zero risk"); explain real, buildable AI workflows and practical steps for small businesses; every number must be true.'
       : 'HEALTH RULES: no outcome guarantees, never "painless", "best", "guaranteed", "100%" or similar promises; no patient names or identifiable details; general information only, not a diagnosis.',
     settings.scriptNotes ? `CREATOR'S STANDING NOTES:\n${settings.scriptNotes}` : '',
+    mentorRulesBlock(input.accountRules, input.concept),
     input.previous ? `PREVIOUS DRAFT:\nTitle: ${input.previous.title}\n${input.previous.lines.map((line, i) => `${i + 1}. ${line}`).join('\n')}` : '',
     input.feedback ? `CHANGES THE CREATOR ASKED FOR (apply them, keep what they did not mention):\n${input.feedback.trim()}` : '',
     (isBusiness ? 'Before answering, quietly draft 3 different opening lines and keep the strongest. Then check the 5 steps: which familiar format, and where is the pattern break? Does line 1 open a question and say where we are, without the tool name? Can every line be pictured? Does the opening detail run through the middle and pay off at the end? Shuffle test: does every line depend on the one before it? Are beats joined by but/therefore, not and-then or a numbered list? Is there one line that makes people laugh or say "what?!"? Can it be retold in one sentence? Does it sound like a real Malayali talking natural Manglish, not a textbook? ' : '') + 'Before answering, check: does line 1 hook? Is it one story with a twist and a payoff? Is the length right? Are English words in English letters? Then return JSON: title (short English working title, max 8 words) and lines.',
@@ -352,6 +354,8 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
 
 export async function writeStickScript(options: {
   concept: string; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean;
+  /** Rules approved in the Reels Mentor app for this account (server/mentor-rules.ts). */
+  accountRules?: string[];
   settings: StickStudioSettings; textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal;
 }): Promise<StickScript> {
   if (!options.concept.trim() && !options.sourceText) throw new Error('Tell me what the reel is about first.');

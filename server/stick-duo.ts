@@ -10,6 +10,7 @@ import { generateStructuredText, type TextModelChoice, type TextModelConfig } fr
 import { atomicWriteJson, type Word } from './project-store.js';
 import { clinicAngle, jithuPersona, narrateScript, previewVoice, type StickStudioSettings } from './stick-narration.js';
 import { stickDuoActions, stickFaces, stickPoses, type StickDuoAction, type StickFace, type StickPose, type StickSceneV2 } from './stick-reel.js';
+import { mentorRulesBlock } from './mentor-rules.js';
 
 /**
  * Jithu & Vackachan duo reels: the dialogue script and its two voices.
@@ -90,7 +91,7 @@ const DUO_SCHEMA = {
   },
 };
 
-export function buildDuoPrompt(input: { concept: string; seconds: number; settings: StickStudioSettings; sourceText?: string; cinemaClinic?: string; previous?: { title: string; duo: DuoLine[] }; feedback?: string }) {
+export function buildDuoPrompt(input: { concept: string; seconds: number; settings: StickStudioSettings; sourceText?: string; cinemaClinic?: string; previous?: { title: string; duo: DuoLine[] }; feedback?: string; accountRules?: string[] }) {
   // Vackachan is played 1.3x faster, so the dialogue can hold a few more words than a solo voiceover.
   const words = Math.round(input.seconds * 2.4);
   if (input.cinemaClinic) {
@@ -121,6 +122,7 @@ export function buildDuoPrompt(input: { concept: string; seconds: number; settin
       ? 'RULES: no fake revenue or profit guarantees.'
       : 'RULES: no outcome guarantees, never "painless", "best", "guaranteed", "100%"; no patient names; general information only.',
     input.settings.scriptNotes ? `CREATOR'S STANDING NOTES:\n${input.settings.scriptNotes}` : '',
+    mentorRulesBlock(input.accountRules, input.concept),
     input.previous ? `PREVIOUS DRAFT:\nTitle: ${input.previous.title}\n${input.previous.duo.map((l, i) => `${i + 1}. ${l.speaker.toUpperCase()}${l.offscreen ? ' (off-screen)' : ''}: ${l.text}`).join('\n')}` : '',
     input.feedback ? `CHANGES THE CREATOR ASKED FOR (apply them, keep the rest):\n${input.feedback.trim()}` : '',
     'Before answering check: is it funny, one story, the right length, Vackachan unmistakably an achayan? Return JSON: title (short English working title, max 8 words) and lines.',
@@ -128,7 +130,7 @@ export function buildDuoPrompt(input: { concept: string; seconds: number; settin
 }
 
 export async function writeDuoScript(options: {
-  concept: string; seconds: number; settings: StickStudioSettings; sourceText?: string; cinemaClinic?: string; previous?: { title: string; duo: DuoLine[] }; feedback?: string;
+  concept: string; seconds: number; settings: StickStudioSettings; sourceText?: string; cinemaClinic?: string; previous?: { title: string; duo: DuoLine[] }; feedback?: string; accountRules?: string[];
   textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal;
 }): Promise<{ title: string; lines: string[]; duo: DuoLine[] }> {
   if (!options.concept.trim() && !options.sourceText) throw new Error('Tell me what the reel is about first.');

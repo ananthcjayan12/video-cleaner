@@ -12,6 +12,7 @@ import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from '
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
 import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retryTime, saveShare, shareFile, shareKeyFor, shareProblem, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
+import { loadMentorRules } from './mentor-rules.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
@@ -4050,12 +4051,13 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
   const sourceText = (() => { const source = sourceFromBody(req.body?.source); return source ? sourceBrief(source) : undefined; })();
   const cinema = req.body?.duo === true && req.body?.cinema === true;
   const cinemaClinic = cinema ? JSON.stringify(await loadClinic(ctx.workspace.id)) : undefined;
+  const accountRules = await loadMentorRules(ctx.workspace.id);
   const script = req.body?.duo === true
-    ? writeDuoScript({ concept, cinemaClinic, seconds: Math.max(20, Math.min(90, Number(req.body?.seconds) || studio.scriptSeconds)), settings: studio, sourceText,
+    ? writeDuoScript({ concept, cinemaClinic, accountRules, seconds: Math.max(20, Math.min(90, Number(req.body?.seconds) || studio.scriptSeconds)), settings: studio, sourceText,
       previous: previous?.duo ? { title: previous.title, duo: previous.duo as never } : undefined, feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
       textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal })
     : writeStickScript({
-    concept, seconds: Number(req.body?.seconds) || undefined,
+    concept, accountRules, seconds: Number(req.body?.seconds) || undefined,
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
     previous: scriptFromBody(req.body?.previous),
     sourceText: (() => { const source = sourceFromBody(req.body?.source); return source ? sourceBrief(source) : undefined; })(),
@@ -4100,7 +4102,7 @@ async function runShare(share: Share) {
       Object.assign(share, { state: 'writing', stage: 'Writing the script…' }); await save();
       // Same writer and settings as "Write my version" on the phone (POST /api/stick/script with the source).
       const concept = [link ? '' : share.input, share.notes ?? ''].filter(Boolean).join('\n\n').slice(0, 3000);
-      const script = await writeStickScript({ concept, seconds: studio.scriptSeconds || 45, sourceText: source ? sourceBrief(source) : undefined, jithu: isJithuStudio(ctx.account),
+      const script = await writeStickScript({ concept, accountRules: await loadMentorRules(ctx.workspace.id), seconds: studio.scriptSeconds || 45, sourceText: source ? sourceBrief(source) : undefined, jithu: isJithuStudio(ctx.account),
         settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work') });
       if (removedShares.has(share.id)) return;
       const ready = { id: `share-${share.id}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: share.account, createdAt: new Date().toISOString(), sharedBy: share.username,
