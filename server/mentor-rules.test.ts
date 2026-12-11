@@ -26,3 +26,14 @@ test('mentor rules: go into both script prompts, but not twice when the brief al
   assert.equal(mentorRulesBlock(rules, `Rules:\n- ${rules[0]}`), '');
   assert.doesNotMatch(buildScriptPrompt({ concept: 'x', settings }), /INSTAGRAM RESULTS PROVED/);
 });
+
+test('mentor token: made once, kept, compared safely; concept carries the plan', async () => {
+  const { ensureMentorToken, mentorTokenMatches, mentorConcept } = await import('./mentor-rules.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mt-'));
+  const a = await ensureMentorToken(dir); const b = await ensureMentorToken(dir);
+  assert.equal(a, b); assert.ok(a.length >= 32);
+  assert.equal(((await fs.stat(path.join(dir, 'mentor-token'))).mode & 0o777), 0o600);
+  assert.ok(mentorTokenMatches(a, a)); assert.ok(!mentorTokenMatches(a, `${a}x`)); assert.ok(!mentorTokenMatches('', '')); assert.ok(!mentorTokenMatches(a, undefined));
+  const c = mentorConcept({ hook: 'Staff resign ചെയ്ത ദിവസം', seconds: 60, trial: true, metric: 'follows_per_1k' });
+  assert.match(c, /Opening line[\s\S]*Staff resign/); assert.match(c, /trial reel/);
+});

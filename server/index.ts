@@ -12,7 +12,7 @@ import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from '
 import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
 import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retryTime, saveShare, shareFile, shareKeyFor, shareProblem, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
-import { loadMentorRules } from './mentor-rules.js';
+import { ensureMentorToken, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
@@ -245,7 +245,10 @@ app.use('/api/share', express.text({ type: 'text/*', limit: '64kb' }));
 const userOf = (res: express.Response) => res.locals.user as SessionUser;
 const isAdmin = (res: express.Response) => userOf(res)?.role === 'admin';
 const CONNECT_RETURNS = new Set(['/api/postpilot/paired', '/api/instagram/connected', '/api/youtube/connected']);
+// The Reels Mentor app on this server writes planned scripts here (POST /api/mentor/*): checked by its token, not the login.
+let mentorToken = ''; void ensureMentorToken(CONFIG_DIR).then((token) => { mentorToken = token; }, () => undefined);
 app.use((req, res, next) => {
+  if (req.path.startsWith('/api/mentor/') && mentorTokenMatches(mentorToken, req.get('x-mentor-token'))) return next();
   if (req.path === '/login' || req.path === '/api/login' || PUBLIC_FILES.test(req.path) || req.path.startsWith('/api/node/')) return next();
   // The iPhone shortcut: checked by its share key (POST /api/share), not the login.
   if (req.method === 'POST' && req.path === '/api/share') return next();
@@ -4081,6 +4084,32 @@ async function shareStudio(accountId: string, role: 'admin' | 'member'): Promise
   if (!workspace || (role === 'member' && !workspace.stickReels)) return null;
   return { workspace, account: { id: workspace.id, niche: workspace.niche }, dir: path.join(studioDir(), 'accounts', workspace.id.replace(/[^a-zA-Z0-9_-]/g, '')) };
 }
+// ---- Reels Mentor (mentor.srshti.co.in): write one reel of an approved week plan with the account's own writer and
+// leave it as a ready script ("Script to check"), as a shared reel does. Token-only (see the middleware above).
+app.post('/api/mentor/script', route(async (req, res) => {
+  const accountId = String(req.body?.account ?? '');
+  const ctx = await shareStudio(accountId, 'admin');
+  if (!ctx) return void res.status(404).json({ error: `No PractiReel account "${accountId}".` });
+  const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
+  const myFace = ctx.account && studio.faceLook ? ctx.account.id : undefined;
+  const reel = (req.body?.reel ?? {}) as Parameters<typeof mentorConcept>[0];
+  const previous = scriptFromBody(req.body?.previous); const rules = await loadMentorRules(ctx.workspace.id);
+  const script = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => writeStickScript({
+    concept: mentorConcept(reel), accountRules: rules, seconds: Number(reel.seconds) || studio.scriptSeconds || 45,
+    feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined, previous: previous && !previous.duo ? previous : undefined,
+    jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'),
+  }));
+  const oldId = typeof req.body?.replaces === 'string' && /^mentor-[\w-]{1,56}$/.test(req.body.replaces) ? req.body.replaces : undefined;
+  if (oldId) await fs.rm(path.join(readyScriptsDir(), `${oldId}.json`), { force: true });
+  const ready = { id: `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(),
+    mentor: { day: String(req.body?.day ?? '').slice(0, 10), plan: String(req.body?.plan ?? '').slice(0, 40) } };
+  await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
+  res.json({ id: ready.id, title: ready.title, lines: ready.lines, url: `/?mode=stick-reel&ready=${encodeURIComponent(ready.id)}` });
+}));
+app.post('/api/mentor/ready-remove', route(async (req, res) => {
+  const id = String(req.body?.id ?? ''); if (!/^mentor-[\w-]{1,56}$/.test(id)) return void res.status(400).json({ error: 'Not a mentor script.' });
+  await fs.rm(path.join(readyScriptsDir(), `${id}.json`), { force: true }); res.json({ removed: true });
+}));
 async function runShare(share: Share) {
   if (removedShares.has(share.id)) return;
   const save = () => removedShares.has(share.id) ? Promise.resolve() : saveShare(sharesDir(), share).catch(() => undefined);

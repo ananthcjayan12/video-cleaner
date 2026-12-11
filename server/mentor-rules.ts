@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { brandDir } from './brand-theme.js';
 
 export const mentorRulesFile = (workspaceId: string) => path.join(brandDir(workspaceId), 'mentor-rules.json');
@@ -26,4 +27,38 @@ export function mentorRulesBlock(rules: string[] | undefined, alreadyIn = ''): s
   const fresh = (rules ?? []).filter((rule) => !alreadyIn.includes(rule));
   if (!fresh.length) return '';
   return `WHAT THIS ACCOUNT'S INSTAGRAM RESULTS PROVED (rules the owner approved from the reel insights; follow them, and where they clash with the general method above, these win):\n- ${fresh.join('\n- ')}`;
+}
+
+// ---------------------------------------------------------------- the mentor app writes scripts through PractiReel
+/**
+ * The Reels Mentor app (same server) asks PractiReel to write each reel of an approved week plan with the account's
+ * own writer (language, persona, CTA, approved rules). It authenticates with this token, not a login: the file
+ * <config>/mentor-token (mode 600) is made on first start and read by the mentor app.
+ */
+export const mentorTokenFile = (configDir: string) => path.join(configDir, 'mentor-token');
+export async function ensureMentorToken(configDir: string): Promise<string> {
+  const file = mentorTokenFile(configDir);
+  try { const token = (await fs.readFile(file, 'utf8')).trim(); if (token.length >= 32) return token; } catch { /* make one */ }
+  const token = randomBytes(32).toString('base64url');
+  await fs.mkdir(configDir, { recursive: true });
+  await fs.writeFile(file, `${token}\n`, { mode: 0o600 });
+  return token;
+}
+export function mentorTokenMatches(expected: string, given: unknown): boolean {
+  if (!expected || typeof given !== 'string') return false;
+  const a = Buffer.from(expected); const b = Buffer.from(given);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** The brief for one planned reel, as the script writer gets it. */
+export type MentorReel = { hook?: string; topic?: string; format?: string; structure?: string; seconds?: number; trial?: boolean; metric?: string; why?: string };
+export function mentorConcept(reel: MentorReel): string {
+  const line = (label: string, value?: string) => (value?.trim() ? `${label}: ${value.trim()}` : '');
+  return [
+    'A reel from this week\'s plan by the account\'s growth mentor (built from its Instagram insights).',
+    line('Topic', reel.topic), line('Opening line to start with (keep its idea and number; polish the words)', reel.hook),
+    line('Format', reel.format), line('Structure', reel.structure),
+    reel.trial ? 'It goes out as a trial reel (shown to non-followers first), so it must work for people who do not know the account.' : '',
+    line('It should improve', reel.metric), line('Why this reel', reel.why),
+  ].filter(Boolean).join('\n').slice(0, 3000);
 }
