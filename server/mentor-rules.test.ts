@@ -36,4 +36,7 @@ test('mentor token: made once, kept, compared safely; concept carries the plan',
   assert.ok(mentorTokenMatches(a, a)); assert.ok(!mentorTokenMatches(a, `${a}x`)); assert.ok(!mentorTokenMatches('', '')); assert.ok(!mentorTokenMatches(a, undefined));
   const c = mentorConcept({ hook: 'Staff resign ചെയ്ത ദിവസം', seconds: 60, trial: true, metric: 'follows_per_1k' });
   assert.match(c, /Opening line[\s\S]*Staff resign/); assert.match(c, /trial reel/);
+  assert.doesNotMatch(c, /proven reel/);
+  const viral = mentorConcept({ hook: 'x', inspiration: "@dr.a's reel, 12x their usual plays. Hook: says \"3 mistakes\"" });
+  assert.match(viral, /proven reel in this niche[\s\S]*never copy[\s\S]*12x their usual/);
 });

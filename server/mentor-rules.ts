@@ -51,7 +51,7 @@ export function mentorTokenMatches(expected: string, given: unknown): boolean {
 }
 
 /** The brief for one planned reel, as the script writer gets it. */
-export type MentorReel = { hook?: string; topic?: string; format?: string; structure?: string; seconds?: number; trial?: boolean; metric?: string; why?: string };
+export type MentorReel = { hook?: string; topic?: string; format?: string; structure?: string; seconds?: number; trial?: boolean; metric?: string; why?: string; inspiration?: string };
 export function mentorConcept(reel: MentorReel): string {
   const line = (label: string, value?: string) => (value?.trim() ? `${label}: ${value.trim()}` : '');
   return [
@@ -60,5 +60,6 @@ export function mentorConcept(reel: MentorReel): string {
     line('Format', reel.format), line('Structure', reel.structure),
     reel.trial ? 'It goes out as a trial reel (shown to non-followers first), so it must work for people who do not know the account.' : '',
     line('It should improve', reel.metric), line('Why this reel', reel.why),
+    line('A proven reel in this niche that it adapts (borrow the pattern: hook promise, format, pacing; never copy its words or claim its results)', reel.inspiration),
   ].filter(Boolean).join('\n').slice(0, 3000);
 }
