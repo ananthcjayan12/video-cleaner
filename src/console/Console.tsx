@@ -698,7 +698,7 @@ function ModalAccountsCard({ act }: { act: (work: () => Promise<string>) => Prom
         <input type="password" value={tokenSecret} onChange={(e) => setTokenSecret(e.target.value)} placeholder="Token secret as-…" autoComplete="off" aria-label="Modal token secret" />
         <button type="button" className="oc-btn primary small" disabled={adding || !name.trim() || !tokenId.trim() || !tokenSecret.trim()} onClick={add}>{adding ? 'Adding…' : 'Add account'}</button>
       </div>
-      <small className="oc-muted">Token: modal.com → Settings → API Tokens → New Token. The secret is shown once; it stays on this server. "This month" is Modal's own bill: used = everything metered, free = the monthly credits it used up, card = what the card pays. <button type="button" className="oc-link" disabled={spendBusy} onClick={() => loadSpend(true)}>{spendBusy ? 'Reading Modal…' : 'Read again'}</button></small>
+      <small className="oc-muted">Token: modal.com → Settings → API Tokens → New Token. The secret is shown once; it stays on this server. "This month" is Modal's own bill: used = everything metered this month; below it, how much of that the free monthly credits covered (Modal gives $30 a month on the free Starter plan, so $0.03 covered means about $29.97 is left) and how much goes on the card. <button type="button" className="oc-link" disabled={spendBusy} onClick={() => loadSpend(true)}>{spendBusy ? 'Reading Modal…' : 'Read again'}</button></small>
     </section>
   );
 }
@@ -706,7 +706,7 @@ function SpendCell({ spend, loading }: { spend?: ModalSpend; loading: boolean })
   if (loading) return <span className="oc-muted">…</span>;
   if (!spend || spend.error || spend.meteredUsd === undefined) return <span className="oc-muted" title={spend?.error}>—</span>;
   const usd = (n = 0) => `$${n.toFixed(2)}`;
-  return <span title={`${inr(spend.meteredUsd)} used this month`}><b>{usd(spend.meteredUsd)}</b> used<small className="oc-muted" style={{ display: 'block' }}>{usd(spend.creditsUsd)} free · {usd(spend.billedUsd)} card</small></span>;
+  return <span title={`${inr(spend.meteredUsd)} used this month`}><b>{usd(spend.meteredUsd)}</b> used<small className="oc-muted" style={{ display: 'block' }}>{usd(spend.creditsUsd)} covered by free credits · {usd(spend.billedUsd)} on card</small></span>;
 }
 const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const ENGINE_PROVIDERS = ['claude-cli', 'codex-cli', 'agy-cli', 'anthropic', 'openai', 'gemini'];
