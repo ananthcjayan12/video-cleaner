@@ -86,14 +86,14 @@ def chip(fonts, text, s, fill, color):
 
 # ---- subtitles: one picture per word said (said words full colour, the rest dimmed), like the glass captions ----
 
-STYLES = {
-    # rounded heavy yellow with a dark outline (the owner's reference reel)
-    "overlap": {"font": "BalooChettan2.ttf", "size": 100, "weight": 800, "stroke": 12, "fill": YELLOW, "key": YELLOW, "outline": (48, 24, 0, 255), "shadow": True},
-    # white with a black outline, English words yellow and bigger
-    "editorial": {"font": "AnekMalayalam-VF.ttf", "size": 90, "weight": 800, "stroke": 10, "fill": WHITE, "key": YELLOW, "keyScale": 1.18, "outline": (0, 0, 0, 255)},
-    # white on a dark rounded pill, English words yellow
-    "cinematic": {"font": "AnekMalayalam-VF.ttf", "size": 74, "weight": 700, "stroke": 0, "fill": WHITE, "key": YELLOW, "pill": True},
-}
+# One look for every design (owner, 2026-12-11, from Dr. Salima's reel): hand-drawn Chilanka for Malayalam, round
+# Comfortaa Bold for English, white with English words in gold, no outline, a soft dark shadow. Both fonts are thin, so
+# each word is thickened with a stroke in its own colour ("thicken" x size).
+GOLD = (247, 194, 46, 255)
+CAPTION = {"font": "Chilanka-Regular.ttf", "weight": None, "thicken": 0.025,
+           "latinFont": "Comfortaa-VF.ttf", "latinWeight": 700, "latinThicken": 0.03,
+           "size": 96, "fill": WHITE, "key": GOLD, "shadow": True}
+STYLES = {"overlap": CAPTION, "editorial": CAPTION, "cinematic": CAPTION}
 
 
 def lines_of(words, fonts, st, s, max_w):
@@ -101,14 +101,16 @@ def lines_of(words, fonts, st, s, max_w):
     for shrink in (1.0, 0.9, 0.8, 0.72, 0.64):
         base = round(st["size"] * s * shrink)
         f = fonts.get(st["font"], base, st["weight"])
-        fk = fonts.get(st["font"], round(base * st.get("keyScale", 1.0)), st["weight"])
+        fk = fonts.get(st["latinFont"], base, st["latinWeight"])
         d = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
         gap = round(base * 0.26)
         items = []
         for w in words:
-            ff = fk if LATIN.search(w["text"]) else f
-            box = d.textbbox((0, 0), w["text"], font=ff, stroke_width=round(st["stroke"] * s * shrink))
-            items.append((w, ff, box[2] - box[0], box))
+            latin = bool(LATIN.search(w["text"]))
+            ff = fk if latin else f
+            stroke = max(1, round(base * (st["latinThicken"] if latin else st["thicken"])))
+            box = d.textbbox((0, 0), w["text"], font=ff, stroke_width=stroke)
+            items.append((w, ff, box[2] - box[0], box, stroke))
         lines, line, used = [], [], 0
         for it in items:
             if line and used + gap + it[2] > max_w:
@@ -119,14 +121,15 @@ def lines_of(words, fonts, st, s, max_w):
         if line:
             lines.append(line)
         if len(lines) <= 2:
-            return lines, gap, base, round(st["stroke"] * s * shrink)
-    return lines[:2], gap, base, round(st["stroke"] * s * 0.64)
+            return lines, gap, base
+    return lines[:2], gap, base
 
 
 def subtitle_states(words, fonts, design, s, panel_w, out, prefix):
     """One transparent picture per word said; returns (pictures, width, height)."""
     st = STYLES[design]
-    lines, gap, base, stroke = lines_of(words, fonts, st, s, int(panel_w * 0.86))
+    lines, gap, base = lines_of(words, fonts, st, s, int(panel_w * 0.86))
+    stroke = max(it[4] for line in lines for it in line)
     line_h = round(base * 1.32)
     pad_x, pad_y = round(base * 0.7), round(base * 0.38)
     text_w = max(sum(it[2] for it in line) + gap * (len(line) - 1) for line in lines)
@@ -137,8 +140,6 @@ def subtitle_states(words, fonts, design, s, panel_w, out, prefix):
     for said in range(len(flat)):
         img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        if st.get("pill"):
-            d.rounded_rectangle((0, 0, width - 1, height - 1), min(height // 2, round(base * 0.9)), fill=(12, 12, 12, 215))
         if st.get("shadow"):
             sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
         y = pad_y + stroke + 10
@@ -146,20 +147,20 @@ def subtitle_states(words, fonts, design, s, panel_w, out, prefix):
         for line in lines:
             lw = sum(it[2] for it in line) + gap * (len(line) - 1)
             x = (width - lw) / 2
-            for w, ff, wd, box in line:
+            for w, ff, wd, box, ws in line:
                 key = bool(LATIN.search(w["text"]))
                 color = st["key"] if key else st["fill"]
                 if n > said:
                     color = color[:3] + (140,)
                 ty = y + (line_h - (box[3] - box[1])) / 2 - box[1]
                 if st.get("shadow"):
-                    ImageDraw.Draw(sh).text((x - box[0], ty + 7 * s), w["text"], font=ff, fill=(0, 0, 0, 130), stroke_width=stroke, stroke_fill=(0, 0, 0, 130))
-                d.text((x - box[0], ty), w["text"], font=ff, fill=color, stroke_width=stroke, stroke_fill=st.get("outline", (0, 0, 0, 255)))
+                    ImageDraw.Draw(sh).text((x - box[0], ty + base * 0.06), w["text"], font=ff, fill=(0, 0, 0, 160), stroke_width=ws, stroke_fill=(0, 0, 0, 160))
+                d.text((x - box[0], ty), w["text"], font=ff, fill=color, stroke_width=ws, stroke_fill=color)
                 x += wd + gap
                 n += 1
             y += line_h
         if st.get("shadow"):
-            sh = sh.filter(ImageFilter.GaussianBlur(6 * s))
+            sh = sh.filter(ImageFilter.GaussianBlur(7 * s))
             sh.alpha_composite(img)
             img = sh
         path = out / f"{prefix}-sub-{said:02d}.png"

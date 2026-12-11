@@ -40,7 +40,13 @@ DEFAULT_PROMPT = (
 # Motion controls (lower = calmer face). audio_scale drives how strongly the voice moves the face.
 AUDIO_SCALE = 0.8
 AUDIO_CFG = 0.8            # audio guidance (workflow default 1.0); lower = less over-expressive face
-SMOOTH_TRANSIENTS = True   # soften sudden loud moments that make the face jump
+SMOOTH_TRANSIENTS = False  # off (owner, 2026-12-11, setting B): its low-pass hides the consonants the lips follow
+NATURAL_AUDIO_CFG = 2.0    # audio guidance for the natural face: InfiniteTalk's value with a speed LoRA (setting B)
+# Setting B (owner, 2026-12-11), from the InfiniteTalk, lightx2v and WanVideoWrapper research, over Kijai's example:
+# LCM, 4 steps, shift 5, which is what the lightx2v LoRA was distilled for. dpm++_sde at shift 11 smoothed the skin
+# and let the face drift. sdpa replaces sageattention 1.0.6, which has a bug that weakens the start image. colormatch
+# keeps the skin tone on the photo. Experiments pass --tweaks on top of these.
+LIVE_TWEAKS = {"attention": "sdpa", "scheduler": "lcm", "steps": 4, "shift": 5, "colormatch": "mkl"}
 CALM_NEGATIVE = ("exaggerated facial expressions, grimacing, raised eyebrows, wide open mouth, "
                  "head bobbing, fast head movement, overacting, ")
 # ----------------------------------------------------------------------------------
@@ -241,7 +247,8 @@ class Renderer:
     @modal.method()
     def render(self, workflow: dict, image_name: str, image_bytes: bytes,
                audio_name: str, audio_bytes: bytes, prompt: str, width: int, height: int,
-               audio_scale: float = AUDIO_SCALE, smooth: bool = SMOOTH_TRANSIENTS, natural: bool = True) -> bytes:
+               audio_scale: float = AUDIO_SCALE, smooth: bool = SMOOTH_TRANSIENTS, natural: bool = True,
+               tweaks: dict | None = None) -> bytes:
         import requests
 
         inp = pathlib.Path(f"{COMFY}/input")
@@ -266,7 +273,7 @@ class Renderer:
                     ins["negative_prompt"] = CALM_NEGATIVE + ins.get("negative_prompt", "")
             elif ct == "MultiTalkWav2VecEmbeds":
                 ins["audio_scale"] = audio_scale
-                ins["audio_cfg_scale"] = 1.0 if natural else AUDIO_CFG
+                ins["audio_cfg_scale"] = NATURAL_AUDIO_CFG if natural else AUDIO_CFG
                 ins["smooth_transients"] = smooth
             elif ct == "INTConstant" and title == "Width":
                 ins["value"] = width
@@ -278,6 +285,7 @@ class Renderer:
                 ins["save_output"] = True
                 ins["filename_prefix"] = prefix
 
+        _apply_tweaks(wf, {**LIVE_TWEAKS, **(tweaks or {})})
         r = requests.post("http://127.0.0.1:8188/prompt",
                           json={"prompt": wf, "client_id": prefix}, timeout=30)
         if not r.ok:
@@ -303,6 +311,31 @@ class Renderer:
         return (with_audio or vids)[-1].read_bytes()
 
 
+def _apply_tweaks(wf: dict, tweaks: dict):
+    """Settings over the exported workflow: LIVE_TWEAKS always, then a test's --tweaks.
+    keys: attention, scheduler, steps, shift, cfg, audio_cfg, smooth, colormatch, lora_strength, no_lora."""
+    for node in wf.values():
+        ct, ins = node.get("class_type"), node.get("inputs", {})
+        if ct == "WanVideoModelLoader":
+            if "attention" in tweaks:
+                ins["attention_mode"] = tweaks["attention"]
+            if tweaks.get("no_lora"):
+                ins.pop("lora", None)
+        elif ct == "WanVideoSampler":
+            for key in ("scheduler", "steps", "shift", "cfg"):
+                if key in tweaks:
+                    ins[key] = tweaks[key]
+        elif ct == "MultiTalkWav2VecEmbeds":
+            if "audio_cfg" in tweaks:
+                ins["audio_cfg_scale"] = tweaks["audio_cfg"]
+            if "smooth" in tweaks:
+                ins["smooth_transients"] = bool(tweaks["smooth"])
+        elif ct == "WanVideoImageToVideoMultiTalk" and "colormatch" in tweaks:
+            ins["colormatch"] = tweaks["colormatch"]
+        elif ct == "WanVideoLoraSelect" and "lora_strength" in tweaks:
+            ins["strength"] = tweaks["lora_strength"]
+
+
 def _trim_to_audio(video: pathlib.Path, audio: pathlib.Path):
     """The model renders in fixed-size chunks, so videos run ~2 s past the audio. Cut them to the audio length."""
     import shutil
@@ -324,7 +357,8 @@ def _trim_to_audio(video: pathlib.Path, audio: pathlib.Path):
 def batch(image: str, audio_dir: str, out_dir: str = "renders",
           workflow: str = "workflow_api.json", prompt: str = DEFAULT_PROMPT,
           width: int = 480, height: int = 832,
-          audio_scale: float = AUDIO_SCALE, smooth: bool = SMOOTH_TRANSIENTS, natural: bool = True):
+          audio_scale: float = AUDIO_SCALE, smooth: bool = SMOOTH_TRANSIENTS, natural: bool = True,
+          tweaks: str = "", gpu: str = "", timeout: int = 0):
     wf = json.loads(pathlib.Path(workflow).read_text())
     if "nodes" in wf:
         raise SystemExit("That's the normal workflow file. In ComfyUI use Workflow > Export (API) instead.")
@@ -341,9 +375,13 @@ def batch(image: str, audio_dir: str, out_dir: str = "renders",
     print(f"{len(clips)} clips, {len(clips) - len(todo)} already rendered, {len(todo)} to go on {GPU}")
 
     print(f"audio_scale={audio_scale} smooth_transients={smooth}")
-    args = [(wf, img.name, img.read_bytes(), c.name, c.read_bytes(), prompt, width, height, audio_scale, smooth, natural)
+    extra = json.loads(tweaks) if tweaks else None
+    if extra:
+        print(f"tweaks={extra}")
+    args = [(wf, img.name, img.read_bytes(), c.name, c.read_bytes(), prompt, width, height, audio_scale, smooth, natural, extra)
             for c in todo]
-    renderer = Renderer()
+    options = {**({"gpu": gpu} if gpu else {}), **({"timeout": timeout} if timeout else {})}
+    renderer = (Renderer.with_options(**options) if options else Renderer)()
     for clip, video in zip(todo, renderer.render.starmap(args, return_exceptions=True)):
         if isinstance(video, Exception):
             print(f"✗ {clip.name}: {video}")

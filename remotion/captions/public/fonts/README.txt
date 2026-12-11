@@ -11,3 +11,5 @@ NotoSansMono-ExtraBold.ttf: Noto Sans Mono by Google, SIL Open Font License 1.1 
 - Baloo Chettan 2 (Ek Type)         https://github.com/google/fonts/tree/main/ofl/baloochettan2   (clinic brand themes)
 - Dancing Script (Pablo Impallari)   https://github.com/google/fonts/tree/main/ofl/dancingscript  (clinic brand taglines)
 - Noto Serif Display Italic + Noto Serif Malayalam Medium (Google), SIL Open Font License 1.1 (hybrid reel statement lines)
+- Chilanka (Santhosh Thottingal, SMC) https://github.com/google/fonts/tree/main/ofl/chilanka   (split face-beat captions, Malayalam)
+- Comfortaa (Johan Aakerlund)         https://github.com/google/fonts/tree/main/ofl/comfortaa  (split face-beat captions, English)

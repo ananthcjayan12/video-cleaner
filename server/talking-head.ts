@@ -13,8 +13,11 @@ import { cpuWork } from './governor.js';
  * pipeline (audio cleaning, B-roll, motion graphics, music bed, SFX library, captions, cover).
  */
 
+// A plain caption, not a list of expressions (owner, 2026-12-11, setting B): asking for smiles, expressive eyebrows and
+// nods made the face over-act, and InfiniteTalk smiles too much already (InfiniteTalk #107). Its authors use captions
+// like "the man is talking".
 export const DEFAULT_TALKING_HEAD_PROMPT =
-  'A young Malayali tech creator with black rectangular glasses, a short beard and a black t-shirt, talking naturally and energetically to the camera like a real Instagram creator, natural blinking, expressive eyebrows, small natural head nods and tilts, relaxed shoulders breathing, natural lip and jaw movement, dark warm studio with amber tube lights, realistic skin texture, real video footage';
+  'A young Indian man with black rectangular glasses, a short beard and a black t-shirt is talking to the camera in a dark studio with warm amber lights.';
 
 const IMAGE_EXT = /\.(png|jpe?g|webp)$/i;
 
@@ -210,6 +213,61 @@ async function addGrain(ffmpegBin: string, file: string, strength: number) {
   await fs.rename(temp, file);
 }
 
+/** InfiniteTalk always draws one 81-frame window (3.24 s at 25 fps); a longer audio starts a second one. */
+export const FACE_WINDOW_SEC = 3.24;
+
+/**
+ * Where a face moment's audio window sits in the narration (owner, 2026-12-11, setting B). A short moment gets the real
+ * speech around it, up to one full window, so the model never fills the rest with silence: faces drift in trailing
+ * silence (InfiniteTalk #146), and the face is already mid-speech when the moment starts. pre is where the moment
+ * starts inside the window. A moment longer than a window is used as it is.
+ */
+export function faceWindow(start: number, end: number, total: number) {
+  const length = end - start;
+  if (length >= FACE_WINDOW_SEC || !(total > 0)) return { start, end, pre: 0 };
+  const spare = FACE_WINDOW_SEC - length;
+  let from = Math.max(0, start - spare / 2);
+  let to = from + FACE_WINDOW_SEC;
+  if (to > total) { to = total; from = Math.max(0, to - FACE_WINDOW_SEC); }
+  return { start: from, end: to, pre: start - from };
+}
+
+async function ffmpegRun(ffmpegBin: string, args: string[], what: string) {
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', ...args]);
+    let err = ''; child.stderr.on('data', (chunk) => { err += chunk.toString(); });
+    child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg could not ${what}: ${err.slice(-300)}`))));
+  });
+}
+
+/** The narration's length, read from a full decode, so it works for any input ffmpeg reads. */
+async function narrationSeconds(ffmpegBin: string, narration: string) {
+  return new Promise<number>((resolve) => {
+    const child = spawn(ffmpegBin, ['-hide_banner', '-i', narration, '-map', '0:a:0', '-f', 'null', '-']);
+    let err = ''; child.stderr.on('data', (chunk) => { err += chunk.toString(); });
+    child.on('error', () => resolve(0));
+    child.on('close', () => {
+      const times = [...err.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]));
+      resolve(times.length ? times[times.length - 1] : 0);
+    });
+  });
+}
+
+/** Cuts the face moment's audio window from the narration (16 kHz mono, as InfiniteTalk's wav2vec reads it). */
+async function cutFaceWindow(ffmpegBin: string, narration: string, total: number, slice: { id: string; start: number; end: number }, audio: string) {
+  const win = faceWindow(slice.start, slice.end, total);
+  await ffmpegRun(ffmpegBin, ['-ss', win.start.toFixed(3), '-to', win.end.toFixed(3), '-i', narration, '-ac', '1', '-ar', '16000', audio], `cut ${slice.id}`);
+  return win;
+}
+
+/** The face moment out of its window render, frame-exact (re-encoded), with its sound. */
+async function cutFaceMoment(ffmpegBin: string, full: string, pre: number, length: number, outPath: string) {
+  if (pre <= 0.001) { await fs.rename(full, outPath); return; }
+  const temp = outPath.replace(/\.mp4$/, '.cut.mp4');
+  await ffmpegRun(ffmpegBin, ['-i', full, '-ss', pre.toFixed(3), '-t', (length + 0.2).toFixed(3), '-c:v', 'libx264', '-crf', '16', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', temp], 'cut the face moment');
+  await fs.rename(temp, outPath);
+}
+
 export async function renderTalkingSlices(options: {
   ffmpegBin: string; lookPath: string; narration: string; outDir: string;
   slices: Array<{ id: string; start: number; end: number }>;
@@ -218,17 +276,18 @@ export async function renderTalkingSlices(options: {
   await fs.mkdir(options.outDir, { recursive: true });
   const prompt = options.prompt ?? await lookPrompt(options.lookPath);
   const motion = await lookMotion(options.lookPath);
+  const total = await narrationSeconds(options.ffmpegBin, options.narration);
   const results = await Promise.all(options.slices.map(async (slice) => {
     const outPath = path.join(options.outDir, `${slice.id}.mp4`);
     if (await fs.stat(outPath).then((stat) => stat.size > 20_000, () => false)) return { ...slice, file: outPath }; // made before a restart
     const audio = path.join(options.outDir, `${slice.id}.wav`);
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(options.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-ss', slice.start.toFixed(3), '-to', slice.end.toFixed(3), '-i', options.narration, '-ac', '1', '-ar', '16000', audio]);
-      child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg could not cut ${slice.id}`))));
-    });
+    const win = await cutFaceWindow(options.ffmpegBin, options.narration, total, slice, audio);
+    const full = path.join(options.outDir, `${slice.id}.window.mp4`);
     try {
-      await generateTalkingHead({ lookPath: options.lookPath, audioPath: audio, outPath, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, width: motion.width, height: motion.height, signal: options.signal,
+      await generateTalkingHead({ lookPath: options.lookPath, audioPath: audio, outPath: full, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, width: motion.width, height: motion.height, signal: options.signal,
         onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } });
+      await cutFaceMoment(options.ffmpegBin, full, win.pre, slice.end - slice.start, outPath);
+      await fs.rm(full, { force: true });
       if (motion.grain) await addGrain(options.ffmpegBin, outPath, motion.grain).catch((error) => console.error(`[talking head] ${slice.id} kept without grain:`, error instanceof Error ? error.message : error));
       return { ...slice, file: outPath };
     } catch (error) {
