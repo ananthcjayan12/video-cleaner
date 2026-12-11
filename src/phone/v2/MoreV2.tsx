@@ -123,6 +123,11 @@ export function ThumbPage({ id, initial, onBack, onChange, onToast }: { id: stri
     const timer = window.setTimeout(() => void api.stickThumbnailState(id).then((d) => { if (d.thumbnail) setThumb(d.thumbnail); }).catch(() => undefined), 4000);
     return () => window.clearTimeout(timer);
   }, [thumb, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Camera reels: the photo is made from a frame of her video; another frame makes it again (Codex, a minute or two).
+  const frames = thumb.frames;
+  const [photo, setPhoto] = useState(false);
+  const reshoot = (frame: number) => void api.stickThumbnailFrame(id, frame)
+    .then(({ thumbnail: next }) => { setThumb({ ...next, frames }); setPhoto(false); }).catch((err) => onToast(errorText(err)));
   const write = () => void api.stickThumbnail(id, notes.trim() || undefined)
     .then(({ thumbnail: next }) => { setThumb(next); setNotes(''); setChanging(false); setFresh(false); }).catch((err) => onToast(errorText(err)));
   const draw = () => {
@@ -144,7 +149,7 @@ export function ThumbPage({ id, initial, onBack, onChange, onToast }: { id: stri
     <div className="ui-content">
       <Title title="Thumbnail" help="A separate image (it is not in the video): pick it as the cover when you post the reel." />
       {thumb.state === 'none' && <Button kind="primary" block onClick={write}>Make the thumbnail</Button>}
-      {thumb.state === 'writing' && <Notice><p><Spinner /> Writing the headline and checking the Malayalam (two AI passes), then Codex draws the side icons… a minute or two.</p></Notice>}
+      {thumb.state === 'writing' && <Notice><p><Spinner /> {thumb.step === 'photo' ? 'Making the photo from your video in the same style as your other covers… a minute or two.' : frames ? 'Writing the headline and checking the Malayalam (two AI passes), then the photo is made from your video… a minute or two.' : 'Writing the headline and checking the Malayalam (two AI passes), then Codex draws the side icons… a minute or two.'}</p></Notice>}
       {thumb.error && thumb.state !== 'writing' && <Notice tone="error" action={!thumb.url ? <Button small kind="secondary" onClick={write}>Try again</Button> : undefined}>{thumb.error}</Notice>}
       {thumb.url && <img className={cx('ui-thumb', (options || setting) && 'is-dim')} src={`${thumb.url}?inline=1`} alt="Reel thumbnail" />}
       {thumb.url && thumb.state !== 'writing' && !options && <>
@@ -154,10 +159,17 @@ export function ThumbPage({ id, initial, onBack, onChange, onToast }: { id: stri
         <div className="ui-actions">
           {thumb.plan && <Button kind="secondary" onClick={startChange}>Change the headline</Button>}
           <Button kind="secondary" icon="sparkle" onClick={() => setFresh(!fresh)}>New thumbnail</Button>
+          {frames && <Button kind="secondary" icon="camera" onClick={() => setPhoto(!photo)}>Another photo</Button>}
         </div>
+        {photo && frames && <Section title="MAKE THE PHOTO FROM">
+          <div className="ui-frames">{frames.map((url, n) => (
+            <button key={url} type="button" className={cx(thumb.frame === n && 'is-on')} aria-pressed={thumb.frame === n} aria-label={`Frame ${n + 1}`} onClick={() => reshoot(n)}><img src={url} alt="" loading="lazy" /></button>
+          ))}</div>
+          <p className="ui-sheet-help">Pick a moment of your video. AI makes it into the cover photo, in the same style as your other covers; the headline stays.</p>
+        </Section>}
         {fresh && <div className="ui-field"><label htmlFor={`${ids}-notes`}>What you want (optional)</label>
           <textarea id={`${ids}-notes`} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Say it replaces Tally. Use the pointing photo." />
-          <small>New headlines, a new photo pose and the label, written again from the reel (about two minutes).</small>
+          <small>{frames ? 'New headlines and the label, written again from the reel; the photo stays (Another photo changes it).' : 'New headlines, a new photo pose and the label, written again from the reel (about two minutes).'}</small>
           <Button kind="primary" block onClick={write}>Make a new thumbnail</Button></div>}
       </>}
       {options && <>

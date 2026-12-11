@@ -358,6 +358,21 @@ export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_PO
   ].join('\n'),
 };
 /** Where a persona's pose set lives (outside the repo: photos of a real person). */
+/**
+ * Camera reels (owner, 2026-12-11: "else our feed becomes uneven"): the cover photo is a frame of the reel's own video,
+ * re-shot by AI in the look of the pose set (same person, clothes and pose; cleaner place and light), then the same
+ * headline design. Its pose id starts with CAMERA_POSE and the photo lives in the reel's folder.
+ */
+export const CAMERA_POSE = 'cam-';
+export const cameraPoseChoice = (persona: ThumbPersona): JithuPose => ({ id: 'camera', label: `a frame of ${persona.name}'s own video for this reel (the only photo)`, pose: '' });
+export function cameraPosePrompt(persona: ThumbPersona) {
+  return [
+    `Re-make the attached photo (a still from ${persona.name}'s own phone video) as a photorealistic cinematic portrait for an Instagram Reel cover.`,
+    'KEEP EXACTLY from the attached photo: the face (same face shape, skin tone, hair, any bindi, glasses or beard), the clothes and jewellery, the pose, the hands and the expression. Do not beautify, slim, age or change the person; it must be clearly the same person in the same moment. Mouth closed.',
+    'CHANGE ONLY the photography: SETTING AND LIGHT: the same place as in the attached photo, tidied and made more cinematic. A soft key light camera-left, clean and fresh. Background soft and out of focus, a little darker than the face; colour natural with warm skin, rich blacks, no blown highlights, no haze, no neon colours. Remove any phone held in the hands and any clip-on microphone.',
+    persona.frame ?? '',
+  ].filter(Boolean).join('\n');
+}
 export const personaPoseDir = (persona: ThumbPersona) => path.join(os.homedir(), '.video-cleaner', 'stick-studio', 'poses', persona.id);
 
 const badgeLine = (persona: ThumbPersona) => persona.badgeRule ?? 'badge: always an empty string (no label on these thumbnails).';

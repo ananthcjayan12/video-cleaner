@@ -42,3 +42,15 @@ export function keptSeconds(words: ReviewWord[], flags: boolean[]) {
   });
   return total;
 }
+
+/** The kept words as stretches of the recording: a run of kept words is one stretch, split at a long pause (the cut trims those). */
+export function keptParts(words: Array<{ start: number; end: number }>, flags: boolean[], pause = 0.8) {
+  const parts: Array<{ start: number; end: number }> = [];
+  words.forEach((word, i) => {
+    if (!flags[i]) return;
+    const last = parts.at(-1);
+    if (last && flags[i - 1] && word.start - last.end <= pause) last.end = Math.max(last.end, word.end + 0.05);
+    else parts.push({ start: Math.max(0, word.start - 0.05), end: word.end + 0.05 });
+  });
+  return parts;
+}

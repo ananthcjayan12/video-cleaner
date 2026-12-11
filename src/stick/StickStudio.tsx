@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { VoiceNoteButton } from '../phone/DirectorNotes';
 import { api, setStudioAccount, type ReelSource, type StickCaption, type StickPicturesState, type StickThumb, type StickPlanState, type StudioInfo } from '../api';
 import { chooseFiles, uploadAll } from '../device-files';
 import type { StickDraft, StickRender, StickTheme } from '../../server/stick-reel';
@@ -476,6 +477,10 @@ export function StickStudio() {
                 <label className="pr-field">Want changes? Tell the AI
                   <textarea rows={2} value={feedback} maxLength={1500} placeholder="e.g. Stronger hook, shorter, add a line about cost" onChange={(e) => setFeedback(e.target.value)} />
                 </label>
+                {/* Say the changes (owner, 2026-12-11): in any language; what she said is written into the box above. */}
+                <div className="pr-row" style={{ gap: 8, flexWrap: 'wrap', margin: '0 0 8px' }}>
+                  <VoiceNoteButton disabled={Boolean(flow.scriptJobId) || Boolean(busy)} hint="Say what to change, in any language. Tap Stop when done." onText={(text) => setFeedback((now) => [now.trim(), text].filter(Boolean).join('\n').slice(0, 1500))} />
+                </div>
                 <button type="button" className="pr-btn small" disabled={!feedback.trim() || Boolean(flow.scriptJobId) || Boolean(busy)} onClick={() => void writeScript(true)}>
                   {flow.scriptJobId ? 'Rewriting…' : 'Rewrite with these changes'}
                 </button>

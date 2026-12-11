@@ -929,3 +929,9 @@ body:has(.prx) { background: #F5F7F6; }
 /* Reels: the title with Edit at its end. */
 .prx .ui-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s8); }
 .prx .ui-title-row > .ui-btn { margin-top: var(--s4, 4px); }
+
+/* Thumbnail page, camera reels: the reel's frames to make the cover photo from. */
+.prx .ui-frames { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s8); }
+.prx .ui-frames button { padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 9 / 16; cursor: pointer; }
+.prx .ui-frames button.is-on { border-color: var(--teal-dark); }
+.prx .ui-frames img { width: 100%; height: 100%; object-fit: cover; display: block; }

@@ -59,10 +59,12 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
     setSheet(what === 'caption' ? 'cover' : what);
   };
 
+  // The pose thumbnail (her AI reels and, since 2026-12-11, her camera reels) is the cover that is posted.
+  const ownCover = thumb?.url ? `${thumb.url}?inline=1` : undefined;
   const sheets = <>
-    {sheet === 'post' && <PostSheet id={id} posting={posting} cover={pkg?.thumbnailUrl} cap={cap} onClose={() => setSheet('')} onToast={onToast} />}
+    {sheet === 'post' && <PostSheet id={id} posting={posting} cover={ownCover ?? pkg?.thumbnailUrl} cap={cap} onClose={() => setSheet('')} onToast={onToast} />}
     {sheet === 'fix' && <FixSheet id={id} job={job} me={me} text={fixText} onText={setFixText} onClose={() => setSheet('')} onOpen={open} onJob={onJob} onToast={onToast} />}
-    {sheet === 'cover' && <CoverSheet id={id} job={job} cap={cap} onClose={() => setSheet('')} onRemake={remakePackage} onToast={onToast} />}
+    {sheet === 'cover' && <CoverSheet id={id} job={job} cap={cap} ownCover={ownCover} onOwnCover={() => open('thumb')} onClose={() => setSheet('')} onRemake={remakePackage} onToast={onToast} />}
     {sheet === 'guide' && <GuideSheet id={id} state={guide} fileName={fileName} onClose={() => setSheet('')} onToast={onToast} />}
     {sheet === 'speed' && <SpeedSheet id={id} job={job} onJob={reel.setJob} onClose={() => setSheet('')} onToast={onToast} />}
     {sheet === 'redo' && <RedoSheet id={id} job={job} preset={redoFrom} onClose={() => setSheet('')} onJob={onJob} onToast={onToast} />}
@@ -83,7 +85,7 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
   const title = posting.failed ? 'Your reel is ready' : published && !posting.scheduled ? 'Posted' : done ? 'All set!' : 'Your reel is ready';
   const help = [project?.name, job.finalSeconds ? clock(job.finalSeconds) : ''].filter(Boolean).join(' · ');
   // The saved cover; else the list's cover (the owner's thumbnail); else the photo the cover is made from.
-  const poster = pkg?.thumbnailUrl ?? project?.reel?.coverUrl ?? pkg?.frames?.[pkg.frame];
+  const poster = ownCover ?? pkg?.thumbnailUrl ?? project?.reel?.coverUrl ?? pkg?.frames?.[pkg.frame];
   const manual = posting.loaded && !posting.posts.length && (!posting.configured || !posting.ig?.channel || Boolean(project?.postedAt));
   const save = job.downloadUrl ? <SaveFile url={job.downloadUrl} type="video/mp4" label="Save to phone" className="ui-btn secondary" openClassName="ui-btn secondary" onToast={onToast} /> : null;
   const fix = <Button kind="secondary" onClick={() => setSheet('fix')}>Fix something</Button>;
@@ -140,7 +142,7 @@ function ReelVideo({ src, poster, seconds }: { src?: string; poster?: string; se
 }
 
 /** Cover & caption: the cover (change it in the cover editor, save it), and the post caption and hashtags to edit or copy. */
-function CoverSheet({ id, job, cap, onClose, onRemake, onToast }: { id: string; job: AutoJob; cap: Caption; onClose: () => void; onRemake: () => void; onToast: (text: string) => void }) {
+function CoverSheet({ id, job, cap, ownCover, onOwnCover, onClose, onRemake, onToast }: { id: string; job: AutoJob; cap: Caption; ownCover?: string; onOwnCover: () => void; onClose: () => void; onRemake: () => void; onToast: (text: string) => void }) {
   const pkg = job.package;
   const close = () => { void cap.save().catch(() => undefined); onClose(); };
   return <Sheet title="Cover & caption" onClose={close} footer={cap.ready ? <>
@@ -150,7 +152,11 @@ function CoverSheet({ id, job, cap, onClose, onRemake, onToast }: { id: string; 
     {pkg?.state === 'running' && <Notice><p><Spinner /> Making the cover and caption… about a minute. You can close this.</p></Notice>}
     {pkg?.state === 'failed' && <Notice tone="error" action={<Button small kind="secondary" onClick={onRemake}>Try again</Button>}>The cover and caption could not be made.</Notice>}
     {!pkg && <Notice action={<Button small kind="secondary" onClick={onRemake}>Make them</Button>}>This reel has no cover and post caption yet.</Notice>}
-    {pkg && pkg.state !== 'running' && <div className="ui-split">
+    {ownCover && <div className="ui-split">
+      <figure className="ui-media is-m"><img src={ownCover} alt="Reel cover" /></figure>
+      <div><Button kind="secondary" block onClick={onOwnCover}>Change cover</Button></div>
+    </div>}
+    {pkg && pkg.state !== 'running' && !ownCover && <div className="ui-split">
       {pkg.thumbnailUrl && <figure className="ui-media is-m"><img src={pkg.thumbnailUrl} alt="Reel cover" /></figure>}
       <div>
         <Button kind="secondary" block onClick={() => { void cap.save().catch(() => undefined); go(`cover-${id}`); }}>Change cover</Button>

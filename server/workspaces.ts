@@ -203,6 +203,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
     || (/^\/auto\/(feedback|feedback\/apply|scenes\/redo)$/.test(rest) && method === 'POST') // "Tell us what to change", "Redo scenes" (the server checks the account's redo switch)
     || (/^\/auto\/scenes(\/[a-z0-9-]+\/thumb)?$/i.test(rest) && method === 'GET')
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
+    || (rest === '/auto/review-audio' && method === 'GET') // "Hear the cut" on Check what stays
     || (/^\/(instagram|youtube)$/.test(rest) && (method === 'GET' || method === 'POST')) || (/^\/(instagram|youtube)\/cancel$/.test(rest) && method === 'POST')
     || (/^\/exports\/[^/]+$/.test(rest) && method === 'GET')
     || (rest === '/guide.pdf' && method === 'GET')

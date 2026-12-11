@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_FACE_STYLE, FaceStyleFields, faceStyleBody, type FaceStyle } from './FaceStyle';
-import { api, type AutoJob, type AutoReview, type FeedbackPlan, type Me, type ReelLook, type ReelScene, type SceneAction, type StickThumb } from '../api';
+import { api, type AutoJob, type AutoReview, type FeedbackPlan, type Me, type ReelLook, type ReelScene, type ReviewWord, type SceneAction, type StickThumb } from '../api';
 import type { ListedReel } from '../../server/reel-list';
 import { SharePanel } from './SharePanel';
-import { flagsToRanges, keepFlags, keptSeconds, sentences } from '../review';
+import { flagsToRanges, keepFlags, keptParts, keptSeconds, sentences } from '../review';
 import { ClipOrder, clipStarts } from '../ClipOrder';
 import { CostLine } from '../Accounts';
 import { go } from './PhoneApp';
@@ -319,6 +319,7 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
         </div>
       ))}
       <ClipOrder projectId={id} review={review} compact />
+      <ListenToCut id={id} words={review.words} flags={flags} />
       <div className="pr-card">
         <div className="pr-chips" role="group" aria-label="Tap removes">
           <button type="button" className={`pr-chip${byWord ? '' : ' on'}`} aria-pressed={!byWord} onClick={() => setByWord(false)}>Sentences</button>
@@ -357,6 +358,52 @@ function ReviewPanel({ id, review, onSent }: { id: string; review: AutoReview; o
       {error && <p className="pr-error">{error}</p>}
       <button type="button" className="pr-btn primary block" disabled={!!sending} onClick={() => void send('continue')}>{sending === 'continue' ? 'Starting…' : 'Make my reel'}</button>
     </>
+  );
+}
+
+/**
+ * "Hear the cut" (owner, 2026-12-11): plays her recording but jumps over every cut word, so she hears how it sounds
+ * before the reel is made. Live: a sentence tapped while it plays changes what plays next. A rough listen (the reel's
+ * cut also evens out pauses and cleans the sound).
+ */
+function ListenToCut({ id, words, flags }: { id: string; words: ReviewWord[]; flags: boolean[] }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false); const [at, setAt] = useState(0); const [error, setError] = useState('');
+  const parts = useMemo(() => keptParts(words, flags), [words, flags]);
+  const partsRef = useRef(parts); partsRef.current = parts;
+  const total = parts.reduce((sum, part) => sum + part.end - part.start, 0);
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    const tick = () => {
+      const el = audio.current; if (!el) return;
+      const list = partsRef.current; const t = el.currentTime;
+      const i = list.findIndex((part) => t < part.end);
+      if (i < 0) { el.pause(); setPlaying(false); setAt(0); return; }
+      if (t < list[i].start - 0.02 && !el.seeking) el.currentTime = list[i].start; // jump over what is cut
+      setAt(list.slice(0, i).reduce((sum, part) => sum + part.end - part.start, 0) + Math.max(0, t - list[i].start));
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing]);
+  function toggle() {
+    const el = audio.current; if (!el) return;
+    if (playing) { el.pause(); setPlaying(false); return; }
+    setError('');
+    if (!at && parts.length) { try { el.currentTime = parts[0].start; } catch { /* set once it loads */ } }
+    void el.play().then(() => setPlaying(true), () => setError('The sound could not be played. Try again.'));
+  }
+  return (
+    <div className="pr-card" style={{ position: 'sticky', top: 0, zIndex: 3, display: 'grid', gap: 6 }}>
+      <div className="pr-row" style={{ alignItems: 'center', gap: 10 }}>
+        <button type="button" className="pr-btn primary small" disabled={!parts.length} onClick={toggle}>{playing ? '❚❚ Pause' : at ? '▶ Play on' : '▶ Hear the cut'}</button>
+        <span className="pr-stat">{clock(at)} / {clock(total)}</span>
+      </div>
+      <small>Plays only what stays. Tap sentences while it plays to hear the change.</small>
+      {error && <small className="pr-error">{error}</small>}
+      <audio ref={audio} src={`/api/projects/${id}/auto/review-audio`} preload="metadata" onEnded={() => { setPlaying(false); setAt(0); }} />
+    </div>
   );
 }
 
