@@ -99,6 +99,7 @@ button:disabled{opacity:.6}.error{color:#B42318;font-size:14px;min-height:20px;m
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
 <button id="b" type="submit">Log in</button><div class="error" id="e" role="alert"></div></form>
 <script>
+try{for(const k of Object.keys(localStorage))if(k.startsWith('pr-cache:'))localStorage.removeItem(k)}catch{}
 const f=document.getElementById('f'),b=document.getElementById('b'),e=document.getElementById('e');
 f.addEventListener('submit',async(ev)=>{ev.preventDefault();b.disabled=true;e.textContent='';
 try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:f.username.value,password:f.password.value})});

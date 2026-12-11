@@ -1,4 +1,5 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
+import { listThumb, thumbWidth } from './list-thumb.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
 import { ensureTalkPhoto, talkPhotoPath, talkPhotoPersona } from './talk-photo.js';
@@ -360,7 +361,21 @@ setTimeout(() => {
   settle(); setInterval(settle, 30 * 60_000).unref();
 }, 2 * 60_000).unref();
 async function saveSettings() { await fs.mkdir(CONFIG_DIR, { recursive: true }); await fs.writeFile(CONFIG_PATH, JSON.stringify(localSettings, null, 2), { mode: 0o600 }); }
-async function detectBinary(name: string) {
+/**
+ * Where a tool is installed, looked up at most every 10 minutes (a minute while missing). Settings are read on almost
+ * every request, and seven `which` runs each time cost ~80 ms and held up every page and picture (2026-12-11).
+ */
+const binaryLookups = new Map<string, { found: Promise<string>; at: number }>();
+function detectBinary(name: string): Promise<string> {
+  const now = Date.now(); const known = binaryLookups.get(name);
+  if (known && now - known.at < 60_000) return known.found;
+  const entry = { found: lookUpBinary(name), at: now };
+  binaryLookups.set(name, entry);
+  // A tool that was found is kept for 10 minutes; one that is missing is looked for again after a minute.
+  void entry.found.then((found) => { if (found && binaryLookups.get(name) === entry) entry.at = now + 9 * 60_000; });
+  return entry.found;
+}
+async function lookUpBinary(name: string) {
   try {
     const { stdout } = await run(process.platform === 'win32' ? 'where' : 'which', [name], undefined, 3000);
     const detected = stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
@@ -1089,6 +1104,9 @@ app.get('/api/projects/:id/exports/:file', route(async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-cache');
   // The size, for the phone to check the whole file arrived (the tunnel may drop Content-Length): src/verifiedFile.ts.
   res.setHeader('X-File-Size', String(stat.size));
+  // ?w=120: a small copy of a cover for the phone's lists (server/list-thumb.ts), not the 1080 px original.
+  const width = req.query.inline ? thumbWidth(req.query.w, name) : 0;
+  if (width) return void res.sendFile(await listThumb(file, stat, width, (await resolvedSettings()).ffmpegBin));
   if (req.query.inline) return void res.sendFile(file); // plays in the page's video player
   res.download(file, name.replace(/^\d{8}-\d{6}-/, ''));
 }));
@@ -5973,5 +5991,14 @@ if (IS_NODE) startNodeAgent({ hubUrl: HUB_URL, token: NODE_TOKEN, roots: localRo
   return { ...await machineInfo(settings.ffmpegBin, REPO_DIR), chatgpt: engines.length > 0, chatgptEngines: engines };
 } });
 warmCaptionRenderer(os.tmpdir());
-if (process.env.NODE_ENV === 'production') { const distDir = path.resolve('dist'); app.use(express.static(distDir)); app.use((_req, res) => res.sendFile(path.join(distDir, 'index.html'))); }
+if (process.env.NODE_ENV === 'production') {
+  const distDir = path.resolve('dist');
+  // Built files under /assets/ carry their content hash in the name, so the phone can keep them for good; the page
+  // itself (index.html) is always checked, so a new build is picked up on the next open (2026-12-11: every open
+  // re-asked for the 1 MB of app code through the tunnel).
+  app.use(express.static(distDir, { setHeaders: (res, file) => {
+    res.setHeader('Cache-Control', file.startsWith(path.join(distDir, 'assets') + path.sep) ? 'private, max-age=31536000, immutable' : 'no-cache');
+  } }));
+  app.use((_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(distDir, 'index.html')); });
+}
 app.listen(PORT, '127.0.0.1', () => { console.log(`Video Cleaner local server: http://127.0.0.1:${PORT} · ${projects.size} local project${projects.size === 1 ? '' : 's'} restored`); });

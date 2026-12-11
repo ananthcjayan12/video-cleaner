@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, connectInstagram, connectYouTube, type Me, type SocialDashboard, type SocialReel } from '../../api';
+import React, { useEffect, useMemo, useState } from 'react';
+import { api, connectInstagram, connectYouTube, type Me, type SocialReel } from '../../api';
 import { compact } from '../SharePanel';
 import { buckets, failed, firstSlot, postedAt, shortDate, slotText, totals, type Range } from '../PostsPage';
 import { Button, Chips, Confirm, Empty, IconTile, List, LoadMore, Media, Notice, Pill, Row, Section, Seg, TopBar } from '../ui/blocks';
 import { IgGlyph, YtGlyph } from '../ui/icons';
-import { errorText, Loading } from './shared';
+import { errorText, Loading, useSocial } from './shared';
 
 /**
  * Posts (E2), and E3 when nothing is connected: the same data and actions as the old Posts tab (PostsPage), built from
@@ -18,8 +18,9 @@ const change = (now?: number | null, before?: number | null) => typeof now === '
 
 export function PostsV2({ me, account, accountButton, onToast }: Props) {
   const owner = me?.role === 'admin';
-  const [data, setData] = useState<SocialDashboard | null>(null);
-  const [error, setError] = useState('');
+  // The last numbers show at once and refresh behind (useSocial), every 2 minutes while Posts is open.
+  const social = useSocial(account, owner, { poll: 120_000 });
+  const { data, error } = social;
   const [range, setRange] = useState<Range>(7);
   const [filter, setFilter] = useState<'all' | 'instagram' | 'youtube' | 'failed'>('all');
   const [busy, setBusy] = useState('');
@@ -27,14 +28,7 @@ export function PostsV2({ me, account, accountButton, onToast }: Props) {
   // Posted reels show 20 at a time; more appear as you scroll (the numbers come in one answer from the posting service).
   const [shownCount, setShown] = useState(PAGE);
   useEffect(() => { setShown(PAGE); }, [account, filter]);
-  // Only the answer for the account on screen counts (a slow answer for the previous account is dropped).
-  const shown = useRef(account); shown.current = account;
-  const load = useCallback(async () => {
-    const asked = account;
-    try { const next = await api.social(owner ? asked : undefined); if (shown.current === asked) { setData(next); setError(''); } }
-    catch (err) { if (shown.current === asked) setError(errorText(err)); }
-  }, [account, owner]);
-  useEffect(() => { setData(null); void load(); const timer = window.setInterval(() => void load(), 120_000); return () => window.clearInterval(timer); }, [load]);
+  const load = social.reload;
 
   const reels = data?.reels ?? [];
   const attention = reels.filter((r) => failed(r.instagram) || failed(r.youtube));

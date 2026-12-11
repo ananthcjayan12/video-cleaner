@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { api, connectInstagram, connectYouTube, type Me, type SocialDashboard, type Workspace } from '../../api';
+import { connectInstagram, connectYouTube, type Me, type Workspace } from '../../api';
 import { LookPreview } from '../LookPreview';
 import { pushState, turnOffPush, turnOnPush, type PushState } from '../notify';
 import { Avatar, Button, IconTile, List, Pill, Ring, Row, Section, Sheet, Title, Toggle, TopBar } from '../ui/blocks';
 import { Icon, IgGlyph, YtGlyph } from '../ui/icons';
-import { credits, errorText, leaveV2, type PlanInfo } from './shared';
+import { credits, errorText, leaveV2, useSocial, type PlanInfo } from './shared';
 import { ShareSheet } from './ShareV2';
 
 /** Me (E4): the account's connections, this month's reels, its look and plan, notifications, and the owner's tools. */
@@ -20,13 +20,8 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
   const owner = me?.role === 'admin';
   const [push, setPush] = useState<PushState | null>(null);
   useEffect(() => { void pushState().then(setPush).catch(() => setPush('unsupported')); }, []);
-  const [social, setSocial] = useState<SocialDashboard | null>(null);
+  const social = useSocial(account, owner).data;
   const [busy, setBusy] = useState('');
-  useEffect(() => {
-    let live = true; setSocial(null);
-    void api.social(owner ? account : undefined).then((data) => { if (live) setSocial(data); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [account, owner]);
   const [lookOpen, setLookOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const canShare = owner || Boolean(me?.workspace?.stickReels);

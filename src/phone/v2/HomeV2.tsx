@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { api, type Idea, type Me, type PlanItem, type SocialDashboard, type Workspace } from '../../api';
+import React, { useState } from 'react';
+import { type Idea, type Me, type PlanItem, type Workspace } from '../../api';
 import type { ListedReel, ReelCounts } from '../../../server/reel-list';
 import { compact } from '../SharePanel';
 import { firstSlot, postedAt, totals } from '../PostsPage';
 import { Button, Hero, HeroLinks, IconTile, List, MiniStat, Notice, Pill, Row, Section, Title } from '../ui/blocks';
-import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval } from './shared';
+import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, useSocial, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval } from './shared';
 
 /**
  * Home (B1), and A6 for an account with no reels yet: the next topic as the one big action, then what needs the user,
@@ -28,12 +28,7 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
   const makingList = useReelList(account, 'making', { limit: 10, version, skip: !counts?.making, poll: counts?.making ? 5000 : 0 });
   const name = workspace?.name ?? '';
   const [busy, setBusy] = useState(false);
-  const [week, setWeek] = useState<SocialDashboard | null>(null);
-  useEffect(() => {
-    let live = true; setWeek(null);
-    void api.social(owner ? account : undefined).then((data) => { if (live) setWeek(data); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [account, owner]);
+  const week = useSocial(account, owner).data;
 
   async function writeIt(info: PlanInfo, item: PlanItem) {
     setBusy(true);

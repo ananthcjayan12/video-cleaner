@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type ContentPlan, type Me, type PlanItem, type VideoType, type Workspace } from '../../api';
+import { api, type ContentPlan, type Me, type PlanItem, type SocialDashboard, type VideoType, type Workspace } from '../../api';
 import { freshReady as freshAt, needsYou as needsAt, reelBucket, type ListedReel, type ReelCounts, type ReelGroup } from '../../../server/reel-list';
 import { Icon } from '../ui/icons';
 import { Avatar, Button, Confirm, IconTile, Media, Pill, Row, type PillStatus } from '../ui/blocks';
+import { cached, remember, shared } from './cache';
 
 /** Shared helpers of the v2 screens (redesign 2026-12). Data and routes are the old app's; only the look is new. */
 export const go = (hash: string) => { window.location.hash = hash; };
@@ -115,10 +116,11 @@ export function useReelList(account: string, group: ReelGroup, { limit = 20, ver
   const key = `${account}|${group}|${limit}`;
   // What is loaded carries the account + group it is for, so rows or counts of another account are never shown
   // (after a switch the list reads as loading until its own first page is in).
-  const [data, setData] = useState<ListData | null>(null);
+  // The list this phone saw last for the same account + group shows at once, and is refreshed straight away.
+  const [data, setData] = useState<ListData | null>(() => cached<ListData>(`reels|${key}`) ?? null);
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  const mine = data?.key === key ? data : null;
+  const mine = data?.key === key ? data : cached<ListData>(`reels|${key}`) ?? null;
   const current = useRef(key); current.current = key;
   const shown = useRef(0); shown.current = mine?.items.length ?? 0;
   const generation = useRef(0); // every reload starts a new one: a "more" page asked before it is dropped (no gaps)
@@ -128,7 +130,8 @@ export function useReelList(account: string, group: ReelGroup, { limit = 20, ver
       // A reload keeps about as many reels on screen as were there (up to one big page).
       const page = await api.reels({ account, group, limit: fresh ? limit : Math.min(50, Math.max(limit, shown.current)) });
       if (current.current !== asked) return;
-      setData({ key: asked, items: page.items, next: page.next, counts: page.counts }); setFailed(null);
+      const next = { key: asked, items: page.items, next: page.next, counts: page.counts };
+      remember(`reels|${asked}`, next); setData(next); setFailed(null);
     } catch (err) { if (current.current === asked) setFailed({ key: asked, text: errorText(err) }); }
   }, [account, group, limit, key]);
   useEffect(() => { if (!skip) void reload(true); }, [reload, skip]);
@@ -160,10 +163,11 @@ export function useReelList(account: string, group: ReelGroup, { limit = 20, ver
  * Same rules as useReelList: answers for another key are never shown, a "more" asked before a reload is dropped.
  */
 export function usePaged<T extends { id: string }, P extends { items: T[]; next?: string }>(key: string, load: (cursor: string | undefined, limit: number) => Promise<P>, { limit = 20, skip = false } = {}) {
-  const [data, setData] = useState<{ key: string; page: P; items: T[] } | null>(null);
+  // Last visit's first page shows at once (this visit only), and is refreshed straight away.
+  const [data, setData] = useState<{ key: string; page: P; items: T[] } | null>(() => cached<{ key: string; page: P; items: T[] }>(`paged|${key}`) ?? null);
   const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  const mine = data?.key === key ? data : null;
+  const mine = data?.key === key ? data : cached<{ key: string; page: P; items: T[] }>(`paged|${key}`) ?? null;
   const current = useRef(key); current.current = key;
   const loader = useRef(load); loader.current = load;
   const shown = useRef(0); shown.current = mine?.items.length ?? 0;
@@ -173,6 +177,7 @@ export function usePaged<T extends { id: string }, P extends { items: T[]; next?
     try {
       const page = await loader.current(undefined, fresh ? limit : Math.min(50, Math.max(limit, shown.current)));
       if (current.current !== asked) return;
+      if (fresh) remember(`paged|${asked}`, { key: asked, page, items: page.items }, { persist: false });
       setData({ key: asked, page, items: page.items }); setFailed(null);
     } catch (err) { if (current.current === asked) setFailed({ key: asked, text: errorText(err) }); }
   }, [key, limit]);
@@ -196,6 +201,33 @@ export function usePaged<T extends { id: string }, P extends { items: T[]; next?
   /** Put a changed row back in place (e.g. after saving its notes) without reloading. */
   const patch = useCallback((row: T) => setData((had) => had ? { ...had, items: had.items.map((item) => item.id === row.id ? row : item) } : had), []);
   return { items: mine?.items ?? null, page: mine?.page ?? null, next, loading, error: failed?.key === key ? failed.text : '', more, reload: () => reload(false), patch };
+}
+
+type SocialKept = { account: string; at: number; value: SocialDashboard };
+/**
+ * Posts numbers of one account (Home's "This week", Posts, Me). This answer takes the server seconds (it asks
+ * Instagram and YouTube), so the last one shows at once, screens share one request, and it is asked again only when
+ * older than 30 s (or on `reload`). `poll` asks again every so many ms while the screen is open.
+ */
+export function useSocial(account: string, owner: boolean, { poll = 0, skip = false } = {}) {
+  const key = `social|${account}`;
+  const [kept, setKept] = useState<SocialKept | null>(() => cached<SocialKept>(key) ?? null);
+  const [failed, setFailed] = useState<{ account: string; text: string } | null>(null);
+  const current = useRef(account); current.current = account;
+  const load = useCallback(async (force: boolean) => {
+    const asked = account; const had = cached<SocialKept>(`social|${asked}`);
+    if (had) setKept(had);
+    if (!force && had && Date.now() - had.at < 30_000) return;
+    try {
+      const value = await shared(`social|${asked}`, () => api.social(owner ? asked : undefined));
+      const next = { account: asked, at: Date.now(), value }; remember(`social|${asked}`, next);
+      if (current.current === asked) { setKept(next); setFailed(null); }
+    } catch (err) { if (current.current === asked) setFailed({ account: asked, text: errorText(err) }); }
+  }, [account, owner]);
+  useEffect(() => { if (!skip) void load(false); }, [load, skip]);
+  useEffect(() => { if (skip || !poll) return; const timer = window.setInterval(() => void load(true), poll); return () => window.clearInterval(timer); }, [load, poll, skip]);
+  const mine = kept?.account === account ? kept : null;
+  return { data: mine?.value ?? null, error: failed?.account === account ? failed.text : '', reload: () => load(true) };
 }
 
 /** "Write it" on a plan topic: keep its notes, type and length, mark it as being scripted, open the script writer. */

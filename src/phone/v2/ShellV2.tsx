@@ -9,6 +9,7 @@ import { ReelsV2 } from './ReelsV2';
 import { PlanV2 } from './PlanV2';
 import { ReadyV2 } from './ReadyV2';
 import { ReelScreen, useReel } from '../ReelScreen';
+import { cached, remember } from './cache';
 import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript, isWriting, scriptsNeeding } from './shared';
 
 /**
@@ -33,22 +34,23 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
   const owner = me?.role === 'admin';
   const route: V2Route = asked === 'accounts' && !owner ? 'home' : asked;
   const stick = owner || Boolean(me?.workspace?.stickReels);
-  const [faces, setFaces] = useState<Array<{ id: string; name: string }> | null>(null);
-  const [plans, setPlans] = useState<Record<string, PlanInfo> | null>(null);
+  // What this phone loaded last time shows at once (./cache); the answers below then replace it.
+  const [faces, setFaces] = useState<Array<{ id: string; name: string }> | null>(() => me ? cached<Array<{ id: string; name: string }>>('faces') ?? null : null);
+  const [plans, setPlans] = useState<Record<string, PlanInfo> | null>(() => me ? cached<Record<string, PlanInfo>>('plans') ?? null : null);
   const signedIn = Boolean(me);
   useEffect(() => {
     // Nothing is decided before the login is known: an empty list from then would make Home load the wrong account first.
-    setFaces(null); setPlans(null);
-    if (!signedIn) return;
-    if (stick) void api.studio().then((info) => setFaces(info.faceVoiceAccounts ?? [])).catch(() => setFaces([])); else setFaces([]);
+    if (!signedIn) { setFaces(null); setPlans(null); return; }
+    const keep = (next: Array<{ id: string; name: string }>) => { remember('faces', next); setFaces((had) => JSON.stringify(had) === JSON.stringify(next) ? had : next); };
+    if (stick) void api.studio().then((info) => keep(info.faceVoiceAccounts ?? [])).catch(() => setFaces((had) => had ?? [])); else keep([]);
   }, [stick, signedIn]);
   useEffect(() => {
     if (!faces) return;
     void Promise.all(faces.map((face) => api.contentPlan(face.id).then(({ plan, account, videoTypes }) => plan ? [face.id, planInfo(account, plan, videoTypes)] as const : null).catch(() => null)))
-      .then((rows) => setPlans(Object.fromEntries(rows.filter((row): row is NonNullable<typeof row> => Boolean(row)))));
+      .then((rows) => { const next = Object.fromEntries(rows.filter((row): row is NonNullable<typeof row> => Boolean(row))); remember('plans', next); setPlans(next); });
   }, [faces]);
-  const [allScripts, setScripts] = useState<ReadyScript[]>([]);
-  const loadScripts = useCallback(() => api.readyScriptsWithShares().then((r) => setScripts(r.scripts)).catch(() => undefined), []);
+  const [allScripts, setScripts] = useState<ReadyScript[]>(() => cached<ReadyScript[]>('scripts') ?? []);
+  const loadScripts = useCallback(() => api.readyScriptsWithShares().then((r) => { remember('scripts', r.scripts); setScripts(r.scripts); }).catch(() => undefined), []);
   useEffect(() => { if (stick) void loadScripts(); }, [stick, loadScripts]);
   // A shared reel is being written: look again every 15 s until it is a script to check.
   const writing = allScripts.some(isWriting);

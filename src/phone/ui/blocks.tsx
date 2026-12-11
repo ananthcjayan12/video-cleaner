@@ -149,7 +149,14 @@ export function Ring({ percent, label, children }: Children & { percent: number;
 
 /* 17. Media */
 export function Media({ src, size, alt = 'Reel cover' }: { src: string; size?: 's' | 'm'; alt?: string }) {
-  return <figure className={cx('ui-media', size && `is-${size}`)}><img src={src} alt={alt} loading="lazy" /></figure>;
+  return <figure className={cx('ui-media', size && `is-${size}`)}><img src={size ? smallCover(src, size === 's' ? 120 : 360) : src} alt={alt} loading="lazy" decoding="async" /></figure>;
+}
+/** A reel's cover at list size (server/list-thumb.ts): a 38 px tile needs ~10 KB, not the 280 KB full cover. */
+export function smallCover(src: string, width: number) {
+  if (!/^\/api\/projects\/[^/?]+\/exports\/[^/?]+\.(jpe?g|png|webp)(\?|$)/i.test(src)) return src;
+  const [file, query = ''] = src.split('?'); const params = new URLSearchParams(query);
+  params.set('inline', '1'); params.set('w', String(width));
+  return `${file}?${params}`;
 }
 
 /* 28. Tab bar */

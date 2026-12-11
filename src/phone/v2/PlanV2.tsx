@@ -25,7 +25,7 @@ export function PlanV2({ account, name, owner, onToast }: { account: string; nam
   const [menu, setMenu] = useState<PlanTopic | null>(null);
   const [about, setAbout] = useState(false);
   const [busy, setBusy] = useState('');
-  const list = usePaged<PlanTopic, Page>(`${account}|${group}`, (cursor, limit) => api.planTopics({ account, group, cursor, limit }));
+  const list = usePaged<PlanTopic, Page>(`plan|${account}|${group}`, (cursor, limit) => api.planTopics({ account, group, cursor, limit }));
   const page = list.page;
   const types = page?.videoTypes ?? [];
   useEffect(() => { setOpen(''); }, [account, group]);

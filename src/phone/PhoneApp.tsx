@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { cached, remember } from './v2/cache';
 import { LookPreview } from './LookPreview';
 import { api, takeConnectResult, type Idea, type Me, type Niche, type Project } from '../api';
 import { AccountsPanel } from '../Accounts';
@@ -34,7 +35,7 @@ export const picturesPreference = (): 'gemini' | 'chatgpt' => 'chatgpt';
 export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }) {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [projects, setProjects] = useState<Project[] | null>(null);
-  const [ideas, setIdeas] = useState<{ niche: Niche; label: string; week: Idea[]; all: Idea[] } | null>(null);
+  const [ideas, setIdeas] = useState<{ niche: Niche; label: string; week: Idea[]; all: Idea[] } | null>(() => cached<{ niche: Niche; label: string; week: Idea[]; all: Idea[] }>('ideas') ?? null);
   const [pending, setPending] = useState<PendingReel | null>(null);
   const [toast, setToast] = useState(() => takeConnectResult());
   // Redesign v2 (2026-12) is the default; ?ui=v1 keeps these old screens on a phone, ?ui=v2 goes back to the new ones.
@@ -47,7 +48,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
     if (v2) { setListVersion((n) => n + 1); return; }
     try { setProjects(await api.listProjects()); } catch { setProjects((current) => current ?? []); }
   }, [v2]);
-  useEffect(() => { void refresh(); void api.ideas().then(setIdeas).catch(() => undefined); }, [refresh]);
+  useEffect(() => { void refresh(); void api.ideas().then((next) => { remember('ideas', next); setIdeas(next); }).catch(() => undefined); }, [refresh]);
   useEffect(() => { if (!v2 && (route.name === 'home' || route.name === 'reels')) void refresh(); }, [route.name, refresh, v2]); // v2 lists load as they open
   // Keep the list fresh while a reel is being made.
   useEffect(() => {

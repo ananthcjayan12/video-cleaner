@@ -34,6 +34,7 @@ import WorkflowNavigator from './WorkflowNavigator';
 import ModelPicker, { textProviderConfigured } from './ModelPicker';
 import { suggestedStage, workflowFacts, workflowSteps, type WorkflowStage } from './workflow';
 import './settings.css';
+import { cached, cacheLogin, remember } from './phone/v2/cache';
 
 type SceneDraft = { title: string; imagePrompt: string; videoPrompt: string; sourceStart: string; sourceEnd: string; enabled: boolean };
 type ParallelFailure<T> = { item: T; error: string };
@@ -109,7 +110,9 @@ function App() {
   const [advanced] = useState(() => { try { const flag = new URLSearchParams(window.location.search).get('advanced'); if (flag !== null) window.localStorage.setItem('video-cleaner:advanced', flag === '1' ? '1' : ''); return window.localStorage.getItem('video-cleaner:advanced') === '1'; } catch { return false; } });
   const [system, setSystem] = useState<SystemStatus | null>(null);
   // Who is logged in: the owner (everything) or a customer login (only their own reels).
-  const [me, setMe] = useState<import('./api').Me | null>(null);
+  // The last login seen on this phone shows at once (src/phone/v2/cache.ts); /api/me then confirms or replaces it.
+  const [me, setMeNow] = useState<import('./api').Me | null>(() => cached<import('./api').Me>('me') ?? null);
+  const setMe = (who: import('./api').Me) => { cacheLogin(who.username); remember('me', who); setMeNow(who); };
   const [accountsOpen, setAccountsOpen] = useState(false);
   const isMember = me?.role === 'member';
   const [agyModels, setAgyModels] = useState<import('./api').ModelOption[]>([]);
@@ -136,7 +139,9 @@ function App() {
   useEffect(() => {
     // Customers never load Settings (the server refuses it for them).
     void api.me().then((who) => { setMe(who); if (who.role === 'admin' && advanced) void refreshSystem(); }).catch(() => { if (advanced) void refreshSystem(); });
-    void refreshProjects(); return () => clearAllAutosaves();
+    // The whole reel list is only for the old step-by-step editor; the phone app and console load their own pages.
+    if (advanced) void refreshProjects();
+    return () => clearAllAutosaves();
   }, []);
   const projectId = project?.id;
   const exportRunning = exportJob?.state === 'running';
@@ -731,7 +736,7 @@ function App() {
   // The owner on a computer gets the console; phones (and ?phone=1 links from the console) get the phone app.
   const showConsole = me?.role === 'admin' && !phoneForced && (ownerView ? ownerView === 'console' : wide);
   if ((me?.role === 'admin' || me?.workspace?.stickReels) && new URLSearchParams(window.location.search).get('mode') === 'stick-reel') return <StickReel />;
-  if (!advanced || isMember) return showConsole ? <Console me={me} /> : <PhoneApp me={me} onMe={setMe} />;
+  if (!advanced || isMember) return showConsole ? <Console me={me} /> : <PhoneApp key={me?.username ?? ''} me={me} onMe={setMe} />;
   return (
     <main className="shell">
       <header className="topbar">
