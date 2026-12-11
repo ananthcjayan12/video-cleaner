@@ -314,7 +314,7 @@ export type ReviewWord = { id: string; text: string; start: number; end: number 
 export type ReviewClip = { id: string; name: string; seconds: number; firstWordId: string; lastWordId: string };
 export type AutoReview = { words: ReviewWord[]; keepRanges: KeepRange[]; keptSeconds: number; sourceSeconds: number; notes?: string; redoing?: boolean; flags?: ClaimFlag[]; clips?: ReviewClip[]; orderNotes?: string[] };
 export type EngineProfile = 'in-house' | 'api';
-export type UsageSummary = { costUsd: number; apiUsd: number; estimated: boolean; tokens: { input: number; output: number }; images: number; renderSeconds: number; audioSeconds: number; byTask: Record<string, { costUsd: number; apiUsd: number }> };
+export type UsageSummary = { costUsd: number; apiUsd: number; estimated: boolean; tokens: { input: number; output: number }; images: number; renderSeconds: number; audioSeconds: number; byTask: Record<string, { costUsd: number; apiUsd: number }>; /** AI face clips on Modal (missing from older servers). */ faces?: { usd: number; clips: number; estimated: boolean; byAccount: Record<string, { usd: number; clips: number }> } };
 export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business' | 'business-ai';
 export type ReelLook = { label: string; font: string; accent: string; onAccent: string; highlight: string; coverHighlight: string };
 /** Cartoon cut-aways in camera reels (server/cutaway-switches.ts). */
@@ -336,6 +336,7 @@ export type ModalAccount = {
   usable: boolean; running: number; restingUntil?: number; restReason?: string; lastUsedAt?: number; clips: number; failures: number;
 };
 export type ModalAccounts = { accounts: ModalAccount[]; serverLogin: string };
+export type ModalSpend = { id: string; name: string; meteredUsd?: number; billedUsd?: number; creditsUsd?: number; error?: string };
 export type AdminWorkspace = Workspace & { members: Array<{ username: string; createdAt: string; /** The password an admin last set (none for older logins). */ password?: string }>; costThisMonth: UsageSummary };
 export type Me = { username: string; role: 'admin' | 'member'; workspace?: Workspace; workspaces?: Workspace[]; allowedProfiles: EngineProfile[] };
 export type Idea = { id: string; kind: string; title: string; hook: string; points: string[]; seconds: number };
@@ -442,6 +443,7 @@ export const api = {
   setClaudeOff: (on: boolean, model?: string) => request<{ claudeOff: ClaudeOffView; steps: PipelineStepView[] }>('/api/orchestration/claude-off', { method: 'PUT', body: JSON.stringify({ on, model }) }),
   saveStep: (id: string, body: { main?: StepEngine | null; backup?: StepEngine | null; reset?: boolean }) => request<PipelineStepView>(`/api/orchestration/steps/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   modalAccounts: () => request<ModalAccounts>('/api/admin/modal-accounts'),
+  modalSpend: (refresh = false) => request<{ spend: ModalSpend[] }>(`/api/admin/modal-accounts/spend${refresh ? '?refresh=1' : ''}`),
   addModalAccount: (body: { name: string; tokenId: string; tokenSecret: string }) => request<ModalAccounts>('/api/admin/modal-accounts', { method: 'POST', body: JSON.stringify(body) }),
   updateModalAccount: (id: string, change: { enabled?: boolean; name?: string }) => request<ModalAccounts>(`/api/admin/modal-accounts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(change) }),
   prepareModalAccount: (id: string) => request<ModalAccounts>(`/api/admin/modal-accounts/${encodeURIComponent(id)}/prepare`, { method: 'POST' }),

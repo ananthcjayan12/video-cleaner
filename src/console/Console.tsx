@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModelSelect } from '../ModelSelect';
-import { api, connectInstagram, takeConnectResult, type ComputersData, type QueueData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type ModalAccounts, type Niche, type SystemStatus } from '../api';
+import { api, connectInstagram, takeConnectResult, type ComputersData, type QueueData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type ModalAccounts, type ModalSpend, type UsageSummary, type Niche, type SystemStatus } from '../api';
 import { LookPreview } from '../phone/LookPreview';
 import { BrandSetup } from './BrandSetup';
 import { PipelinesPage } from './Pipelines';
@@ -532,7 +532,7 @@ function ReelTable({ reels, workspaces, hideCustomer = false }: { reels: Console
   if (!reels.length) return <p className="oc-empty">No reels yet.</p>;
   return (
     <div className="oc-table-wrap"><table className="oc-table">
-      <thead><tr><th>Reel</th>{!hideCustomer && <th>Customer</th>}<th>Status</th><th>Finished</th><th className="num">Length</th><th className="num">Paid APIs</th><th className="num">Actually paid</th><th /></tr></thead>
+      <thead><tr><th>Reel</th>{!hideCustomer && <th>Customer</th>}<th>Status</th><th>Finished</th><th className="num">Length</th><th className="num">Paid APIs</th><th className="num">Actually paid</th><th className="num">AI faces</th><th /></tr></thead>
       <tbody>{reels.map((r) => {
         const [label, tone] = r.postedAt ? ['Posted', 'good' as const] : STATE_LABEL[r.state] ?? [r.state, 'muted' as const];
         return (
@@ -544,12 +544,23 @@ function ReelTable({ reels, workspaces, hideCustomer = false }: { reels: Console
             <td className="num" data-label="Length">{r.seconds ? `${Math.round(r.seconds)} s` : '—'}</td>
             <td className="num" data-label="Paid APIs">{r.cost.apiUsd ? inr(r.cost.apiUsd) : '—'}</td>
             <td className="num" data-label="Actually paid">{r.cost.apiUsd ? inr(r.cost.costUsd) : '—'}</td>
+            <td className="num" data-label="AI faces"><FaceCost faces={r.cost.faces} /></td>
             <td className="oc-cell-action"><a className="oc-link" href={phoneLink(`reel-${r.id}`)} target="_blank" rel="noreferrer">Open ›</a></td>
           </tr>
         );
       })}</tbody>
     </table></div>
   );
+}
+
+/** What a reel's AI face clips cost on Modal, and which Modal account paid for how many. "≈" until Modal's bill settles it. */
+function FaceCost({ faces }: { faces?: UsageSummary['faces'] }) {
+  if (!faces?.clips) return <>—</>;
+  const short = (name: string) => name.startsWith("This server's login (") ? name.slice(21, -1) : name;
+  const who = Object.entries(faces.byAccount).map(([name, v]) => `${short(name)}: ${v.clips} clip${v.clips === 1 ? '' : 's'} ${inr(v.usd)}`).join(' · ');
+  const source = faces.estimated ? "estimate until Modal's bill shows it (about an hour)" : "from Modal's bill";
+  return <span title={`${faces.clips} face clip${faces.clips === 1 ? '' : 's'} · ${who} · ${source}`}>
+    {faces.estimated ? '≈' : ''}{inr(faces.usd)}<small className="oc-muted" style={{ display: 'block' }}>{who}</small></span>;
 }
 
 /* ---------- Niche packs ---------- */
@@ -639,6 +650,9 @@ function EnginesPage({ data, status, onStatus, act }: { data: ConsoleData; statu
 /** Modal accounts that share the AI-face renders: clips spread over every ready account, a limit moves a clip on. */
 function ModalAccountsCard({ act }: { act: (work: () => Promise<string>) => Promise<void> }) {
   const [data, setData] = useState<ModalAccounts | null>(null); const [err, setErr] = useState('');
+  const [spend, setSpend] = useState<ModalSpend[] | null>(null); const [spendBusy, setSpendBusy] = useState(false);
+  const loadSpend = useCallback((refresh = false) => { setSpendBusy(true); void api.modalSpend(refresh).then((r) => setSpend(r.spend), () => setSpend([])).finally(() => setSpendBusy(false)); }, []);
+  useEffect(() => { loadSpend(); }, [loadSpend]);
   const [name, setName] = useState(''); const [tokenId, setTokenId] = useState(''); const [tokenSecret, setTokenSecret] = useState(''); const [adding, setAdding] = useState(false);
   const load = useCallback(() => api.modalAccounts().then((d) => { setData(d); setErr(''); }, (e) => setErr(e instanceof Error ? e.message : String(e))), []);
   const preparing = Boolean(data?.accounts.some((a) => a.models === 'preparing'));
@@ -660,12 +674,13 @@ function ModalAccountsCard({ act }: { act: (work: () => Promise<string>) => Prom
       <p className="oc-muted">Each face clip goes to the account with the fewest clips running. If an account hits a limit (credits, spend limit, a revoked token) the clip moves to the next one and that account rests for 30 minutes. A new account downloads the face models (~35 GB) once before it is used. Turn an account Off to stop using it: every clip then goes to the accounts that are On.</p>
       {err && <p className="oc-muted">{err}</p>}
       {data && data.accounts.length > 0 && <table className="oc-table">
-        <thead><tr><th>Account</th><th>Token</th><th>Models</th><th>Now</th><th>Use</th><th /></tr></thead>
+        <thead><tr><th>Account</th><th>Token</th><th>Models</th><th>Now</th><th className="num">This month on Modal</th><th>Use</th><th /></tr></thead>
         <tbody>{data.accounts.map((a) => <tr key={a.id}>
           <td>{a.name}</td>
           <td><code>{a.token}</code></td>
           <td><span className={`oc-status ${a.models === 'ready' ? 'good' : a.models === 'failed' ? 'warn' : 'muted'}`} title={a.modelsDetail}>{modelsLabel(a.models)}</span>{a.models !== 'ready' && a.modelsDetail && <small className="oc-muted" style={sub}>{a.modelsDetail}</small>}</td>
           <td>{!a.enabled ? <span className="oc-status muted">Off · not used</span> : a.restingUntil ? <span className="oc-status warn" title={a.restReason}>Resting · hit a limit</span> : a.running ? `${a.running} rendering` : 'idle'}<small className="oc-muted" style={sub}>{a.clips} clip{a.clips === 1 ? '' : 's'} since restart{a.failures ? ` · ${a.failures} failed` : ''}</small></td>
+          <td className="num"><SpendCell spend={spend?.find((x) => x.id === a.id)} loading={spend === null} /></td>
           <td><button type="button" role="switch" aria-checked={a.enabled} aria-label={`Use ${a.name}`} className={`oc-btn small${a.enabled ? ' primary' : ''}`}
             title={a.enabled ? 'On: face clips can go to this account. Press to turn it off.' : 'Off: never used, every clip goes to the other accounts. Press to turn it on.'}
             onClick={() => { if (a.enabled && enabledCount <= 1) { void act(async () => { throw new Error('This is the only account that is on. Turn another one on first, or faces cannot be made.'); }); return; }
@@ -683,9 +698,15 @@ function ModalAccountsCard({ act }: { act: (work: () => Promise<string>) => Prom
         <input type="password" value={tokenSecret} onChange={(e) => setTokenSecret(e.target.value)} placeholder="Token secret as-…" autoComplete="off" aria-label="Modal token secret" />
         <button type="button" className="oc-btn primary small" disabled={adding || !name.trim() || !tokenId.trim() || !tokenSecret.trim()} onClick={add}>{adding ? 'Adding…' : 'Add account'}</button>
       </div>
-      <small className="oc-muted">Token: modal.com → Settings → API Tokens → New Token. The secret is shown once; it stays on this server.</small>
+      <small className="oc-muted">Token: modal.com → Settings → API Tokens → New Token. The secret is shown once; it stays on this server. "This month" is Modal's own bill: used = everything metered, free = the monthly credits it used up, card = what the card pays. <button type="button" className="oc-link" disabled={spendBusy} onClick={() => loadSpend(true)}>{spendBusy ? 'Reading Modal…' : 'Read again'}</button></small>
     </section>
   );
+}
+function SpendCell({ spend, loading }: { spend?: ModalSpend; loading: boolean }) {
+  if (loading) return <span className="oc-muted">…</span>;
+  if (!spend || spend.error || spend.meteredUsd === undefined) return <span className="oc-muted" title={spend?.error}>—</span>;
+  const usd = (n = 0) => `$${n.toFixed(2)}`;
+  return <span title={`${inr(spend.meteredUsd)} used this month`}><b>{usd(spend.meteredUsd)}</b> used<small className="oc-muted" style={{ display: 'block' }}>{usd(spend.creditsUsd)} free · {usd(spend.billedUsd)} card</small></span>;
 }
 const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const ENGINE_PROVIDERS = ['claude-cli', 'codex-cli', 'agy-cli', 'anthropic', 'openai', 'gemini'];

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { priceUsage, recordUsage, usageContext, type EngineProfile, type UsageEntry } from './usage.js';
 
 /**
  * Several Modal accounts share the AI-face renders (owner, 2026-12-11: one account cannot carry the load; three team
@@ -17,6 +18,9 @@ import path from 'node:path';
  * - Takeover: a clip that fails on a limit (spend limit, credits, billing, quota, rate limit, a bad or revoked token)
  *   moves to the next account, and the failing account rests for 30 minutes (it is still used if every account rests).
  *   Any other failure (a bad render) is not retried elsewhere: it would only spend twice.
+ * - Cost (owner, 2026-12-11: "how much each account used, and how much each video costs"): every face clip is written
+ *   to its reel's usage.jsonl with the account that paid and its Modal app id, priced first from its run time. Modal's
+ *   bill shows each run by app id about an hour later; settle() then adds a correction so the reel holds the billed cost.
  */
 
 export type ModalModels = 'missing' | 'preparing' | 'ready' | 'failed';
@@ -31,6 +35,18 @@ export type ModalAccountView = {
 };
 
 export const SERVER_ACCOUNT = 'server';
+/**
+ * First guess of a face clip's cost from its run time, until the bill settles it: an L40S ($0.000542/s) plus the 64 GiB
+ * of memory the renderer asks for ($0.0000022 per GiB-second), Modal's list prices in Dec 2026. Includes queue time,
+ * so it errs high.
+ */
+export const MODAL_USD_PER_SECOND = Number(process.env.MODAL_USD_PER_SECOND || 0.000542 + 64 * 0.0000022);
+/** A clip the bill has not shown after this long keeps its estimate. */
+const SETTLE_GIVE_UP_MS = 3 * 86_400_000;
+/** Modal reports full hours only: ask for a run's cost once its hour is surely closed. */
+const SETTLE_AFTER_MS = 90 * 60_000;
+export type ModalPending = { appId: string; accountId: string; account: string; file: string; estimateUsd: number; at: number; task: string; profile: EngineProfile };
+export type ModalSpend = { id: string; name: string; meteredUsd?: number; billedUsd?: number; creditsUsd?: number; error?: string };
 export const REST_MS = 30 * 60_000;
 const TOKEN_ID = /^ak-[A-Za-z0-9]{8,}$/;
 const TOKEN_SECRET = /^as-[A-Za-z0-9]{8,}$/;
@@ -84,8 +100,105 @@ export class ModalPool {
 
   constructor(
     private store: Store,
-    private options: { now?: () => number; serverLogin?: () => Promise<string>; modalBin?: () => Promise<string>; narratorDir?: string } = {},
+    private options: {
+      now?: () => number; serverLogin?: () => Promise<string>; modalBin?: () => Promise<string>; narratorDir?: string;
+      /** Where face clips wait for their billed cost (default ~/.video-cleaner/modal-pending.jsonl). */
+      pendingFile?: string;
+      /** Runs `modal <args>` as one account and returns stdout (tests replace it). */
+      modalCli?: (args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
+    } = {},
   ) {}
+
+  private ledger: Promise<unknown> = Promise.resolve();
+  private spendCache?: { at: number; spend: ModalSpend[] };
+  private pendingFile() { return this.options.pendingFile ?? path.join(os.homedir(), '.video-cleaner', 'modal-pending.jsonl'); }
+  /** One ledger change at a time (a clip finishing while settle() rewrites the file). */
+  private withLedger<T>(work: () => Promise<T>): Promise<T> { const next = this.ledger.then(work, work); this.ledger = next.catch(() => undefined); return next; }
+
+  private async cli(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
+    if (this.options.modalCli) return this.options.modalCli(args, env);
+    const modalBin = await (this.options.modalBin?.() ?? Promise.resolve('modal'));
+    return new Promise((resolve, reject) => {
+      const child = spawn(modalBin, args, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      let out = ''; let err = '';
+      const timer = setTimeout(() => child.kill('SIGTERM'), 60_000);
+      child.stdout.on('data', (c: Buffer) => { out += c.toString(); }); child.stderr.on('data', (c: Buffer) => { err += c.toString(); });
+      child.on('error', (e) => { clearTimeout(timer); reject(e); });
+      child.on('close', (code) => { clearTimeout(timer); if (code === 0) resolve(out); else reject(new Error((err || out).trim().slice(-300) || `modal exited ${code}`)); });
+    });
+  }
+
+  private envOf(accountId: string): NodeJS.ProcessEnv | undefined {
+    if (accountId === SERVER_ACCOUNT) return { ...process.env };
+    const record = this.store.load().accounts.find((a) => a.id === accountId);
+    return record ? envFor(record) : undefined;
+  }
+
+  /** Writes one face clip onto its reel (estimate from run time) and keeps it until Modal's bill shows its real cost. */
+  async meter(slot: Pick<ModalSlot, 'id' | 'name'>, appId: string, seconds: number, task: string) {
+    const estimateUsd = Math.round(Math.max(0, seconds) * MODAL_USD_PER_SECOND * 10000) / 10000;
+    const context = usageContext();
+    await recordUsage({ kind: 'render', provider: 'modal', model: 'InfiniteTalk', task, account: slot.name, appId, usd: estimateUsd, estimated: true, renderSeconds: Math.round(seconds) });
+    if (!context.file) return;
+    const pending: ModalPending = { appId, accountId: slot.id, account: slot.name, file: context.file, estimateUsd, at: this.now(), task, profile: context.profile };
+    await this.withLedger(async () => {
+      await fs.mkdir(path.dirname(this.pendingFile()), { recursive: true });
+      await fs.appendFile(this.pendingFile(), JSON.stringify(pending) + '\n');
+    }).catch((error) => console.error('[modal] could not keep a clip for billing:', error));
+  }
+
+  /**
+   * Looks up the billed cost of every face clip whose hour has closed, one bill per account, and adds the difference to
+   * its reel. Returns how many clips were settled.
+   */
+  async settle(): Promise<number> {
+    return this.withLedger(async () => {
+      const text = await fs.readFile(this.pendingFile(), 'utf8').catch(() => '');
+      const all = text.split('\n').filter(Boolean).flatMap((line) => { try { return [JSON.parse(line) as ModalPending]; } catch { return []; } });
+      if (!all.length) return 0;
+      const now = this.now(); const keep: ModalPending[] = []; let settled = 0;
+      const byAccount = new Map<string, ModalPending[]>();
+      for (const p of all) { if (now - p.at < SETTLE_AFTER_MS) keep.push(p); else byAccount.set(p.accountId, [...(byAccount.get(p.accountId) ?? []), p]); }
+      for (const [accountId, due] of byAccount) {
+        const env = this.envOf(accountId);
+        const costs = new Map<string, number>();
+        if (env) {
+          const start = new Date(Math.min(...due.map((p) => p.at)) - 86_400_000).toISOString().slice(0, 10);
+          try {
+            const rows = JSON.parse(await this.cli(['billing', 'report', '--start', start, '--resolution', 'h', '--json'], env)) as Array<{ object_id?: string; cost?: string | number }>;
+            for (const row of rows) if (row.object_id) costs.set(row.object_id, (costs.get(row.object_id) ?? 0) + Number(row.cost ?? 0));
+          } catch (error) { console.error(`[modal] bill for ${due[0].account} not read:`, error instanceof Error ? error.message : error); }
+        }
+        for (const p of due) {
+          const billed = costs.get(p.appId);
+          if (billed === undefined) { if (now - p.at < SETTLE_GIVE_UP_MS) keep.push(p); continue; }
+          const correction = { kind: 'render' as const, provider: 'modal', model: 'InfiniteTalk', task: p.task, account: p.account, appId: p.appId, usd: Math.round((billed - p.estimateUsd) * 1e6) / 1e6, correction: true };
+          const entry: UsageEntry = { ...correction, profile: p.profile, at: new Date(now).toISOString(), ...priceUsage(correction) };
+          await fs.appendFile(p.file, JSON.stringify(entry) + '\n').catch(() => undefined); // a deleted reel needs no correction
+          settled += 1;
+        }
+      }
+      await fs.writeFile(this.pendingFile(), keep.map((p) => JSON.stringify(p) + '\n').join(''));
+      return settled;
+    });
+  }
+
+  /** This month on each account's Modal bill (cached 10 minutes). */
+  async spend(refresh = false): Promise<ModalSpend[]> {
+    if (!refresh && this.spendCache && this.now() - this.spendCache.at < 10 * 60_000) return this.spendCache.spend;
+    const { accounts } = this.store.load();
+    const login = await (this.options.serverLogin ?? serverModalLogin)();
+    const list = [...(login ? [{ id: SERVER_ACCOUNT, name: `This server's login (${login})` }] : []), ...accounts.map((a) => ({ id: a.id, name: a.name }))];
+    const spend = await Promise.all(list.map(async ({ id, name }): Promise<ModalSpend> => {
+      const env = this.envOf(id); if (!env) return { id, name, error: 'No token' };
+      try {
+        const s = JSON.parse(await this.cli(['billing', 'summary', '--json'], env)) as { metered_cost?: string; billed_cost?: string; adjustments?: { credits?: string } };
+        return { id, name, meteredUsd: Number(s.metered_cost ?? 0), billedUsd: Number(s.billed_cost ?? 0), creditsUsd: Math.abs(Number(s.adjustments?.credits ?? 0)) };
+      } catch (error) { return { id, name, error: error instanceof Error ? error.message.slice(0, 160) : String(error) }; }
+    }));
+    this.spendCache = { at: this.now(), spend };
+    return spend;
+  }
 
   private now() { return this.options.now?.() ?? Date.now(); }
   private state(id: string) { let s = this.live.get(id); if (!s) { s = { running: 0, clips: 0, failures: 0 }; this.live.set(id, s); } return s; }
@@ -118,7 +231,9 @@ export class ModalPool {
    * Runs one render on the best account; on a limit failure, again on the next one, until every account was tried.
    * `work` gets the account's env for the modal CLI.
    */
-  async run<T>(work: (slot: ModalSlot) => Promise<T>, hooks: { onSwitch?: (from: ModalSlot, to: ModalSlot, reason: string) => void; onStart?: (slot: ModalSlot) => void } = {}): Promise<T> {
+  async run<T>(work: (slot: ModalSlot, seenApp: (appId: string) => void) => Promise<T>, hooks: { onSwitch?: (from: ModalSlot, to: ModalSlot, reason: string) => void; onStart?: (slot: ModalSlot) => void;
+    /** Write each run's cost onto the current reel under this task name (failed runs too: Modal bills them). */
+    meter?: string } = {}): Promise<T> {
     const slots = await this.slots();
     if (!slots.length) throw new Error('No Modal account is ready. Add one in the owner console → AI engines → Modal accounts (or log in on this server with: modal token new).');
     const tried = new Set<string>();
@@ -126,8 +241,9 @@ export class ModalPool {
     for (;;) {
       tried.add(slot.id);
       const s = this.state(slot.id); s.running += 1; s.lastUsedAt = this.now(); hooks.onStart?.(slot);
+      const started = this.now(); let appId = ''; const current = slot;
       try {
-        const result = await work(slot);
+        const result = await work(slot, (id) => { appId ||= id; });
         s.clips += 1; s.restingUntil = undefined; s.restReason = undefined;
         return result;
       } catch (error) {
@@ -142,6 +258,7 @@ export class ModalPool {
         slot = next;
       } finally {
         s.running -= 1;
+        if (hooks.meter && appId) await this.meter(current, appId, (this.now() - started) / 1000, hooks.meter).catch(() => undefined);
       }
     }
   }

@@ -350,6 +350,11 @@ const modalAccounts = new ModalPool({
   load: () => ({ accounts: localSettings.modalAccounts ?? [], serverOff: localSettings.modalServerOff === true }),
   save: async (accounts, serverOff) => { localSettings.modalAccounts = accounts.length ? accounts : undefined; localSettings.modalServerOff = serverOff || undefined; await saveSettings(); },
 }, { modalBin: findModalBin });
+// Face clips get their billed cost from Modal once its hourly bill shows them (estimates until then).
+setTimeout(() => {
+  const settle = () => void modalAccounts.settle().then((n) => { if (n) console.log(`[modal] ${n} face clip${n === 1 ? '' : 's'} now carry the billed cost`); }, (error) => console.error('[modal] settle:', error));
+  settle(); setInterval(settle, 30 * 60_000).unref();
+}, 2 * 60_000).unref();
 async function saveSettings() { await fs.mkdir(CONFIG_DIR, { recursive: true }); await fs.writeFile(CONFIG_PATH, JSON.stringify(localSettings, null, 2), { mode: 0o600 }); }
 async function detectBinary(name: string) {
   try {
@@ -2086,6 +2091,8 @@ app.post('/api/admin/workspaces/:id/nudge', route(async (req, res) => {
 // Check the API keys without spending anything: both providers list models for free.
 /* Modal accounts that share the AI-face renders (owner, 2026-12-11). Tokens never leave the server: the list shows ak-…1234. */
 app.get('/api/admin/modal-accounts', route(async (_req, res) => { requireAdmin(res); res.json(await modalAccounts.view()); }));
+/** This month on each Modal account's bill (Modal's own numbers; cached 10 minutes, ?refresh=1 to read again). */
+app.get('/api/admin/modal-accounts/spend', route(async (req, res) => { requireAdmin(res); res.json({ spend: await modalAccounts.spend(req.query.refresh === '1') }); }));
 app.post('/api/admin/modal-accounts', route(async (req, res) => {
   requireAdmin(res);
   const body = req.body ?? {};
@@ -3986,8 +3993,8 @@ app.post('/api/talking-head/generate', route(async (req, res) => {
       const slug = (baseName || 'ai-talking-head').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'ai-talking-head';
       const mp4Path = path.join(workDir, `${slug}.mp4`);
       job.stage = 'Rendering talking head on Modal InfiniteTalk…';
-      await modalAccounts.run((account) => generateTalkingHead({ lookPath, audioPath, outPath: mp4Path, prompt, audioScale, modalEnv: account.env, signal: job.abort!.signal, onLine: (line) => { job.stage = line.slice(0, 160); } }),
-        { onSwitch: (from, to) => { job.stage = `${from.name} hit a limit, moved to ${to.name}…`; } });
+      await modalAccounts.run((account, seenApp) => generateTalkingHead({ lookPath, audioPath, outPath: mp4Path, prompt, audioScale, modalEnv: account.env, onApp: seenApp, signal: job.abort!.signal, onLine: (line) => { job.stage = line.slice(0, 160); } }),
+        { meter: 'AI face', onSwitch: (from, to) => { job.stage = `${from.name} hit a limit, moved to ${to.name}…`; } });
       const { sourcePath, media } = await withDuration(mp4Path, await probe(mp4Path));
       const now = new Date().toISOString();
       const sourceName = path.basename(sourcePath);

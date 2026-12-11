@@ -23,6 +23,12 @@ export type UsageInput = {
   images?: number; audioSeconds?: number; renderSeconds?: number;
   /** Token counts guessed from text length (CLIs that do not report usage). */
   estimated?: boolean;
+  /** A known dollar cost (Modal face clips: estimated at once, then corrected from Modal's bill). Wins over every price rule. */
+  usd?: number;
+  /** Modal face clips: which Modal account paid, and the run's app id on Modal's bill. */
+  account?: string; appId?: string;
+  /** A later entry that corrects an earlier estimate to the billed amount (adds the difference). */
+  correction?: boolean;
 };
 export type UsageEntry = UsageInput & { at: string; task: string; profile: EngineProfile; costUsd: number; apiUsd: number };
 
@@ -88,6 +94,7 @@ const tokenCost = (price: [number, number, number], input: UsageInput) =>
 
 /** Real cost and API-equivalent cost of one usage record. */
 export function priceUsage(input: UsageInput, apiTextModel = DEFAULT_API_TEXT_MODEL): { costUsd: number; apiUsd: number } {
+  if (typeof input.usd === 'number' && Number.isFinite(input.usd)) return { costUsd: input.usd, apiUsd: input.usd };
   if (input.kind === 'render') return { costUsd: 0, apiUsd: (input.renderSeconds ?? 0) * RENDER_USD_PER_SECOND };
   if (input.kind === 'image') {
     const apiUsd = (input.images ?? 0) * IMAGE_PRICE_USD;
@@ -123,19 +130,30 @@ export type UsageSummary = {
   costUsd: number; apiUsd: number; estimated: boolean;
   tokens: { input: number; output: number }; images: number; renderSeconds: number; audioSeconds: number;
   byTask: Record<string, { costUsd: number; apiUsd: number }>;
+  /** AI face clips rendered on Modal: what they cost, how many, and what each Modal account paid. */
+  faces: { usd: number; clips: number; estimated: boolean; byAccount: Record<string, { usd: number; clips: number }> };
 };
 export function summarizeUsage(entries: UsageEntry[]): UsageSummary {
-  const summary: UsageSummary = { costUsd: 0, apiUsd: 0, estimated: false, tokens: { input: 0, output: 0 }, images: 0, renderSeconds: 0, audioSeconds: 0, byTask: {} };
+  const summary: UsageSummary = { costUsd: 0, apiUsd: 0, estimated: false, tokens: { input: 0, output: 0 }, images: 0, renderSeconds: 0, audioSeconds: 0, byTask: {},
+    faces: { usd: 0, clips: 0, estimated: false, byAccount: {} } };
+  const settled = new Set(entries.filter((entry) => entry.provider === 'modal' && entry.correction && entry.appId).map((entry) => entry.appId));
   for (const entry of entries) {
+    if (entry.provider === 'modal') {
+      const account = summary.faces.byAccount[entry.account || 'Modal'] ??= { usd: 0, clips: 0 };
+      summary.faces.usd += entry.costUsd; account.usd += entry.costUsd;
+      if (!entry.correction) { summary.faces.clips += 1; account.clips += 1; if (!entry.appId || !settled.has(entry.appId)) summary.faces.estimated = true; }
+    }
     summary.costUsd += entry.costUsd; summary.apiUsd += entry.apiUsd;
-    summary.estimated ||= Boolean(entry.estimated);
+    summary.estimated ||= Boolean(entry.estimated) && entry.provider !== 'modal'; // face estimates count only until the bill settles them
     summary.tokens.input += (entry.inputTokens ?? 0) + (entry.cacheReadTokens ?? 0); summary.tokens.output += entry.outputTokens ?? 0;
     summary.images += entry.images ?? 0; summary.renderSeconds += entry.renderSeconds ?? 0; summary.audioSeconds += entry.audioSeconds ?? 0;
     const task = summary.byTask[entry.task] ??= { costUsd: 0, apiUsd: 0 };
     task.costUsd += entry.costUsd; task.apiUsd += entry.apiUsd;
   }
   const round = (value: number) => Math.round(value * 10000) / 10000;
+  summary.estimated ||= summary.faces.estimated;
   summary.costUsd = round(summary.costUsd); summary.apiUsd = round(summary.apiUsd);
+  summary.faces.usd = round(summary.faces.usd); for (const account of Object.values(summary.faces.byAccount)) account.usd = round(account.usd);
   for (const task of Object.values(summary.byTask)) { task.costUsd = round(task.costUsd); task.apiUsd = round(task.apiUsd); }
   return summary;
 }

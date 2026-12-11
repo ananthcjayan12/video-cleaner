@@ -63,6 +63,8 @@ export async function generateTalkingHead(options: {
   modalBin?: string;
   /** The Modal account to render on (its token pair); default: this server's own login. */
   modalEnv?: NodeJS.ProcessEnv;
+  /** The run's Modal app id (ap-…) as soon as Modal prints it: its cost on Modal's bill is looked up by it. */
+  onApp?: (appId: string) => void;
   signal?: AbortSignal;
   onLine?: (line: string) => void;
 }): Promise<{ outPath: string }> {
@@ -125,6 +127,8 @@ export async function generateTalkingHead(options: {
       const emitLines = (chunk: Buffer, isErr: boolean) => {
         const text = chunk.toString();
         if (isErr) stderr += text; else stdout += text;
+        const app = text.match(/\b(ap-[A-Za-z0-9]{10,})\b/);
+        if (app) options.onApp?.(app[1]);
         for (const line of text.split(/\r?\n/)) {
           if (line.trim()) options.onLine?.(line.trim());
         }
@@ -313,9 +317,9 @@ export async function renderTalkingSlices(options: {
     try {
       const picture = await moodLook(options.lookPath, slice.mood);
       // Spread over every Modal account; a clip that hits an account's limit moves to the next one (owner, 2026-12-11).
-      await modalPool().run((account) => generateTalkingHead({ lookPath: picture, audioPath: audio, outPath: full, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, ...size, signal: options.signal,
-        modalEnv: account.env, onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } }), {
-        onStart: (account) => console.error(`[talking head] ${slice.id} on Modal account ${account.name}`),
+      await modalPool().run((account, seenApp) => generateTalkingHead({ lookPath: picture, audioPath: audio, outPath: full, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, ...size, signal: options.signal,
+        modalEnv: account.env, onApp: seenApp, onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } }), {
+        meter: 'AI face', onStart: (account) => console.error(`[talking head] ${slice.id} on Modal account ${account.name}`),
         onSwitch: (from, to) => options.onLine?.(`${slice.id}: ${from.name} hit a limit, moved to ${to.name}`),
       });
       await cutFaceMoment(options.ffmpegBin, full, win.pre, slice.end - slice.start, outPath);

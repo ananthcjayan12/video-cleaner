@@ -104,3 +104,59 @@ test('reads the active profile of ~/.modal.toml', async () => {
   assert.equal(await serverModalLogin(home, { MODAL_TOKEN_ID: 'ak', MODAL_TOKEN_SECRET: 'as' }), 'environment token');
   await fs.rm(home, { recursive: true, force: true });
 });
+
+test('each face clip lands on its reel with the account that paid, then the bill corrects it', async () => {
+  const { runWithUsage, readUsage, summarizeUsage } = await import('./usage.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'modal-meter-'));
+  const file = path.join(dir, 'usage.jsonl'); const pendingFile = path.join(dir, 'pending.jsonl');
+  let now = Date.parse('2026-12-11T10:00:00Z');
+  const state = { accounts: [account('jithu', { name: 'Jithu' })], serverOff: false };
+  const bills: Record<string, Array<{ object_id: string; cost: string }>> = {
+    server: [{ object_id: 'ap-owner000001', cost: '0.10' }, { object_id: 'ap-owner000001', cost: '0.05' }],
+    'ak-jithu12345678': [{ object_id: 'ap-jithu000001', cost: '0.40' }],
+  };
+  const asked: string[] = [];
+  const p = new ModalPool({ load: () => state, save: async () => undefined }, {
+    serverLogin: async () => 'owner', now: () => now, pendingFile,
+    modalCli: async (args, env) => { asked.push(args.join(' ')); return JSON.stringify(bills[env.MODAL_TOKEN_ID ?? 'server'] ?? []); },
+  });
+  await runWithUsage({ file, task: 'hybrid-make' }, async () => {
+    let n = 0;
+    await Promise.all([1, 2].map(() => p.run(async (slot, seen) => { seen(slot.id === 'server' ? 'ap-owner000001' : 'ap-jithu000001'); now += 200_000; n += 1; return n; }, { meter: 'AI face' })));
+  });
+  let s = summarizeUsage(await readUsage(file));
+  assert.equal(s.faces.clips, 2); assert.equal(s.faces.estimated, true);
+  assert.deepEqual(Object.keys(s.faces.byAccount).sort(), ['Jithu', "This server's login (owner)"]);
+  assert.ok(s.byTask['AI face'].costUsd > 0);
+  // Too soon: Modal has not closed the hour yet.
+  assert.equal(await p.settle(), 0); assert.equal(asked.length, 0);
+  now += 2 * 3600_000;
+  assert.equal(await p.settle(), 2);
+  assert.ok(asked.every((a) => a.startsWith('billing report --start 2026-12-10')));
+  s = summarizeUsage(await readUsage(file));
+  assert.equal(s.faces.estimated, false);
+  assert.equal(s.faces.byAccount.Jithu.usd, 0.4); assert.equal(s.faces.byAccount["This server's login (owner)"].usd, 0.15);
+  assert.equal(s.faces.usd, 0.55); assert.equal(s.faces.clips, 2);
+  assert.equal((await fs.readFile(pendingFile, 'utf8')).trim(), '');
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('a clip the bill never shows keeps its estimate and is dropped after 3 days', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'modal-meter-'));
+  const pendingFile = path.join(dir, 'pending.jsonl');
+  let now = 0;
+  const p = new ModalPool({ load: () => ({ accounts: [], serverOff: false }), save: async () => undefined }, { serverLogin: async () => 'owner', now: () => now, pendingFile, modalCli: async () => '[]' });
+  await fs.writeFile(pendingFile, JSON.stringify({ appId: 'ap-missing00001', accountId: 'server', account: 'owner', file: path.join(dir, 'u.jsonl'), estimateUsd: 0.1, at: 0, task: 'AI face', profile: 'in-house' }) + '\n');
+  now = 2 * 3600_000; assert.equal(await p.settle(), 0); assert.match(await fs.readFile(pendingFile, 'utf8'), /ap-missing/);
+  now = 4 * 86_400_000; assert.equal(await p.settle(), 0); assert.equal((await fs.readFile(pendingFile, 'utf8')).trim(), '');
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test("spend reads each account's monthly bill", async () => {
+  const q = new ModalPool({ load: () => ({ accounts: [account('jithu', { name: 'Jithu' })], serverOff: false }), save: async () => undefined }, {
+    serverLogin: async () => 'owner',
+    modalCli: async (_args, env) => JSON.stringify(env.MODAL_TOKEN_ID ? { metered_cost: '0.05', billed_cost: '0', adjustments: { credits: '-0.05' } } : { metered_cost: '35.3', billed_cost: '4.26', adjustments: { credits: '-30' } }),
+  });
+  const spend = await q.spend();
+  assert.deepEqual(spend.map((s) => [s.name, s.meteredUsd, s.billedUsd, s.creditsUsd]), [["This server's login (owner)", 35.3, 4.26, 30], ['Jithu', 0.05, 0, 0.05]]);
+});
