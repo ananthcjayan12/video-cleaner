@@ -14,7 +14,8 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
-import { DEFAULT_TALKING_HEAD_PROMPT, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
+import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
+import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
 import { pickOwnClipStarts } from './own-clip-timing.js';
 import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, stickOffset, stickRenderRanges, type HybridPlan, type HybridSegment, type HybridSwitches, type OwnMedia, type StickRange } from './hybrid-reel.js';
@@ -176,6 +177,8 @@ type LocalSettings = {
   accessTeamDomain?: string; accessAud?: string; accessAllowedEmails?: string;
   openAiImageModel?: string; geminiImageModel?: string; grokModel?: string; grokVideoModel?: string; gflowProfile?: string; gflowVideoModel?: string;
   magnificApiKey?: string; magnificVideoModel?: string; magnificVideoEndpoint?: string;
+  // Extra Modal accounts that share the AI-face renders (owner console → AI engines); modalServerOff leaves out this server's own login.
+  modalAccounts?: ModalAccountRecord[]; modalServerOff?: boolean;
   // Legacy names from the initial Magnific integration; retained for automatic migration.
   freepikApiKey?: string; freepikVideoModel?: string; freepikVideoEndpoint?: string;
   cleanProvider?: TextProvider; cleanModel?: string; planningProvider?: TextProvider; planningModel?: string; codexModel?: string; codexImageModel?: string; codexImageEffort?: string; agyBin?: string;
@@ -340,7 +343,13 @@ async function loadSettings() {
     }
   } catch { localSettings = {}; }
   setCodexImageDefaults({ model: localSettings.codexImageModel, effort: localSettings.codexImageEffort });
+  configureModalPool(modalAccounts);
+  await modalAccounts.recover().catch((error) => console.error('[modal] recover:', error));
 }
+const modalAccounts = new ModalPool({
+  load: () => ({ accounts: localSettings.modalAccounts ?? [], serverOff: localSettings.modalServerOff === true }),
+  save: async (accounts, serverOff) => { localSettings.modalAccounts = accounts.length ? accounts : undefined; localSettings.modalServerOff = serverOff || undefined; await saveSettings(); },
+}, { modalBin: findModalBin });
 async function saveSettings() { await fs.mkdir(CONFIG_DIR, { recursive: true }); await fs.writeFile(CONFIG_PATH, JSON.stringify(localSettings, null, 2), { mode: 0o600 }); }
 async function detectBinary(name: string) {
   try {
@@ -2075,6 +2084,22 @@ app.post('/api/admin/workspaces/:id/nudge', route(async (req, res) => {
   res.json({ sent });
 }));
 // Check the API keys without spending anything: both providers list models for free.
+/* Modal accounts that share the AI-face renders (owner, 2026-12-11). Tokens never leave the server: the list shows ak-…1234. */
+app.get('/api/admin/modal-accounts', route(async (_req, res) => { requireAdmin(res); res.json(await modalAccounts.view()); }));
+app.post('/api/admin/modal-accounts', route(async (req, res) => {
+  requireAdmin(res);
+  const body = req.body ?? {};
+  const record = await modalAccounts.add({ name: String(body.name ?? ''), tokenId: String(body.tokenId ?? ''), tokenSecret: String(body.tokenSecret ?? '') });
+  await modalAccounts.prepare(record.id); // the new workspace needs the models before it can render
+  res.json(await modalAccounts.view());
+}));
+app.put('/api/admin/modal-accounts/:id', route(async (req, res) => {
+  requireAdmin(res);
+  await modalAccounts.update(String(req.params.id), { enabled: typeof req.body?.enabled === 'boolean' ? req.body.enabled : undefined, name: typeof req.body?.name === 'string' ? req.body.name : undefined });
+  res.json(await modalAccounts.view());
+}));
+app.post('/api/admin/modal-accounts/:id/prepare', route(async (req, res) => { requireAdmin(res); await modalAccounts.prepare(String(req.params.id)); res.json(await modalAccounts.view()); }));
+app.delete('/api/admin/modal-accounts/:id', route(async (req, res) => { requireAdmin(res); await modalAccounts.remove(String(req.params.id)); res.json(await modalAccounts.view()); }));
 app.post('/api/admin/engines/test', route(async (_req, res) => {
   requireAdmin(res); const settings = await resolvedSettings();
   const check = async (configured: boolean, work: () => Promise<string>) => {
@@ -3961,7 +3986,8 @@ app.post('/api/talking-head/generate', route(async (req, res) => {
       const slug = (baseName || 'ai-talking-head').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'ai-talking-head';
       const mp4Path = path.join(workDir, `${slug}.mp4`);
       job.stage = 'Rendering talking head on Modal InfiniteTalk…';
-      await generateTalkingHead({ lookPath, audioPath, outPath: mp4Path, prompt, audioScale, signal: job.abort!.signal, onLine: (line) => { job.stage = line.slice(0, 160); } });
+      await modalAccounts.run((account) => generateTalkingHead({ lookPath, audioPath, outPath: mp4Path, prompt, audioScale, modalEnv: account.env, signal: job.abort!.signal, onLine: (line) => { job.stage = line.slice(0, 160); } }),
+        { onSwitch: (from, to) => { job.stage = `${from.name} hit a limit, moved to ${to.name}…`; } });
       const { sourcePath, media } = await withDuration(mp4Path, await probe(mp4Path));
       const now = new Date().toISOString();
       const sourceName = path.basename(sourcePath);

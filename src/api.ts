@@ -331,6 +331,11 @@ export type ConsoleReel = { id: string; name: string; workspaceId: string; creat
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
 export type ConsoleData = { packs: ConsolePack[]; now: number; workspaces: AdminWorkspace[]; reels: ConsoleReel[]; allowedProfiles: EngineProfile[] };
 export type KeyCheck = { ok: boolean; detail: string };
+export type ModalAccount = {
+  id: string; name: string; server: boolean; token: string; enabled: boolean; models: 'missing' | 'preparing' | 'ready' | 'failed'; modelsDetail?: string;
+  usable: boolean; running: number; restingUntil?: number; restReason?: string; lastUsedAt?: number; clips: number; failures: number;
+};
+export type ModalAccounts = { accounts: ModalAccount[]; serverLogin: string };
 export type AdminWorkspace = Workspace & { members: Array<{ username: string; createdAt: string; /** The password an admin last set (none for older logins). */ password?: string }>; costThisMonth: UsageSummary };
 export type Me = { username: string; role: 'admin' | 'member'; workspace?: Workspace; workspaces?: Workspace[]; allowedProfiles: EngineProfile[] };
 export type Idea = { id: string; kind: string; title: string; hook: string; points: string[]; seconds: number };
@@ -436,6 +441,11 @@ export const api = {
   resetSteps: (pipeline?: string) => request<{ reset: number }>('/api/orchestration/reset', { method: 'POST', body: JSON.stringify(pipeline ? { pipeline } : {}) }),
   setClaudeOff: (on: boolean, model?: string) => request<{ claudeOff: ClaudeOffView; steps: PipelineStepView[] }>('/api/orchestration/claude-off', { method: 'PUT', body: JSON.stringify({ on, model }) }),
   saveStep: (id: string, body: { main?: StepEngine | null; backup?: StepEngine | null; reset?: boolean }) => request<PipelineStepView>(`/api/orchestration/steps/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  modalAccounts: () => request<ModalAccounts>('/api/admin/modal-accounts'),
+  addModalAccount: (body: { name: string; tokenId: string; tokenSecret: string }) => request<ModalAccounts>('/api/admin/modal-accounts', { method: 'POST', body: JSON.stringify(body) }),
+  updateModalAccount: (id: string, change: { enabled?: boolean; name?: string }) => request<ModalAccounts>(`/api/admin/modal-accounts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(change) }),
+  prepareModalAccount: (id: string) => request<ModalAccounts>(`/api/admin/modal-accounts/${encodeURIComponent(id)}/prepare`, { method: 'POST' }),
+  removeModalAccount: (id: string) => request<ModalAccounts>(`/api/admin/modal-accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   testEngines: () => request<{ anthropic: KeyCheck; gemini: KeyCheck }>('/api/admin/engines/test', { method: 'POST' }),
   adminWorkspaces: () => request<{ allowedProfiles: EngineProfile[]; workspaces: AdminWorkspace[] }>('/api/admin/workspaces'),
   createWorkspace: (body: { name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number }) => request<Workspace>('/api/admin/workspaces', { method: 'POST', body: JSON.stringify(body) }),

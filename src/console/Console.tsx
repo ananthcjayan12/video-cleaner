@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModelSelect } from '../ModelSelect';
-import { api, connectInstagram, takeConnectResult, type ComputersData, type QueueData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type Niche, type SystemStatus } from '../api';
+import { api, connectInstagram, takeConnectResult, type ComputersData, type QueueData, type AdminWorkspace, type ConsoleData, type ConsoleReel, type CutawaySwitches, type CodexUsage, type EngineProfile, type FreeGuide, type KeyCheck, type Me, type ModalAccounts, type Niche, type SystemStatus } from '../api';
 import { LookPreview } from '../phone/LookPreview';
 import { BrandSetup } from './BrandSetup';
 import { PipelinesPage } from './Pipelines';
@@ -631,8 +631,60 @@ function EnginesPage({ data, status, onStatus, act }: { data: ConsoleData; statu
           <button type="button" className="oc-btn block" disabled={checking} onClick={() => { setChecking(true); void api.testEngines().then(setChecks).catch((e) => setChecks({ anthropic: { ok: false, detail: String(e) }, gemini: { ok: false, detail: String(e) } })).finally(() => setChecking(false)); }}>{checking ? 'Checking…' : 'Check both keys (free)'}</button>
         </section>
       </div>
+      <ModalAccountsCard act={act} />
       <section className="oc-card"><div className="oc-card-head"><h2>Cost per reel</h2><small className="oc-muted">Last 30 days · on paid APIs</small></div><CostChart reels={data.reels} now={data.now} /></section>
     </>
+  );
+}
+/** Modal accounts that share the AI-face renders: clips spread over every ready account, a limit moves a clip on. */
+function ModalAccountsCard({ act }: { act: (work: () => Promise<string>) => Promise<void> }) {
+  const [data, setData] = useState<ModalAccounts | null>(null); const [err, setErr] = useState('');
+  const [name, setName] = useState(''); const [tokenId, setTokenId] = useState(''); const [tokenSecret, setTokenSecret] = useState(''); const [adding, setAdding] = useState(false);
+  const load = useCallback(() => api.modalAccounts().then((d) => { setData(d); setErr(''); }, (e) => setErr(e instanceof Error ? e.message : String(e))), []);
+  const preparing = Boolean(data?.accounts.some((a) => a.models === 'preparing'));
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (!preparing) return; const timer = setInterval(() => void load(), 5000); return () => clearInterval(timer); }, [preparing, load]);
+  const change = (work: () => Promise<ModalAccounts>, done: string) => act(async () => { setData(await work()); return done; });
+  const add = () => {
+    setAdding(true);
+    void act(async () => { setData(await api.addModalAccount({ name, tokenId, tokenSecret })); setName(''); setTokenId(''); setTokenSecret(''); return 'Modal account added. Downloading the face models into it (15–40 min)…'; })
+      .finally(() => setAdding(false));
+  };
+  const ready = data?.accounts.filter((a) => a.usable).length ?? 0;
+  const enabledCount = data?.accounts.filter((a) => a.enabled).length ?? 0;
+  const modelsLabel = (m: string) => m === 'ready' ? 'Ready' : m === 'preparing' ? 'Downloading models…' : m === 'failed' ? 'Download failed' : 'Needs models';
+  const sub = { display: 'block' } as const;
+  return (
+    <section className="oc-card">
+      <div className="oc-card-head"><h2>🎭 Modal accounts <small className="oc-muted">AI face renders</small></h2><small className="oc-muted">{data ? `${ready} ready · face clips are shared between them` : ''}</small></div>
+      <p className="oc-muted">Each face clip goes to the account with the fewest clips running. If an account hits a limit (credits, spend limit, a revoked token) the clip moves to the next one and that account rests for 30 minutes. A new account downloads the face models (~35 GB) once before it is used. Turn an account Off to stop using it: every clip then goes to the accounts that are On.</p>
+      {err && <p className="oc-muted">{err}</p>}
+      {data && data.accounts.length > 0 && <table className="oc-table">
+        <thead><tr><th>Account</th><th>Token</th><th>Models</th><th>Now</th><th>Use</th><th /></tr></thead>
+        <tbody>{data.accounts.map((a) => <tr key={a.id}>
+          <td>{a.name}</td>
+          <td><code>{a.token}</code></td>
+          <td><span className={`oc-status ${a.models === 'ready' ? 'good' : a.models === 'failed' ? 'warn' : 'muted'}`} title={a.modelsDetail}>{modelsLabel(a.models)}</span>{a.models !== 'ready' && a.modelsDetail && <small className="oc-muted" style={sub}>{a.modelsDetail}</small>}</td>
+          <td>{!a.enabled ? <span className="oc-status muted">Off · not used</span> : a.restingUntil ? <span className="oc-status warn" title={a.restReason}>Resting · hit a limit</span> : a.running ? `${a.running} rendering` : 'idle'}<small className="oc-muted" style={sub}>{a.clips} clip{a.clips === 1 ? '' : 's'} since restart{a.failures ? ` · ${a.failures} failed` : ''}</small></td>
+          <td><button type="button" role="switch" aria-checked={a.enabled} aria-label={`Use ${a.name}`} className={`oc-btn small${a.enabled ? ' primary' : ''}`}
+            title={a.enabled ? 'On: face clips can go to this account. Press to turn it off.' : 'Off: never used, every clip goes to the other accounts. Press to turn it on.'}
+            onClick={() => { if (a.enabled && enabledCount <= 1) { void act(async () => { throw new Error('This is the only account that is on. Turn another one on first, or faces cannot be made.'); }); return; }
+              void change(() => api.updateModalAccount(a.id, { enabled: !a.enabled }), a.enabled ? `${a.name} is off: faces now use the other accounts only.` : `${a.name} is on again.`); }}>{a.enabled ? 'On' : 'Off'}</button></td>
+          <td>{!a.server && <span className="oc-engine-row">
+            {(a.models === 'failed' || a.models === 'missing') && <button type="button" className="oc-btn small" onClick={() => void change(() => api.prepareModalAccount(a.id), 'Downloading the face models…')}>Download models</button>}
+            <button type="button" className="oc-btn small" onClick={() => { if (window.confirm(`Remove the Modal account "${a.name}" from PractiReel? Its account on modal.com is not touched.`)) void change(() => api.removeModalAccount(a.id), `${a.name} removed.`); }}>Remove</button>
+          </span>}</td>
+        </tr>)}</tbody>
+      </table>}
+      {data && !data.accounts.length && <p className="oc-muted">No Modal account yet, so AI faces cannot be made. Add one below.</p>}
+      <div className="oc-engine-row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Whose account (e.g. Jithu)" aria-label="Account name" />
+        <input value={tokenId} onChange={(e) => setTokenId(e.target.value)} placeholder="Token ID ak-…" autoComplete="off" aria-label="Modal token ID" />
+        <input type="password" value={tokenSecret} onChange={(e) => setTokenSecret(e.target.value)} placeholder="Token secret as-…" autoComplete="off" aria-label="Modal token secret" />
+        <button type="button" className="oc-btn primary small" disabled={adding || !name.trim() || !tokenId.trim() || !tokenSecret.trim()} onClick={add}>{adding ? 'Adding…' : 'Add account'}</button>
+      </div>
+      <small className="oc-muted">Token: modal.com → Settings → API Tokens → New Token. The secret is shown once; it stays on this server.</small>
+    </section>
   );
 }
 const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];

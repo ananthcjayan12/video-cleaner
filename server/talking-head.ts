@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cpuWork } from './governor.js';
+import { modalPool } from './modal-accounts.js';
 
 /**
  * AI Talking-Head generator powered by Modal InfiniteTalk (narrator/infinitetalk_modal.py).
@@ -60,6 +61,8 @@ export async function generateTalkingHead(options: {
   width?: number;
   height?: number;
   modalBin?: string;
+  /** The Modal account to render on (its token pair); default: this server's own login. */
+  modalEnv?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
   onLine?: (line: string) => void;
 }): Promise<{ outPath: string }> {
@@ -107,7 +110,7 @@ export async function generateTalkingHead(options: {
         cwd: narratorDir,
         shell: false,
         windowsHide: true,
-        env: process.env,
+        env: options.modalEnv ?? process.env,
       });
       let stderr = '';
       let stdout = '';
@@ -309,8 +312,12 @@ export async function renderTalkingSlices(options: {
     const full = path.join(options.outDir, `${slice.id}.window.mp4`);
     try {
       const picture = await moodLook(options.lookPath, slice.mood);
-      await generateTalkingHead({ lookPath: picture, audioPath: audio, outPath: full, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, ...size, signal: options.signal,
-        onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } });
+      // Spread over every Modal account; a clip that hits an account's limit moves to the next one (owner, 2026-12-11).
+      await modalPool().run((account) => generateTalkingHead({ lookPath: picture, audioPath: audio, outPath: full, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, ...size, signal: options.signal,
+        modalEnv: account.env, onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } }), {
+        onStart: (account) => console.error(`[talking head] ${slice.id} on Modal account ${account.name}`),
+        onSwitch: (from, to) => options.onLine?.(`${slice.id}: ${from.name} hit a limit, moved to ${to.name}`),
+      });
       await cutFaceMoment(options.ffmpegBin, full, win.pre, slice.end - slice.start, outPath);
       await fs.rm(full, { force: true });
       if (motion.grain) await addGrain(options.ffmpegBin, outPath, motion.grain).catch((error) => console.error(`[talking head] ${slice.id} kept without grain:`, error instanceof Error ? error.message : error));
