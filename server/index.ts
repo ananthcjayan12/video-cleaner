@@ -1,6 +1,7 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
+import { ensureTalkPhoto, talkPhotoPath, talkPhotoPersona } from './talk-photo.js';
 import { ANANTHU, POOJA, availablePoses, CAMERA_POSE, cameraPoseChoice, cameraPosePrompt, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
@@ -2816,8 +2817,8 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     // 1. The AI face, every slice at once on Modal (runs while the pictures are made).
     const talking = p.segments.filter((seg) => seg.kind === 'talking');
     const faces = talking.length && talk ? cutCameraFaces(talk.video, talking, path.join(dir, 'hybrid-talking'), settings.ffmpegBin!).then((n) => say(`${n}/${talking.length} face moments from your video`))
-      : talking.length ? renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: await resolveTalkingHeadLook(switches.talking.look), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
-      slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end })), onLine: say })
+      : talking.length ? (async () => renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: await reelFaceLook(project, switches.talking.look, settings, say), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
+      slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end, mood: seg.mood })), size: switches.talking.size, onLine: say }))()
       .then((made) => { for (const clip of made) { const seg = p.segments.find((item) => item.id === clip.id); if (seg) seg.file = clip.file; } say(`${made.filter((clip) => clip.file).length}/${talking.length} face clips`); }) : Promise.resolve();
     // 2. B-roll pictures: Codex image gen first (full/split one by one in high resolution, card/blur 4 to a sheet), ChatGPT only as backup.
     const pictures = (async () => { if (p.segments.some((seg) => (seg.kind === 'broll' || seg.mode === 'split') && seg.prompt)) {
@@ -4448,6 +4449,35 @@ async function makeCameraPose(project: Project, frame: number, persona: ThumbPer
   await recordUsage({ kind: 'image', provider: 'codex-imagegen', images: 1, task: 'thumbnail photo' }).catch(() => undefined);
   await Promise.all(old.map((name) => fs.rm(path.join(dir, name), { force: true }).catch(() => undefined)));
   return id;
+}
+/**
+ * The first picture of a reel's AI face moments. Jithu's and Ananthu's reels (owner, 2026-12-11: "generate a natural
+ * camera image for the scenes so it sticks with the thumbnail"): the phone-video photo of their thumbnail's pose, made
+ * once per pose (talk-photo.ts). The thumbnail is planned while the faces start, so this waits for its pose (up to 6
+ * minutes). Anything missing or failing: the reel's chosen look, as before.
+ */
+async function reelFaceLook(project: Project, look: string, settings: Settings, say: (line: string) => void) {
+  const chosen = () => resolveTalkingHeadLook(look);
+  const persona = await thumbPersonaFor(project);
+  if (!persona || !talkPhotoPersona(persona) || !settings.codexBin) return chosen();
+  let pose: string | undefined;
+  for (let waited = 0; waited <= 360_000; waited += 5000) {
+    const thumb = await loadStickThumb(project);
+    pose = thumb?.state === 'writing' ? thumb.plan?.pose : thumb?.text?.pose ?? thumb?.plan?.pose;
+    if (pose || (thumb && thumb.state !== 'writing') || (!thumb && waited >= 20_000)) break;
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+  }
+  if (!pose || !persona.poses.some((p) => p.id === pose)) return chosen();
+  try {
+    if (!(await fs.stat(talkPhotoPath(persona, pose)).catch(() => null))) say(`Making ${persona.name}'s face photo for the "${pose}" thumbnail…`);
+    const route = imageRoute(settings, 'hybrid-pictures');
+    return await ensureTalkPhoto({ persona, poseId: pose, workDir: project.workDir,
+      config: { codexBin: settings.codexBin, codexModel: settings.codexModel, codexImageModel: route.codexModel, codexImageEffort: route.codexEffort } as ImageProviderConfig,
+      onMade: () => { void recordUsage({ kind: 'image', provider: 'codex-imagegen', images: 1, task: 'face photo' }).catch(() => undefined); } });
+  } catch (error) {
+    console.error(`[talking head] ${project.id}: no face photo for pose ${pose}, using ${look}:`, error instanceof Error ? error.message : error);
+    return chosen();
+  }
 }
 async function thumbPersonaFor(project: Project): Promise<ThumbPersona | null> {
   if (projectWorkspaceId(project) === PERSONAL_WORKSPACE.id && await isHybridReel(project)) return JITHU;

@@ -8,7 +8,7 @@ import { hybridRequest, reelDefaults } from './reel-request.js';
 test('a normal face + voice reel: 4 shortest face moments, 3 stick scenes, mostly full-screen pictures, PDF auto', () => {
   assert.deepEqual(hybridRequest({}, false), {
     hybrid: {
-      talking: { on: true, count: 4, minSec: 1.2, maxSec: 2 },
+      talking: { on: true, count: 4, minSec: 1.2, maxSec: 2, size: 720 },
       broll: { on: true, faceBg: true, cardShare: 0.25 },
       stick: { maxScenes: 3 },
     },
@@ -20,25 +20,25 @@ test('a photo-first account (Pooja): 2 short face moments, no stick scenes, half
   assert.deepEqual(reelDefaults(true), { faces: 2, sticks: 0, faceLength: 'short', cards: 'half' });
   assert.deepEqual(hybridRequest({}, true), {
     hybrid: {
-      talking: { on: true, count: 2, minSec: 2, maxSec: 3.2 },
+      talking: { on: true, count: 2, minSec: 2, maxSec: 3.2, size: 720 },
       broll: { on: true, faceBg: true, cardShare: 0.5 },
       stick: { maxScenes: 0 },
     },
     guide: 'auto',
   });
-  assert.deepEqual(hybridRequest({ faceLength: 'shortest', cards: 'few' }, true).hybrid.talking, { on: true, count: 2, minSec: 1.2, maxSec: 2 });
+  assert.deepEqual(hybridRequest({ faceLength: 'shortest', cards: 'few' }, true).hybrid.talking, { on: true, count: 2, minSec: 1.2, maxSec: 2, size: 720 });
 });
 
 test('"None" turns the AI face and the stick scenes fully off', () => {
   const { hybrid } = hybridRequest({ faces: 0, sticks: 0 }, false);
-  assert.deepEqual(hybrid.talking, { on: false, count: 1, minSec: 1.2, maxSec: 2 });
+  assert.deepEqual(hybrid.talking, { on: false, count: 1, minSec: 1.2, maxSec: 2, size: 720 });
   assert.deepEqual(hybrid.stick, { on: false, hook: false, maxScenes: 0 });
 });
 
 test('every other choice passes through as chosen', () => {
-  assert.deepEqual(hybridRequest({ faces: 6, faceLength: 'short', sticks: 5, pictures: false, faceBg: false, cards: 'many', guide: true }, false), {
+  assert.deepEqual(hybridRequest({ faces: 6, faceLength: 'short', faceSize: 480, sticks: 5, pictures: false, faceBg: false, cards: 'many', guide: true }, false), {
     hybrid: {
-      talking: { on: true, count: 6, minSec: 1.5, maxSec: 2.6 },
+      talking: { on: true, count: 6, minSec: 1.5, maxSec: 2.6, size: 480 },
       broll: { on: false, faceBg: false, cardShare: 0.75 },
       stick: { maxScenes: 5 },
     },

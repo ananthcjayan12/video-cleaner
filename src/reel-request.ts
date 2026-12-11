@@ -20,7 +20,11 @@ export const FACE_SECONDS: Record<FaceLength, (photoFirst: boolean) => { minSec:
 };
 
 /** The person's choices for one reel. Anything left out uses the default. */
-export type ReelChoices = { faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; faceBg?: boolean; cards?: CardMix; guide?: boolean };
+export type ReelChoices = { faces?: number; faceLength?: FaceLength; faceSize?: FaceSize; sticks?: number; pictures?: boolean; faceBg?: boolean; cards?: CardMix; guide?: boolean };
+
+/** Face sharpness (owner, 2026-12-11): the AI face's render size. 720p is the default; 480p is quicker and cheaper. */
+export type FaceSize = 480 | 720;
+export const FACE_SIZE_DEFAULT: FaceSize = 720;
 
 /** Photo-first accounts (Pooja): realistic photos, stick scenes rare. Owner, 2026-12-11: 2 short face moments
  *  (2-3.2 s), no stick scenes, pictures half full screen and half cards, PDF auto. Others are unchanged. */
@@ -35,7 +39,7 @@ export function hybridRequest(choices: ReelChoices, photoFirst: boolean) {
   return {
     // "None" (owner, 2026-12-10, Jithu and Ananthu): no AI face at all / no stick scenes, so it opens on a strong photo.
     hybrid: {
-      talking: { on: faces > 0, count: Math.max(1, faces), ...FACE_SECONDS[choices.faceLength ?? lengthDefault](photoFirst) },
+      talking: { on: faces > 0, count: Math.max(1, faces), ...FACE_SECONDS[choices.faceLength ?? lengthDefault](photoFirst), size: choices.faceSize ?? FACE_SIZE_DEFAULT },
       broll: { on: choices.pictures ?? true, faceBg: choices.faceBg ?? true, cardShare: CARD_MIX[choices.cards ?? cardsDefault].share },
       stick: sticks === 0 && !photoFirst ? { on: false, hook: false, maxScenes: 0 } : { maxScenes: sticks },
     },

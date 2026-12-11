@@ -11,7 +11,7 @@ import '../phone/phone.css';
 import './stick.css';
 import { DirectorNotes, directorBody, emptyDirector, type DirectorDraft } from '../phone/DirectorNotes';
 import { CardMixField } from '../phone/FaceStyle';
-import { FACE_SECONDS, hybridRequest, reelDefaults, type CardMix, type FaceLength } from '../reel-request';
+import { FACE_SECONDS, FACE_SIZE_DEFAULT, hybridRequest, reelDefaults, type CardMix, type FaceLength, type FaceSize } from '../reel-request';
 
 /**
  * Stick-figure reels in the PractiReel phone look. Two ways in:
@@ -24,7 +24,7 @@ import { FACE_SECONDS, hybridRequest, reelDefaults, type CardMix, type FaceLengt
 /** How long each talking-face moment is (owner, 2026-12-09: as short as possible so nobody notices the AI face). */
 type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean; mode?: 'idea' | 'link'; link?: string; sourceJobId?: string; source?: ReelSource; script?: StickScript; scriptJobId?: string; narrationJobId?: string; voiceUrl?: string; uploadId?: string; voiceSeconds?: number;
   /** "My face + my voice": the account (with the cloned voice + face) this reel is made in. */
-  myFace?: string; faces?: number; faceLength?: FaceLength; sticks?: number; pictures?: boolean; guide?: boolean;
+  myFace?: string; faces?: number; faceLength?: FaceLength; faceSize?: FaceSize; sticks?: number; pictures?: boolean; guide?: boolean;
   /** "Approve & make the reel": the reel starts by itself when the voice is ready (no voice check). */
   autoReel?: boolean;
   /** Opened from a "Script to check" (?ready=<id>): approving it takes it off that list. */
@@ -537,6 +537,9 @@ export function StickStudio() {
                     {(['shortest', 'short'] as const).map((id) => { const { minSec, maxSec } = FACE_SECONDS[id](photoFirst); return (
                       <button key={id} type="button" className={`pr-chip${(flow.faceLength ?? lengthDefault) === id ? ' on' : ''}`} onClick={() => setFlow({ faceLength: id })}>{id === 'shortest' ? 'Shortest' : 'Short'} · {minSec}–{maxSec} s</button>); })}
                   </div><small className="muted">Shorter face moments make the AI face harder to notice. About {Math.round((flow.faces ?? faceDefault) * FACE_SECONDS[flow.faceLength ?? lengthDefault](photoFirst).maxSec)} s of face at most.</small></div>}
+                  {(flow.faces ?? faceDefault) > 0 && <div className="pr-field">Face sharpness<div className="pr-chips">
+                    {([720, 480] as const).map((size) => <button key={size} type="button" className={`pr-chip${(flow.faceSize ?? FACE_SIZE_DEFAULT) === size ? ' on' : ''}`} onClick={() => setFlow({ faceSize: size })}>{size === 720 ? 'Sharper · 720p' : 'Standard · 480p'}</button>)}
+                  </div><small className="muted">720p makes a sharper face; 480p is quicker and uses fewer Modal credits.</small></div>}
                   <div className="pr-field">{photoFirst ? 'Stick-figure scenes (rare)' : 'Stick-figure scenes (with the hook)'}<div className="pr-chips">
                     {(photoFirst ? [0, 1] : [0, 1, 2, 3, 5]).map((n) => <button key={n} type="button" className={`pr-chip${(flow.sticks ?? stickDefault) === n ? ' on' : ''}`} onClick={() => setFlow({ sticks: n })}>{n === 0 ? 'None' : n}</button>)}
                   </div></div>

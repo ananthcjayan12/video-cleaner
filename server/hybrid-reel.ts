@@ -14,7 +14,9 @@ export type HybridBrollMode = 'full' | 'blur' | 'card';
 export type HybridSwitches = {
   /** real/share (owner, 2026-12-10): her own camera recording, not an AI face. Nothing to hide, so her face is full
    *  screen and comes back often between the pictures, about `share` of the reel (count/notBeforeSec/pause rules are AI-only). */
-  talking: { on: boolean; count: number; minSec: number; maxSec: number; notBeforeSec: number; look: string; real?: boolean; share?: number };
+  talking: { on: boolean; count: number; minSec: number; maxSec: number; notBeforeSec: number; look: string; real?: boolean; share?: number;
+    /** Face sharpness (owner, 2026-12-11): the AI face's render size, 720p by default (480p is quicker and cheaper). */
+    size?: 480 | 720 };
   /** faceBg: picture cards float over a blurred video of the creator's face (owner, 2026-12-10: optional; with no face
    *  moments in the reel, a saved face clip from an earlier reel is used). Off: the picture itself, blurred. */
   broll: { on: boolean; modes: HybridBrollMode[]; faceBg?: boolean;
@@ -31,7 +33,7 @@ export type OwnMedia = { id: string; kind: 'video' | 'image'; file: string; name
 
 /** The owner's defaults: the face only 4 short times, never at the very start (so viewers don't spot the AI). */
 export const DEFAULT_HYBRID: HybridSwitches = {
-  talking: { on: true, count: 4, minSec: 1.5, maxSec: 2.6, notBeforeSec: 3, look: 'ananthu-studio-v4.png' },
+  talking: { on: true, count: 4, minSec: 1.5, maxSec: 2.6, notBeforeSec: 3, look: 'ananthu-studio-v4.png', size: 720 },
   broll: { on: true, modes: ['full', 'blur', 'card'], faceBg: true },
   stick: { on: true, maxScenes: 3, hook: true },
 };
@@ -48,7 +50,7 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
   const look = typeof t.look === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(t.look) ? t.look : d.talking.look;
   const switches: HybridSwitches = {
     talking: { on: t.on !== undefined ? Boolean(t.on) : d.talking.on, count: Math.round(num(t.count, d.talking.count, 1, 8)), minSec: num(t.minSec, d.talking.minSec, 1, 6),
-      maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look,
+      maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look, size: Number(t.size) === 480 ? 480 : 720,
       ...(t.real ? { real: true, share: num(t.share, 0.5, 0.15, 0.8) } : {}) },
     broll: { on: b.on !== undefined ? Boolean(b.on) : d.broll.on, modes: modes.length ? modes : d.broll.modes, faceBg: b.faceBg !== undefined ? Boolean(b.faceBg) : d.broll.faceBg,
       cardShare: num(b.cardShare, DEFAULT_CARD_SHARE, 0, 0.8) },
@@ -64,13 +66,18 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
 export const PAUSE = 0.6;
 export type HybridKind = 'talking' | 'broll' | 'stick' | 'own';
 export type HybridLook = 'photo' | 'screenshot';
-export type HybridBeat = { startWordId: string; kind: HybridKind; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; why?: string; ownId?: string; clipStart?: number; label?: string };
+/** The face's expression on a talking beat (the picture it starts from, when the look has an expression set). */
+export type HybridMood = 'calm' | 'smile' | 'serious' | 'concerned' | 'excited';
+const MOODS: HybridMood[] = ['calm', 'smile', 'serious', 'concerned', 'excited'];
+export type HybridBeat = { startWordId: string; kind: HybridKind; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; why?: string; ownId?: string; clipStart?: number; label?: string; mood?: string };
 /** mode: B-roll layout, or 'split' for a talking beat shown as picture on top + face below (picture = that picture). */
 export type HybridSegment = { id: string; kind: HybridKind; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; start: number; end: number; file?: string; picture?: string;
   /** Split face beats: a 1-3 word tag on the picture (e.g. "ZIRCONIA CROWN"); some split designs show it. */
   label?: string;
   /** kind 'own': which of the owner's items, whether it is a video, and where in the clip to start (seconds). */
-  ownId?: string; ownVideo?: boolean; clipStart?: number };
+  ownId?: string; ownVideo?: boolean; clipStart?: number;
+  /** Talking beats (AI face): the expression the face starts from. */
+  mood?: HybridMood };
 export type HybridPlan = { beats: HybridBeat[]; segments: HybridSegment[]; stickBrief?: string };
 
 const S = { type: 'string' } as const;
@@ -78,8 +85,8 @@ const SCHEMA = {
   type: 'object', additionalProperties: false, required: ['beats', 'stickBrief'],
   properties: {
     stickBrief: S,
-    beats: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['startWordId', 'kind', 'mode', 'prompt', 'look', 'why', 'ownId', 'clipStart', 'label'],
-      properties: { startWordId: S, kind: { type: 'string', enum: ['talking', 'broll', 'stick', 'own'] }, mode: { type: 'string', enum: ['full', 'blur', 'card', 'split', 'none'] }, prompt: S, look: { type: 'string', enum: ['photo', 'screenshot', 'none'] }, why: S, ownId: S, clipStart: { type: 'number' }, label: S } } },
+    beats: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['startWordId', 'kind', 'mode', 'prompt', 'look', 'why', 'ownId', 'clipStart', 'label', 'mood'],
+      properties: { startWordId: S, kind: { type: 'string', enum: ['talking', 'broll', 'stick', 'own'] }, mode: { type: 'string', enum: ['full', 'blur', 'card', 'split', 'none'] }, prompt: S, look: { type: 'string', enum: ['photo', 'screenshot', 'none'] }, why: S, ownId: S, clipStart: { type: 'number' }, label: S, mood: { type: 'string', enum: [...MOODS, 'none'] } } } },
   },
 };
 
@@ -118,6 +125,7 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
     '- Edit fast, like a top creator reel: change the picture every 1.5-3 s (stick may run up to 6 s); graphics and punch-ins are added later inside each beat. The opening beat must stop the scroll (the stick hook when stick is on, else a strong picture; never the face).',
     '- startWordId must be copied exactly from the transcript.',
     '- For every beat that is not "own" set ownId to "" and clipStart to 0.',
+    sw.talking.on && !sw.talking.real ? '- "mood" on each talking beat: the expression the face should have for that line, the way the creator would look saying it: "calm" (plain explaining, the default), "smile" (warm, friendly, reassuring, a greeting or the call to action), "serious" (a firm fact, a warning, a rule), "concerned" (a problem, pain, a worry the viewer has), "excited" (good news, a result, something easy or surprising). Every other beat: "none".' : '- "mood": always "none".',
     '- For stick beats and full-screen talking beats set mode to "none", prompt to "" and look to "none". Split talking beats and broll beats set look to photo or screenshot. "why" = a few words on why this visual fits.',
     options.notes ? `CREATOR NOTES:\n${options.notes}` : '',
     `ART DIRECTION FOR PICTURES: ${options.artDirection}`,
@@ -145,7 +153,8 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
       const mode: HybridBrollMode = video ? 'full' : beat.mode === 'card' || beat.mode === 'blur' ? beat.mode : 'full';
       return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: 'own' as const, mode, start, end, ownId: beat.ownId, ownVideo: video, clipStart, ...(item ? { file: item.file } : {}) };
     }
-    return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: beat.kind, mode: beat.kind === 'broll' ? beat.mode : split ? 'split' : undefined, prompt: beat.kind === 'broll' || split ? beat.prompt?.trim() : undefined, ...(beat.kind === 'broll' || split ? { look: beat.look === 'screenshot' ? 'screenshot' as const : 'photo' as const } : {}), ...(split && beat.label?.trim() ? { label: beat.label.trim().toUpperCase().slice(0, 22) } : {}), start, end };
+    const mood = beat.kind === 'talking' && MOODS.includes(beat.mood as HybridMood) ? { mood: beat.mood as HybridMood } : {};
+    return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: beat.kind, ...mood, mode: beat.kind === 'broll' ? beat.mode : split ? 'split' : undefined, prompt: beat.kind === 'broll' || split ? beat.prompt?.trim() : undefined, ...(beat.kind === 'broll' || split ? { look: beat.look === 'screenshot' ? 'screenshot' as const : 'photo' as const } : {}), ...(split && beat.label?.trim() ? { label: beat.label.trim().toUpperCase().slice(0, 22) } : {}), start, end };
   });
   spreadBrollModes(segments, switches.broll.modes, switches.broll.cardShare);
   const sw = switches; const tol = 0.45;

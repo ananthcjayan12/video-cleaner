@@ -30,7 +30,7 @@ export async function listTalkingHeadLooks(): Promise<TalkingHeadLook[]> {
   const dir = looksDir();
   const entries = await fs.readdir(dir).catch(() => [] as string[]);
   return entries
-    .filter((name) => IMAGE_EXT.test(name))
+    .filter((name) => IMAGE_EXT.test(name) && !name.includes('.mood-')) // a look's expression set is not a look of its own
     .sort()
     .map((name) => ({ name, filePath: path.join(dir, name) }));
 }
@@ -268,14 +268,38 @@ async function cutFaceMoment(ffmpegBin: string, full: string, pre: number, lengt
   await fs.rename(temp, outPath);
 }
 
+/** Face sharpness (owner, 2026-12-11: a setting, 720p by default): the render size of every face moment. */
+export type FaceSize = 480 | 720;
+export const FACE_SIZES: Record<FaceSize, { width: number; height: number }> = { 480: { width: 480, height: 832 }, 720: { width: 720, height: 1280 } };
+
+/** The expressions a face moment can have (the director picks one per line). */
+export const FACE_MOODS = ['calm', 'smile', 'serious', 'concerned', 'excited'] as const;
+export type FaceMood = typeof FACE_MOODS[number];
+
+/**
+ * The picture a face moment starts from (owner, 2026-12-11: "add more expressions as first pictures so the planner can
+ * send those faces as per the emotion"). A look can have an expression set next to it, <look>.mood-<mood>.png (Pooja's
+ * are frames of her own reels). When a look has one, every face moment uses the set (calm when the mood has no
+ * picture), never the look itself: a set is one recording, so the clothes and room match from moment to moment.
+ */
+export async function moodLook(lookPath: string, mood?: string) {
+  const base = lookPath.replace(/\.(png|jpe?g|webp)$/i, '');
+  const exists = (file: string) => fs.stat(file).then((stat) => stat.isFile(), () => false);
+  for (const name of [mood, 'calm']) {
+    if (name && FACE_MOODS.includes(name as FaceMood) && await exists(`${base}.mood-${name}.png`)) return `${base}.mood-${name}.png`;
+  }
+  return lookPath;
+}
+
 export async function renderTalkingSlices(options: {
   ffmpegBin: string; lookPath: string; narration: string; outDir: string;
-  slices: Array<{ id: string; start: number; end: number }>;
-  prompt?: string; audioScale?: number; signal?: AbortSignal; onLine?: (line: string) => void;
+  slices: Array<{ id: string; start: number; end: number; mood?: string }>;
+  prompt?: string; audioScale?: number; size?: FaceSize; signal?: AbortSignal; onLine?: (line: string) => void;
 }) {
   await fs.mkdir(options.outDir, { recursive: true });
   const prompt = options.prompt ?? await lookPrompt(options.lookPath);
   const motion = await lookMotion(options.lookPath);
+  const size = options.size ? FACE_SIZES[options.size] : motion.width && motion.height ? { width: motion.width, height: motion.height } : undefined;
   const total = await narrationSeconds(options.ffmpegBin, options.narration);
   const results = await Promise.all(options.slices.map(async (slice) => {
     const outPath = path.join(options.outDir, `${slice.id}.mp4`);
@@ -284,7 +308,8 @@ export async function renderTalkingSlices(options: {
     const win = await cutFaceWindow(options.ffmpegBin, options.narration, total, slice, audio);
     const full = path.join(options.outDir, `${slice.id}.window.mp4`);
     try {
-      await generateTalkingHead({ lookPath: options.lookPath, audioPath: audio, outPath: full, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, width: motion.width, height: motion.height, signal: options.signal,
+      const picture = await moodLook(options.lookPath, slice.mood);
+      await generateTalkingHead({ lookPath: picture, audioPath: audio, outPath: full, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, ...size, signal: options.signal,
         onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } });
       await cutFaceMoment(options.ffmpegBin, full, win.pre, slice.end - slice.start, outPath);
       await fs.rm(full, { force: true });
