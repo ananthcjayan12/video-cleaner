@@ -39,4 +39,6 @@ test('mentor token: made once, kept, compared safely; concept carries the plan',
   assert.doesNotMatch(c, /proven reel/);
   const viral = mentorConcept({ hook: 'x', inspiration: "@dr.a's reel, 12x their usual plays. Hook: says \"3 mistakes\"" });
   assert.match(viral, /proven reel in this niche[\s\S]*never copy[\s\S]*12x their usual/);
+  const doc = mentorConcept({ hook: 'x', first_frame: 'model jaw close-up', series: 'Myth or fact', compliance: 'No testimonials, no before/after.' });
+  assert.match(doc, /First frame[^\n]*model jaw/); assert.match(doc, /Series[^\n]*Myth or fact/); assert.match(doc, /must follow[^\n]*No testimonials/);
 });

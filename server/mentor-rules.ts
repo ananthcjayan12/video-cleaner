@@ -51,15 +51,18 @@ export function mentorTokenMatches(expected: string, given: unknown): boolean {
 }
 
 /** The brief for one planned reel, as the script writer gets it. */
-export type MentorReel = { hook?: string; topic?: string; format?: string; structure?: string; seconds?: number; trial?: boolean; metric?: string; why?: string; inspiration?: string };
+export type MentorReel = { hook?: string; topic?: string; format?: string; structure?: string; seconds?: number; trial?: boolean; metric?: string; why?: string; inspiration?: string;
+  first_frame?: string; on_screen_text?: string; cover?: string; series?: string; compliance?: string };
 export function mentorConcept(reel: MentorReel): string {
   const line = (label: string, value?: string) => (value?.trim() ? `${label}: ${value.trim()}` : '');
   return [
     'A reel from this week\'s plan by the account\'s growth mentor (built from its Instagram insights).',
     line('Topic', reel.topic), line('Opening line to start with (keep its idea and number; polish the words)', reel.hook),
-    line('Format', reel.format), line('Structure', reel.structure),
+    line('Format', reel.format), line('Series it belongs to (keep the series\' recognisable opening)', reel.series), line('Structure', reel.structure),
+    line('First frame (what is on screen in second one)', reel.first_frame), line('On-screen text over the first frame', reel.on_screen_text),
     reel.trial ? 'It goes out as a trial reel (shown to non-followers first), so it must work for people who do not know the account.' : '',
     line('It should improve', reel.metric), line('Why this reel', reel.why),
+    line('Rules this account must follow in every line (legal and ethical; never break them for impact)', reel.compliance),
     line('A proven reel in this niche that it adapts (borrow the pattern: hook promise, format, pacing; never copy its words or claim its results)', reel.inspiration),
   ].filter(Boolean).join('\n').slice(0, 3000);
 }
