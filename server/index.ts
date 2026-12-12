@@ -30,7 +30,7 @@ import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, sti
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
-import { addNode, computersView, configureHub, machineInfo, NodeLostError, nodeInfo, nodeName, nodeRoutes, pool as renderPool, renderChoices, runOnNode, toReal, toVirtual, updateRegistry, type Roots } from './nodes.js';
+import { addNode, computersView, configureHub, loadRegistry, machineInfo, NodeLostError, nodeInfo, nodeName, nodeRoutes, pool as renderPool, renderChoices, runOnNode, toReal, toVirtual, updateRegistry, type Roots } from './nodes.js';
 import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -3000,7 +3000,10 @@ const stickRenderOn = new Map<string, string>();
 /** The account's render computer (owner console → customer → Render computer); 'hub' unless the owner picked another. */
 async function accountRenderOn(project: Project) {
   const workspace = (await loadWorkspaces()).workspaces.find((w) => w.id === projectWorkspaceId(project));
-  return workspace?.renderOn || 'hub';
+  // No choice for the account: the console's "Default render" (Any free computer), not always this laptop. With 'hub'
+  // here the HP render computer was never used and reels queued behind each other on the hub (2026-12-12).
+  const own = workspace?.renderOn && workspace.renderOn !== 'default' ? workspace.renderOn : undefined;
+  return own || (await loadRegistry()).defaultRenderOn || 'auto';
 }
 /** The render computer the owner picked for this reel, or undefined (any free computer / the hub / switched off). */
 async function chosenComputer(project: Project, needs?: { chatgpt: BrowserEngine['provider'] }) {
