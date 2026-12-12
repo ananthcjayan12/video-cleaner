@@ -2324,7 +2324,7 @@ app.get('/api/admin/brands/:id', route(async (req, res) => {
 app.get('/api/admin/brands/:id/file', route(async (req, res) => {
   const workspace = await brandWorkspace(req, res); const file = brandFile(workspace.id, String(req.query.path ?? ''));
   if (!(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'Not found.' });
-  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file, { dotfiles: 'allow' }); // the brands folder is under ~/.video-cleaner; brandFile() already refuses dot names inside it
 }));
 app.put('/api/admin/brands/:id/details', route(async (req, res) => {
   const workspace = await brandWorkspace(req, res); res.json(await saveDetails(workspace.id, req.body ?? {}));
