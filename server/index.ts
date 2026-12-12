@@ -3305,7 +3305,11 @@ async function buildHybridBase(project: Project, dir: string, python: string, ff
   await fs.writeFile(segFile, JSON.stringify({ faceBg, ...(faceLoop ? { faceLoop } : {}), ...(talk ? { faceVideo: talk.video } : {}), segments: plan.segments.map((seg) => ({ ...seg, offset: seg.kind === 'stick' && compact ? stickOffset(compact, seg) : seg.start, ...(seg.kind === 'own' && seg.ownVideo && seg.file ? clips.get(seg.file) : {}) })) }));
   await runPython(python, HYBRID_BASE_SCRIPT, [segFile, dir, String(W), String(H), theme.dark || '#0B0D0C']);
   // The voice: camera reels use the cutter's mastered voice of the kept talk; voice reels master the narration.
-  if (talk) await fs.copyFile(talk.speech, path.join(dir, 'speech-master.wav'));
+  if (talk) {
+    await fs.copyFile(talk.speech, path.join(dir, 'speech-master.wav'));
+    // Her uncleaned cut voice too, so voice cleaning (isolateReelVoice reads auto/speech-raw.wav) works on these reels.
+    await fs.copyFile(path.join(path.dirname(talk.speech), 'speech-raw.wav'), path.join(dir, 'speech-raw.wav')).catch(() => undefined);
+  }
   else await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', project.sourcePath, '-af', 'highpass=f=70,loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '48000', '-ac', '1', path.join(dir, 'speech-master.wav')], undefined, 300_000);
   // edit.json ranges map the source words onto the reel (motion plan): the kept passages for camera reels.
   await fs.writeFile(path.join(dir, 'edit.json'), JSON.stringify({ ranges: talk ? talk.ranges : [{ words: [0, words.length - 1], start: 0, end: duration }], shots: plan.segments.map((seg) => ({ start: seg.start, end: seg.end })) }));
@@ -3809,9 +3813,17 @@ async function runAutoReel(project: Project, job: AutoJob) {
     return result as { duration: number };
   }, async () => ({ duration: job.finalSeconds! }));
   const duration = edited!.duration;
-  if (settings.voiceIsolation && !studioMic) { // cleaner, louder voice (DeepFilterNet, local); the plain voice stays if it fails
+  // Cleaner, louder voice (DeepFilterNet, local) for a real recording only: camera talking videos and face + pictures.
+  // AI voices (face + voice reels) are already clean and are left as they are; "Good mic" accounts only get levelled.
+  // The plain voice stays if cleaning fails, and the reel's cutting step says so (it only went to the log before, 2026-12-12).
+  if (settings.voiceIsolation && !studioMic && !voiceHybrid) {
+    const editItem = job.stages.find((s) => s.id === 'edit');
+    const say = (text: string) => { if (editItem) { editItem.detail = `${(editItem.detail ?? '').replace(/ · voice (cleaned|not cleaned).*$/, '')} · ${text}`; void persistAutoJob(project, job); } };
     await withTask('voice', () => isolateReelVoice({ ffmpegBin: settings.ffmpegBin!, autoDir: dir, log: (line) => console.log(`[voice ${project.id}] ${line}`) }))
-      .catch((error) => console.error(`Voice isolation for ${project.id} failed (reel keeps the plain voice):`, error));
+      .then(() => say('voice cleaned'), (error) => {
+        console.error(`Voice isolation for ${project.id} failed (reel keeps the plain voice):`, error);
+        say(`voice not cleaned (${(error instanceof Error ? error.message : String(error)).slice(0, 80)})`);
+      });
   }
   await muxBase(settings.ffmpegBin, dir); // made in the edit step; again only for reels cut before that (and after voice isolation)
   if (job.options.cutaways && !job.options.hybrid) {

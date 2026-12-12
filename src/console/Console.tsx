@@ -403,13 +403,14 @@ function ReelSpeedCard({ workspace, act }: { workspace: AdminWorkspace; act: (wo
 function RenderComputerCard({ workspace, act }: { workspace: AdminWorkspace; act: (work: () => Promise<string>) => Promise<void> }) {
   const [computers, setComputers] = useState<ComputersData['computers']>([]);
   useEffect(() => { void api.computers().then((d) => setComputers(d.computers)).catch(() => undefined); }, []);
-  const current = workspace.renderOn || 'hub';
+  const current = workspace.renderOn || 'default';
   const others = computers.filter((c) => !c.hub && c.enabled);
-  const name = (id: string) => id === 'hub' ? 'This laptop (hub)' : id === 'auto' ? 'Any free computer' : computers.find((c) => c.id === id)?.name ?? id;
+  const name = (id: string) => id === 'default' ? 'the default (Computers page)' : id === 'hub' ? 'This laptop (hub)' : id === 'auto' ? 'Any free computer' : computers.find((c) => c.id === id)?.name ?? id;
   return (
     <section className="oc-card">
       <div className="oc-card-head"><h2>Render computer</h2><small className="oc-muted">{name(current)}</small></div>
       <select value={current} aria-label="Render computer" onChange={(e) => { const next = e.target.value; void act(async () => { await api.updateWorkspace(workspace.id, { renderOn: next }); return `${workspace.name}'s reels now render on ${name(next)}.`; }); }}>
+        <option value="default">Default (as on the Computers page)</option>
         <option value="hub">This laptop (hub)</option>
         {others.map((c) => <option key={c.id} value={c.id}>{c.name}{c.online ? '' : ' (offline now)'}</option>)}
         <option value="auto">Any free computer</option>
@@ -431,6 +432,8 @@ function ReelTypesCard({ workspace, act }: { workspace: AdminWorkspace; act: (wo
         <input type="checkbox" checked={Boolean(workspace.redoSteps)} onChange={() => void act(async () => { await api.updateWorkspace(workspace.id, { redoSteps: !workspace.redoSteps }); return workspace.redoSteps ? `${workspace.name} can no longer redo steps.` : `${workspace.name} can now redo any step of a reel.`; })} style={{ width: 22, height: 22 }} /></label>
       <label className="oc-inline"><span>Good mic <small className="oc-muted">(only level the voice: no noise removal, EQ or voice cleaning)</small></span>
         <input type="checkbox" checked={Boolean(workspace.studioMic)} onChange={() => void act(async () => { await api.updateWorkspace(workspace.id, { studioMic: !workspace.studioMic }); return workspace.studioMic ? `${workspace.name}'s voice gets the full clean-up again.` : `${workspace.name}'s good-mic voice is now kept as recorded (only levelled).`; })} style={{ width: 22, height: 22 }} /></label>
+      <label className="oc-inline"><span>Uploads as face + pictures <small className="oc-muted">(a camera video goes through the same edit as the face + voice reels; "Talking video" can still be picked)</small></span>
+        <input type="checkbox" checked={Boolean(workspace.facePictures)} onChange={() => void act(async () => { await api.updateWorkspace(workspace.id, { facePictures: !workspace.facePictures }); return workspace.facePictures ? `${workspace.name}'s uploads start as a talking video again.` : `${workspace.name}'s uploads now start as face + pictures.`; })} /></label>
       <small className="oc-muted">Stick reels need the account's stick-reel faces (Brand setup → Stick-reel faces). {workspace.profile === 'api' ? 'API account: pictures use Gemini, never your ChatGPT.' : 'In-house: uses your Claude CLI and ChatGPT.'}</small>
       <CutawaysCard workspace={workspace} act={act} />
     </section>

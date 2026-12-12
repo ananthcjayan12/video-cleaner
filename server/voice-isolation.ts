@@ -7,7 +7,11 @@
  *
  * - The first master is kept as speech-master-plain.wav, so the reel can go back to the old voice.
  * - The cleaned voice is cached (speech-deepfilter.wav) until the cut changes.
- * - Binary: DEEPFILTER_BIN, else ~/.local/opt/deepfilternet/deep-filter (release v0.5.6, x86_64 musl).
+ * - Binary: DEEPFILTER_BIN, else ~/.local/opt/deepfilternet/deep-filter, release v0.5.6 from
+ *   github.com/Rikorose/DeepFilterNet/releases: the hub server (ARM, Oracle) needs deep-filter-0.5.6-aarch64-unknown-linux-gnu,
+ *   an x86 Linux machine deep-filter-0.5.6-x86_64-unknown-linux-musl. Without it every real-voice reel silently kept the
+ *   plain voice (seen 2026-12-10 to 12); `deep-filter --version` checks it. Only the hub runs it (after the
+ *   cutting step), so render computers do not need it.
  */
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';

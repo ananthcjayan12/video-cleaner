@@ -20,12 +20,16 @@ import { normalizeInstagramHandle } from './postpilot.js';
 export type Workspace = { id: string; name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number; /** The owner allowed stick-figure reels for this account. */ stickReels?: boolean; extraReels?: { month: string; reels: number };
   /** Speed every finished reel of this account gets (owner console; owner, 2026-12-03: only Ananthu at 1.15 by default). */
   reelSpeed?: number;
-  /** Which computer renders this account's reels (owner console; owner, 2026-12-03): 'hub' (default), 'auto' or a render computer id. */
+  /** Which computer renders this account's reels (owner console): 'hub', 'auto' or a render computer id; unset = the console's
+   *  Default render (2026-12-12; it used to mean 'hub', so the HP was never used). */
   renderOn?: string;
   /** The account's logins may redo a finished reel from any step (owner console; owner, 2026-12-03). */
   redoSteps?: boolean;
   /** Recorded on a good mic: the edit step only levels the voice (no denoise, EQ or voice cleaning; owner, 2026-12-08, Pooja). */
   studioMic?: boolean;
+  /** New camera uploads start as "Face + pictures" (the face + voice reel pipeline with her own video) instead of a plain
+   *  talking video; she can still pick "Talking video" (owner console; owner, 2026-12-12: Dr. Athira). */
+  facePictures?: boolean;
   /** Cartoon cut-aways in this account's camera reels (owner console; owner, 2026-12-03: Pixar ~40% + stick, on for Pooja). */
   cutaways?: import('./cutaway-switches.js').CutawaySwitches;
   /** The account's Instagram handle; finished reels are scheduled to that channel through PostPilot. */
@@ -120,7 +124,7 @@ export function createWorkspace(data: WorkspaceFile, input: { name: string; prof
   data.workspaces.push(workspace);
   return workspace;
 }
-export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; studioMic?: unknown; cutaways?: unknown; instagram?: unknown; youtube?: unknown }) {
+export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; studioMic?: unknown; facePictures?: unknown; cutaways?: unknown; instagram?: unknown; youtube?: unknown }) {
   const workspace = data.workspaces.find((w) => w.id === id); if (!workspace) throw new Error('Account not found.');
   if (typeof patch.name === 'string' && patch.name.trim()) workspace.name = patch.name.trim().slice(0, 80);
   if (patch.profile !== undefined) workspace.profile = profileValue(patch.profile);
@@ -129,8 +133,10 @@ export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?:
   if (typeof patch.stickReels === 'boolean') workspace.stickReels = patch.stickReels || undefined;
   if (typeof patch.redoSteps === 'boolean') workspace.redoSteps = patch.redoSteps || undefined;
   if (typeof patch.studioMic === 'boolean') workspace.studioMic = patch.studioMic || undefined;
+  if (typeof patch.facePictures === 'boolean') workspace.facePictures = patch.facePictures || undefined;
   if (patch.cutaways !== undefined) workspace.cutaways = cutawaySwitchesFrom(patch.cutaways); // both off -> undefined
-  if (typeof patch.renderOn === 'string') { if (!/^(hub|auto|node-[a-z0-9-]{1,40})$/.test(patch.renderOn)) throw new Error('Unknown computer.'); workspace.renderOn = patch.renderOn === 'hub' ? undefined : patch.renderOn; }
+  // 'default' (nothing saved) follows the console's Default render; 'hub' is kept, it pins the account to this laptop.
+  if (typeof patch.renderOn === 'string') { if (!/^(default|hub|auto|node-[a-z0-9-]{1,40})$/.test(patch.renderOn)) throw new Error('Unknown computer.'); workspace.renderOn = patch.renderOn === 'default' ? undefined : patch.renderOn; }
   if (patch.reelSpeed !== undefined) { const speed = reelSpeedValue(patch.reelSpeed); if (!speed) throw new Error(`Speed must be one of ${REEL_SPEEDS.join(', ')}.`); workspace.reelSpeed = speed; }
   if (patch.instagram !== undefined) workspace.instagram = instagramValue(patch.instagram);
   if (patch.youtube !== undefined) workspace.youtube = youtubeValue(patch.youtube);

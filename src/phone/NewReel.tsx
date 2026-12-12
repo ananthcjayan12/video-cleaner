@@ -27,6 +27,9 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
   const [pixar, setPixar] = useState(0); const [stick, setStick] = useState(false);
   // Edit style (owner, 2026-12-10): the talking video as now, or "face + pictures" like the face + voice reels.
   const [faceStyle, setFaceStyle] = useState<FaceStyle | null>(null);
+  // An account set to "Uploads as face + pictures" (owner console) starts on that edit style; "Talking video" still works.
+  const startsAsFacePictures = Boolean((me?.role === 'member' ? me.workspace : me?.workspaces?.find((w) => w.id === workspaceId))?.facePictures);
+  useEffect(() => { setFaceStyle(startsAsFacePictures ? DEFAULT_FACE_STYLE : null); }, [startsAsFacePictures]);
   const [own, setOwn] = useState<OwnPick[]>([]);
   const scrolledToClips = useRef(false); // "Talk + your own clips": show that section once
   const addOwn = async () => { // the chooser must open inside the click
