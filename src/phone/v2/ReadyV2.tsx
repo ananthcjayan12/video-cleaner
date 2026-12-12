@@ -90,7 +90,8 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
   const help = [project?.name, job.finalSeconds ? clock(job.finalSeconds) : ''].filter(Boolean).join(' · ');
   // The saved cover; else the list's cover (the owner's thumbnail); else the photo the cover is made from.
   const poster = ownCover ?? pkg?.thumbnailUrl ?? project?.reel?.coverUrl ?? pkg?.frames?.[pkg.frame];
-  const manual = posting.loaded && !posting.posts.length && (!posting.configured || !posting.ig?.channel || Boolean(project?.postedAt));
+  // "I posted it myself" (owner, 2026-12-12): on this page whenever the app has not posted it, even with Instagram connected.
+  const manual = posting.loaded && (!posting.posts.length || Boolean(project?.postedAt));
   const save = job.downloadUrl ? <SaveFile url={job.downloadUrl} type="video/mp4" label="Save to phone" className="ui-btn secondary" openClassName="ui-btn secondary" onToast={onToast} /> : null;
   const fix = <Button kind="secondary" onClick={() => setSheet('fix')}>Fix something</Button>;
   let primary: React.ReactNode;
