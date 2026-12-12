@@ -136,7 +136,7 @@ test('reel speed: Ananthu 1.15x and everyone else 1x until the owner picks one',
 test('member routes: "Tell us what to change" and "Redo scenes" on their own reels', () => {
   for (const [method, path] of [['POST', '/api/projects/p1/auto/feedback'], ['POST', '/api/projects/p1/auto/feedback/apply'], ['POST', '/api/projects/p1/auto/scenes/redo'],
     ['GET', '/api/projects/p1/auto/scenes'], ['GET', '/api/projects/p1/auto/scenes/pixar-01/thumb'],
-    ['GET', '/api/projects/p1/auto/beats'], ['GET', '/api/projects/p1/auto/beats/seg-01/thumb'], ['GET', '/api/projects/p1/auto/own/M1/thumb'], ['POST', '/api/projects/p1/auto/beats/redo'], ['POST', '/api/projects/p1/auto/own']] as const) assert.deepEqual(memberRoute(method, path), { allowed: true, projectId: 'p1' }, path);
+    ['GET', '/api/projects/p1/auto/beats'], ['GET', '/api/projects/p1/auto/beats/seg-01/thumb'], ['GET', '/api/projects/p1/auto/own/M1/thumb'], ['POST', '/api/projects/p1/auto/beats/redo'], ['POST', '/api/projects/p1/auto/own'], ['POST', '/api/projects/p1/auto/face-style']] as const) assert.deepEqual(memberRoute(method, path), { allowed: true, projectId: 'p1' }, path);
   assert.equal(memberRoute('POST', '/api/projects/p1/auto/effects').allowed, false, 'effects stay owner-only');
   assert.equal(memberRoute('GET', '/api/projects/p1/auto/feedback').allowed, false);
 });
