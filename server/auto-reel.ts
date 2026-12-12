@@ -399,6 +399,12 @@ export function warmCaptionRenderer(workDir: string) { void captionServeUrl(work
 
 // One Chrome kept open for cover renders (opening a new one costs a second or two per save); closed after a quiet spell.
 let stillBrowser: Promise<any> | null = null; let stillBrowserTimer: NodeJS.Timeout | undefined;
+/** Forget the shared browser (after a failed or stuck cover), so the next cover opens a fresh one. */
+function dropCoverBrowser() { const open = stillBrowser; stillBrowser = null; void open?.then((b) => b.close({ silent: true })).catch(() => undefined); }
+function withTimeout<T>(work: Promise<T>, ms: number, message: string) {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })]).finally(() => clearTimeout(timer));
+}
 async function coverBrowser(chromeBin: string | null) {
   const { openBrowser } = await import('@remotion/renderer');
   stillBrowser ??= openBrowser('chrome', { browserExecutable: chromeBin }).catch((error) => { stillBrowser = null; throw error; });
@@ -430,9 +436,13 @@ export async function renderThumbnail(options: { look?: PackLook; framePath: str
   const image = `data:image/jpeg;base64,${(await fs.readFile(options.framePath)).toString('base64')}`;
   const inputProps = { image, lines: options.lines, label: options.label, badges: options.badges.slice(0, 2), faceX: options.faceX ?? 0.5, font: options.look?.font, accent: options.look?.accent, onAccent: options.look?.onAccent, highlight: options.look?.coverHighlight };
   const browserExecutable = options.chromeBin || null;
-  const puppeteerInstance = await coverBrowser(browserExecutable).catch(() => undefined);
-  const composition = await selectComposition({ serveUrl, id: 'Thumbnail', inputProps, browserExecutable, puppeteerInstance });
   await fs.mkdir(path.dirname(options.outputPath), { recursive: true });
-  await cpuWork('cover picture', 1, () => renderStill({ composition, serveUrl, inputProps, output: options.outputPath, imageFormat: 'jpeg', jpegQuality: 92, browserExecutable, overwrite: true, puppeteerInstance }));
+  // The shared browser is taken only once this cover has its CPU turn: taken before, a long render ahead in the line
+  // (a stick reel, 11 min) outlived its 5-minute idle close and the cover waited on a closed browser forever (2026-12-12).
+  await cpuWork('cover picture', 1, () => withTimeout((async () => {
+    const puppeteerInstance = await coverBrowser(browserExecutable).catch(() => undefined);
+    const composition = await selectComposition({ serveUrl, id: 'Thumbnail', inputProps, browserExecutable, puppeteerInstance });
+    await renderStill({ composition, serveUrl, inputProps, output: options.outputPath, imageFormat: 'jpeg', jpegQuality: 92, browserExecutable, overwrite: true, puppeteerInstance });
+  })(), 3 * 60_000, 'The cover picture took over 3 minutes').catch((error) => { dropCoverBrowser(); throw error; }));
   return options.outputPath;
 }

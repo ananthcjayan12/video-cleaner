@@ -4000,9 +4000,9 @@ app.get('/api/stick/ready-scripts', studioRoute(async (req, res) => {
     && (share.state === 'waiting' || share.state === 'reading' || share.state === 'writing' || (share.state === 'failed' && Date.parse(share.finishedAt ?? share.createdAt) > day)))
     .reverse().map((share) => {
       const link = firstLink(share.input);
-      return { id: `pending-${share.id}`, title: share.title ?? '', lines: [] as string[], ...(share.account !== PERSONAL_WORKSPACE.id ? { myFace: share.account } : {}), account: share.account, createdAt: share.createdAt,
+      return { id: `pending-${share.id}`, title: share.title ?? '', lines: [] as string[], myFace: share.account, account: share.account, createdAt: share.createdAt,
         pending: { state: share.state, stage: share.stage, error: share.error, retryAt: share.retryAt, from: link ? 'reel' : 'idea', ...(share.notes ? { notes: share.notes } : {}),
-          retryUrl: link ? `/?mode=stick-reel&link=${encodeURIComponent(link)}${share.account !== PERSONAL_WORKSPACE.id ? `&start=myface:${encodeURIComponent(share.account)}` : ''}` : '/?mode=stick-reel' } };
+          retryUrl: link ? `/?mode=stick-reel&link=${encodeURIComponent(link)}&start=myface:${encodeURIComponent(share.account)}` : '/?mode=stick-reel' } };
     });
   res.json({ scripts: [...pending, ...scripts] });
 }));
@@ -4156,6 +4156,9 @@ const thinkingLane = new ThinkingLane();
 /** Shares removed from the list while still being written: their script is thrown away. */
 const removedShares = new Set<string>();
 /** The studio a share works in: the same folders and settings as studioContext gives that account on the phone. */
+/** The "my face + my voice" account a ready script opens with: any account with a face set, the owner's own (Jithu,
+ *  "personal") too. Jithu's mentor and shared-reel scripts used to open as plain stick reels with no face (2026-12-12). */
+const faceAccountOf = (ctx: StudioContext, studio: { faceLook?: unknown }) => studio.faceLook ? (ctx.account?.id ?? PERSONAL_WORKSPACE.id) : undefined;
 async function shareStudio(accountId: string, role: 'admin' | 'member'): Promise<StudioContext | null> {
   if (accountId === PERSONAL_WORKSPACE.id) return role === 'admin' ? { workspace: await workspaceFor(PERSONAL_WORKSPACE.id), dir: studioDir() } : null;
   const workspace = (await loadWorkspaces()).workspaces.find((w) => w.id === accountId);
@@ -4168,7 +4171,8 @@ async function shareStudio(accountId: string, role: 'admin' | 'member'): Promise
  * check") with the mentor's card, so it shows under "From your mentor". Planned reels and reels the owner asked about. */
 async function writeMentorReady(ctx: StudioContext, options: { concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string }) {
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
-  const myFace = ctx.account && studio.faceLook ? ctx.account.id : undefined;
+  // A card planned as a stick skit stays a stick reel; every other planned reel is face + voice.
+  const myFace = /\bstick\b/i.test(options.card?.format ?? '') ? undefined : faceAccountOf(ctx, studio);
   const rules = await loadMentorRules(ctx.workspace.id);
   const script = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => writeStickScript({
     concept: options.concept, accountRules: rules, seconds: options.seconds || studio.scriptSeconds || 45, sourceText: options.sourceText,
@@ -4322,7 +4326,7 @@ async function runShare(share: Share) {
   if (!ctx) { Object.assign(share, { state: 'failed', stage: 'Failed', error: 'Making reels from a link is not on for this account.', finishedAt: new Date().toISOString() }); await save(); return; }
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
   // An account with a face + voice gets a face + voice reel, as the shortcut's ?start=myface:<account> link did.
-  const myFace = ctx.account && studio.faceLook ? ctx.account.id : undefined;
+  const myFace = faceAccountOf(ctx, studio);
   try {
     await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, async () => {
       let source = share.source as ReelSource | undefined;

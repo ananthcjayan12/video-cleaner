@@ -9,6 +9,7 @@ Prints one JSON line per job: {"id", "bg", "face": {x, y, w, h, mask, shade, zoo
 PIL with libraqm is needed for Malayalam (ffmpeg's drawtext breaks Malayalam letters), hence the rembg venv.
 """
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -16,6 +17,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 LATIN = re.compile(r"[A-Za-z]")
+# Malayalam letters (with the zero-width joiners) go in the Malayalam font even inside an English word such as
+# "Clinic-കൾ": Comfortaa has no Malayalam, and PIL has no fallback, so they drew as empty boxes (2026-12-12).
+MALAYALAM_RUN = re.compile(r"([\u0D00-\u0D7F\u200C\u200D]+)")
 YELLOW, WHITE, TEAL = (255, 214, 10, 255), (255, 255, 255, 255), (0, 200, 180, 255)
 
 
@@ -96,6 +100,28 @@ CAPTION = {"font": "Chilanka-Regular.ttf", "weight": None, "thicken": 0.025,
 STYLES = {"overlap": CAPTION, "editorial": CAPTION, "cinematic": CAPTION}
 
 
+def word_runs(text, d, f, fk, ml_stroke, en_stroke):
+    """[(text, font, stroke, dx)]: a Malayalam word is one run in the Malayalam font; a word with English letters is
+    English font, except its Malayalam letters (a suffix like "-കൾ"), which keep the Malayalam font."""
+    if not LATIN.search(text):
+        return [(text, f, ml_stroke, 0.0)]
+    runs, dx = [], 0.0
+    for part in MALAYALAM_RUN.split(text):
+        if not part:
+            continue
+        ml = bool(MALAYALAM_RUN.fullmatch(part))
+        ff, stroke = (f, ml_stroke) if ml else (fk, en_stroke)
+        runs.append((part, ff, stroke, dx))
+        dx += d.textlength(part, font=ff)
+    return runs
+
+
+def runs_box(runs, d):
+    """The ink box of a word's runs drawn side by side from x 0."""
+    boxes = [d.textbbox((dx, 0), t, font=ff, stroke_width=st) for t, ff, st, dx in runs]
+    return (math.floor(min(b[0] for b in boxes)), math.floor(min(b[1] for b in boxes)), math.ceil(max(b[2] for b in boxes)), math.ceil(max(b[3] for b in boxes)))
+
+
 def lines_of(words, fonts, st, s, max_w):
     """Words -> up to 2 lines that fit max_w (smaller type if needed): [(font, [(word, font, width, box)])], gap."""
     for shrink in (1.0, 0.9, 0.8, 0.72, 0.64):
@@ -105,12 +131,12 @@ def lines_of(words, fonts, st, s, max_w):
         d = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
         gap = round(base * 0.26)
         items = []
+        ml_stroke = max(1, round(base * st["thicken"]))
+        en_stroke = max(1, round(base * st["latinThicken"]))
         for w in words:
-            latin = bool(LATIN.search(w["text"]))
-            ff = fk if latin else f
-            stroke = max(1, round(base * (st["latinThicken"] if latin else st["thicken"])))
-            box = d.textbbox((0, 0), w["text"], font=ff, stroke_width=stroke)
-            items.append((w, ff, box[2] - box[0], box, stroke))
+            runs = word_runs(w["text"], d, f, fk, ml_stroke, en_stroke)
+            box = runs_box(runs, d)
+            items.append((w, runs, box[2] - box[0], box, max(r[2] for r in runs)))
         lines, line, used = [], [], 0
         for it in items:
             if line and used + gap + it[2] > max_w:
@@ -147,15 +173,16 @@ def subtitle_states(words, fonts, design, s, panel_w, out, prefix):
         for line in lines:
             lw = sum(it[2] for it in line) + gap * (len(line) - 1)
             x = (width - lw) / 2
-            for w, ff, wd, box, ws in line:
+            for w, runs, wd, box, _ in line:
                 key = bool(LATIN.search(w["text"]))
                 color = st["key"] if key else st["fill"]
                 if n > said:
                     color = color[:3] + (140,)
                 ty = y + (line_h - (box[3] - box[1])) / 2 - box[1]
-                if st.get("shadow"):
-                    ImageDraw.Draw(sh).text((x - box[0], ty + base * 0.06), w["text"], font=ff, fill=(0, 0, 0, 160), stroke_width=ws, stroke_fill=(0, 0, 0, 160))
-                d.text((x - box[0], ty), w["text"], font=ff, fill=color, stroke_width=ws, stroke_fill=color)
+                for text, ff, ws, dx in runs:
+                    if st.get("shadow"):
+                        ImageDraw.Draw(sh).text((x - box[0] + dx, ty + base * 0.06), text, font=ff, fill=(0, 0, 0, 160), stroke_width=ws, stroke_fill=(0, 0, 0, 160))
+                    d.text((x - box[0] + dx, ty), text, font=ff, fill=color, stroke_width=ws, stroke_fill=color)
                 x += wd + gap
                 n += 1
             y += line_h
