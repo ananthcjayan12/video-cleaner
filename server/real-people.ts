@@ -2,7 +2,9 @@
  * Real people in AI reels (owner, 2026-12-11). Doctor Files (Jithu) features REAL doctors and clinics. The AI
  * pictures made up "Dr. Aryan Mehta", a "BrightSmile Dental Clinic" and an AI dental team for the Wayanad clinic, even
  * when the creator's note said "no AI images of the doctor, show the uploaded screenshot". The rules here are enforced
- * in code (server/hybrid-reel.ts), and the guard below goes into every AI picture request.
+ * in code (server/hybrid-reel.ts), and the guard below goes into every AI picture request. Owner, 2026-12-12: only
+ * named people and institutions (a doctor, a clinic, a hospital, their page) are protected, not places, and the rest of
+ * the reel keeps its AI pictures; the creator's own photos and clips about them come first and may repeat.
  */
 
 /** Added to every AI picture request: AI never shows (or invents) a real person, clinic, account or sign board. */
@@ -45,20 +47,4 @@ export function protectedNames(notes: string) {
   for (const match of notes.matchAll(/(?:ഡോക്ടർ|ഡോ\.)\s*([ഀ-ൿ]+(?:\s[ഀ-ൿ]+)?)/g)) found.add(match[1].trim());
   // Keep what reads like a name: 1-5 words, not a short code word in capitals ("PDF", "DM", "LINK").
   return [...found].filter((name) => nameKeys(name).length && name.split(/\s+/).length <= 5 && !/^[A-Z0-9]{1,6}$/.test(name));
-}
-
-/**
- * The creator asked for no AI pictures in the whole reel ("Do not generate or display AI images", "Do not generate any
- * other images", "AI image വേണ്ട"). A ban limited to someone ("no AI image of the doctor", "wherever X is mentioned")
- * is not a whole-reel ban; the real-people rule already covers it.
- */
-export function asksNoAiPictures(notes: string) {
-  // "Dr." / "Mr." are not the end of a sentence ("When saying "Dr. Shamna", do not generate…" is one sentence).
-  const sentences = notes.replace(/\b(Dr|Mr|Mrs|Ms|St)\./g, '$1').split(/(?<=[.!?\n])\s*/).map((s) => s.trim()).filter(Boolean);
-  const scoped = /\b(where(ever)?|when(ever)?|of (the |a |an |her |his )?(doctor|dr|clinic)|of (her|him|them)|for (the )?(doctor|dr)|mentioned|about (the )?(doctor|dr))\b|ഡോക്ടറുടെ|പറയുമ്പോൾ/i;
-  // A "no" before the pictures, with AI or generating in between ("don't make the images darker" is not a ban).
-  const english = /\b(do\s*n[o']?t|don't|never|no|without|stop|avoid|zero)\b[^.\n]{0,40}?(\bai\b|generat)[^.\n]{0,30}?\b(images?|pictures?|photos?|b-?roll|visuals?)\b/i;
-  const otherImages = /\b(do\s*n[o']?t|don't|never|no)\b[^.\n]{0,25}\b(generate|make|create)\b[^.\n]{0,15}\b(any\s+)?(other|more|extra)\s+(images?|pictures?|photos?)\b/i;
-  const malayalam = /(ai|എഐ|എ\.ഐ)[^.\n]{0,30}(images?|pictures?|photos?|ചിത്ര|ഫോട്ടോ|ഇമേജ്|പടം)[^.\n]{0,30}(venda|vendaa|വേണ്ട|ചെയ്യരുത്|ഇടരുത്|കാണിക്കരുത്|ഉപയോഗിക്കരുത്|വെക്കരുത്)/i;
-  return sentences.some((s) => (otherImages.test(s) || english.test(s) || malayalam.test(s)) && !scoped.test(s));
 }

@@ -1,51 +1,57 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enforceCreatorRules, hybridSwitchesFrom, timeHybridBeats, type HybridBeat } from './hybrid-reel.js';
+import { enforceCreatorRules, hybridSwitchesFrom, NO_PEOPLE_HERE, ownAbout, timeHybridBeats, type HybridBeat, type OwnMedia } from './hybrid-reel.js';
 
-// Doctor Files (owner, 2026-12-11): the voice-over names a real clinic; the creator uploaded its profile screenshot M1.
-const text = ['Vaduvanchal', 'dental', 'care', 'had', 'only', '1047', 'followers', 'but', 'one', 'reel', 'got', '34', 'lakh', 'views', 'and', 'the', 'secret', 'was', 'simple', 'really'];
+// Doctor Files (owner, 2026-12-11/12): the voice-over names a real clinic; the creator uploaded its profile screenshot M1.
+const text = ['Vaduvanchal', 'dental', 'care', 'had', 'only', '1047', 'followers', 'in', 'Wayanad', 'but', 'one', 'reel', 'got', '34', 'lakh', 'views', 'and', 'the', 'secret', 'was'];
 const words = text.map((t, i) => ({ id: `w${i}`, text: t, start: i * 0.5, end: i * 0.5 + 0.45 }));
-const own = [{ id: 'M1', kind: 'image' as const, file: '/tmp/M1.png', name: 'IMG_0119.png', note: '' }];
+const own: OwnMedia[] = [
+  { id: 'M1', kind: 'image', file: '/tmp/M1.png', name: 'IMG_0119.png', note: '', shows: 'Instagram profile of vaduvanchal_dentalcare, 1,047 followers' },
+  { id: 'M2-1', kind: 'video', file: '/tmp/M2-1.mp4', name: 'clinic.mov (0.0-3.0 s)', note: '', seconds: 3, shows: 'the clinic reception', parent: 'M2' },
+  { id: 'M2-2', kind: 'video', file: '/tmp/M2-2.mp4', name: 'clinic.mov (5.0-9.0 s)', note: '', seconds: 4, shows: 'a patient smiling in the chair', parent: 'M2' },
+];
 const sw = { ...hybridSwitchesFrom({ talking: { on: false, count: 1 }, stick: { on: true, maxScenes: 3, hook: false } }), own };
 const pic = (id: string, prompt = 'a happy patient', extra: Partial<HybridBeat> = {}): HybridBeat => ({ startWordId: id, kind: 'broll', mode: 'full', prompt, look: 'photo', ...extra });
-const mine = (id: string): HybridBeat => ({ startWordId: id, kind: 'own', ownId: 'M1' });
-const rules = (names: string[], noAi = false) => ({ noAi, names });
+const mine = (id: string, ownId = 'M1'): HybridBeat => ({ startWordId: id, kind: 'own', ownId });
+const clinic = { names: ['Vaduvanchal Dental Care'] };
 
-test('the creator\'s screenshot may come back every time the clinic is named (it was refused as "used too many times")', () => {
-  const { errors } = timeHybridBeats([mine('w0'), pic('w3'), mine('w7'), pic('w10'), mine('w14'), pic('w17')], words, 10, sw);
-  assert.deepEqual(errors.filter((e) => /too many/.test(e)), []);
+test('own photos and clip pieces may come back as often as they fit; one piece of each clip is enough', () => {
+  const { errors } = timeHybridBeats([mine('w0'), pic('w3'), mine('w7'), mine('w10', 'M2-2'), mine('w14'), mine('w17', 'M2-2')], words, 10, sw);
+  assert.deepEqual(errors.filter((e) => /too many|not used|no piece/.test(e)), [], errors.join('\n'));
+  const none = timeHybridBeats([mine('w0'), pic('w5'), pic('w10')], words, 10, sw).errors;
+  assert.ok(none.some((e) => /no piece of the creator's clip M2/.test(e)), none.join('\n'));
 });
 
-test('an AI picture on a line about a real clinic is a rule break the director must fix', () => {
-  const { errors } = timeHybridBeats([pic('w0', 'a dental team in Wayanad'), mine('w4'), pic('w8'), pic('w14')], words, 10, sw, rules(['Vaduvanchal Dental Care']));
-  assert.ok(errors.some((e) => /seg-01.*Vaduvanchal Dental Care, a real person\/place/.test(e)), errors.join('\n'));
-  assert.ok(!errors.some((e) => /seg-03.*real person/.test(e)));
-  // The director's own flag counts too, even when the name is not in the words.
-  const flagged = timeHybridBeats([mine('w0'), pic('w4', 'the doctor smiling', { realPerson: 'Dr Shamna' }), pic('w10')], words, 10, sw);
-  assert.ok(flagged.errors.some((e) => /seg-02.*Dr Shamna/.test(e)), flagged.errors.join('\n'));
+test('the upload that shows a named clinic is found by what Gemini saw in it', () => {
+  assert.equal(ownAbout('Vaduvanchal Dental Care', own)?.id, 'M1');
+  assert.equal(ownAbout('Dr Archana Anand', own), undefined);
 });
 
-test('"no AI pictures": every broll beat and split picture is a rule break, and stick scenes may fill the reel', () => {
-  const faces = { ...sw, talking: { ...sw.talking, on: true, count: 2 } };
-  const { errors } = timeHybridBeats([mine('w0'), pic('w4'), { startWordId: 'w8', kind: 'talking', mode: 'split', prompt: 'x', look: 'photo' }, { startWordId: 'w11', kind: 'stick' }, { startWordId: 'w14', kind: 'stick' }, { startWordId: 'w16', kind: 'stick' }, { startWordId: 'w18', kind: 'talking' }],
-    words, 10, faces, rules([], true));
-  assert.ok(errors.some((e) => /seg-02.*NO AI pictures/.test(e)));
-  assert.ok(errors.some((e) => /seg-03.*NO AI pictures/.test(e)));
-  assert.ok(!errors.some((e) => /stick beats/.test(e)), errors.join('\n'));
-  assert.ok(!errors.some((e) => /must be mode "split"/.test(e)));
+test('an AI picture on a line about a named clinic must be the creator\'s upload of it; places and other lines keep AI pictures', () => {
+  const { errors } = timeHybridBeats([pic('w0', 'a dental team'), mine('w4'), pic('w8', 'misty hills of Wayanad'), mine('w12', 'M2-1'), pic('w16')], words, 10, sw, clinic);
+  assert.ok(errors.some((e) => /seg-01.*show M1/.test(e)), errors.join('\n'));
+  assert.ok(!errors.some((e) => /seg-0[35]/.test(e)), errors.join('\n'));
 });
 
-test('after the director, code replaces whatever AI picture is left where it may not be', () => {
-  const { segments } = timeHybridBeats([mine('w0'), pic('w3', 'a smiling dentist at Vaduvanchal'), pic('w8'), { startWordId: 'w12', kind: 'talking', mode: 'split', prompt: 'the clinic front', look: 'photo', realPerson: 'Vaduvanchal Dental Care' }, pic('w15')],
-    words, 10, { ...sw, talking: { ...sw.talking, on: true } });
-  const fixes = enforceCreatorRules(segments, words, sw, rules(['Vaduvanchal Dental Care']));
+test('with no upload of them, a picture there must not name them (it is drawn without people)', () => {
+  const noUpload = { ...sw, own: own.filter((m) => m.kind === 'video') };
+  const { errors } = timeHybridBeats([pic('w0', 'the Vaduvanchal clinic front'), mine('w8', 'M2-1'), pic('w12')], words, 10, noUpload, clinic);
+  assert.ok(errors.some((e) => /seg-01.*prompt names Vaduvanchal/.test(e)), errors.join('\n'));
+  const fine = timeHybridBeats([pic('w0', 'a phone on a desk'), mine('w8', 'M2-1'), pic('w12')], words, 10, noUpload, clinic).errors;
+  assert.ok(!fine.some((e) => /Vaduvanchal/.test(e)), fine.join('\n'));
+});
+
+test('after the director, code keeps real people off AI pictures and leaves the rest alone', () => {
+  const faces = { ...sw, talking: { ...sw.talking, on: true } };
+  const { segments } = timeHybridBeats([pic('w0', 'a smiling dentist'), pic('w4'), mine('w8', 'M2-1'), { startWordId: 'w12', kind: 'talking', mode: 'split', prompt: 'the Vaduvanchal clinic front', look: 'photo', realPerson: 'Vaduvanchal Dental Care' }, pic('w15')], words, 10, faces);
+  const fixes = enforceCreatorRules(segments, words, faces, clinic);
   assert.equal(fixes.length, 2, fixes.join('\n'));
-  assert.equal(segments[1].kind, 'own'); assert.equal(segments[1].ownId, 'M1'); assert.equal(segments[1].prompt, undefined);
-  assert.equal(segments[2].kind, 'broll'); // an ordinary picture stays
-  assert.equal(segments[3].mode, undefined); assert.equal(segments[3].prompt, undefined); // face alone
-  // "No AI pictures" with nothing of the creator's: stick scenes instead.
-  const bare = timeHybridBeats([pic('w0'), pic('w5'), pic('w10')], words, 10, { ...sw, own: [] }).segments;
-  enforceCreatorRules(bare, words, { ...sw, own: [] }, rules([], true));
-  assert.deepEqual(bare.map((seg) => seg.kind), ['stick', 'stick', 'stick']);
-  assert.ok(bare.every((seg) => !seg.prompt));
+  assert.equal(segments[0].kind, 'own'); assert.equal(segments[0].ownId, 'M1'); assert.equal(segments[0].prompt, undefined);
+  assert.equal(segments[1].kind, 'broll'); // another line: its AI picture stays
+  assert.equal(segments[3].mode, undefined); assert.equal(segments[3].prompt, undefined); // face alone: its picture named the clinic
+  // No upload of them: the picture stays, drawn with no people and no names.
+  const bare = timeHybridBeats([pic('w0', 'a dental chair'), pic('w5'), pic('w10')], words, 10, { ...sw, own: [] }).segments;
+  enforceCreatorRules(bare, words, { ...sw, own: [] }, clinic);
+  assert.equal(bare[0].kind, 'broll'); assert.ok(bare[0].prompt?.includes(NO_PEOPLE_HERE));
+  assert.ok(!bare[1].prompt?.includes(NO_PEOPLE_HERE));
 });

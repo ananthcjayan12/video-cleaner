@@ -1,5 +1,6 @@
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
+import { LONG_CLIP, prepareOwnMedia } from './own-media-prep.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
 import { ensureTalkPhoto, talkPhotoPath, talkPhotoPersona } from './talk-photo.js';
@@ -2851,13 +2852,20 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
   const words = talk?.words ?? project.transcript!.words; const duration = talk?.duration ?? project.media.duration;
   let plan: HybridPlan | null = null;
   await stage('hybrid-plan', async (note) => {
+    // Your photos and clips, read against the voice-over first (owner, 2026-12-12): Gemini says what each photo shows
+    // and cuts long clips into short pieces, so the director can put them on the lines they show (server/own-media-prep.ts).
+    const geminiModel = settings.geminiSttModel || 'gemini-3.8-flash';
+    if (switches.own?.length) note('Gemini is reading the script and watching your photos and clips…');
+    const own = switches.own?.length ? await prepareOwnMedia({ own: switches.own, words, ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: geminiModel, dir, onLine: note }) : undefined;
+    const planned = own ? { ...switches, own } : switches;
     note('The director is choosing face, pictures and stick scenes…');
-    plan = await planHybridReel({ textConfig: settings, choice: stepText(settings, 'hybrid-plan'), workDir: dir, words, duration, switches, artDirection: pack.artDirection, field: pack.label, onLine: note,
+    plan = await planHybridReel({ textConfig: settings, choice: stepText(settings, 'hybrid-plan'), workDir: dir, words, duration, switches: planned, artDirection: pack.artDirection, field: pack.label, onLine: note,
       notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined });
-    if (switches.own?.some((m) => m.kind === 'video')) {
-      // Gemini watches each own clip and picks the seconds that show what is said (owner, 2026-12-03).
+    const longClips = (own ?? []).filter((m) => m.kind === 'video' && (m.seconds ?? 0) > LONG_CLIP);
+    if (longClips.length) {
+      // A clip Gemini could not cut: it picks the seconds of it that show what is said (owner, 2026-12-03).
       note('Gemini is watching your clips for the right moments…');
-      await pickOwnClipStarts({ segments: plan.segments, own: switches.own, words, ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', workDir: dir, onLine: note });
+      await pickOwnClipStarts({ segments: plan.segments, own: longClips, words, ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: geminiModel, workDir: dir, onLine: note });
       await saveHybridPlan(dir, plan);
     }
     const count = (kind: string) => plan!.segments.filter((seg) => seg.kind === kind).length;

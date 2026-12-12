@@ -16,7 +16,7 @@ import type { Word } from './project-store.js';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
 
 /** Owner, 2026-12-11 (Doctor Files): an AI picture never stands in for a real person, clinic or page the reel names. */
-const REAL_PEOPLE_PICTURES = '  REAL PEOPLE: no picture is ever meant to show a real, named person, clinic or Instagram page the narration talks about (a doctor the reel features, their clinic, their profile or reel): a made-up doctor, clinic name or profile is a lie. Those lines get no photo (a stage template instead, or the creator\'s own picture when the notes give one). Every picture shows anonymous people only, with no names, @handles, profiles, clinic names or sign boards.';
+const REAL_PEOPLE_PICTURES = '  REAL PEOPLE: no picture is ever meant to show a real, named person or institution the narration talks about (a doctor the reel features, their clinic, their profile or reel): a made-up doctor, clinic name or profile is a lie. On those lines use the creator\'s own picture of them when the notes give one, else a picture with no people and no names (or none). Places (a town, Kerala) are fine. Every picture shows anonymous people only, with no names, @handles, profiles, clinic names or sign boards.';
 
 const CURATED_SFX_IDS = [
   'whoosh-transitions-simple-whoosh-1',

@@ -1,21 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { asksNoAiPictures, mentionsAny, nameKeys, protectedNames } from './real-people.js';
-
-test('asksNoAiPictures: a whole-reel ban, in the words the creator used on the Doctor Files reels', () => {
-  assert.equal(asksNoAiPictures('Analyze the uploaded screenshots.\nDo not generate or display AI images.'), true);
-  assert.equal(asksNoAiPictures('Show this screenshot everywhere that name is mentioned.\nDo not generate any other images.'), true);
-  assert.equal(asksNoAiPictures('AI images വേണ്ട, എന്റെ screenshots മാത്രം'), true);
-  assert.equal(asksNoAiPictures('no ai pictures in this one'), true);
-});
-
-test('asksNoAiPictures: a ban about one person, or other picture wishes, is not a whole-reel ban', () => {
-  assert.equal(asksNoAiPictures('Do not use AI-generated images wherever "Suma Karthika" is mentioned.'), false);
-  assert.equal(asksNoAiPictures('Do not generate and use an AI image of the doctor.'), false);
-  assert.equal(asksNoAiPictures("Don't make the images too dark."), false);
-  assert.equal(asksNoAiPictures('Use more pictures of kids brushing.'), false);
-  assert.equal(asksNoAiPictures(''), false);
-});
+import { mentionsAny, nameKeys, protectedNames } from './real-people.js';
 
 test('protectedNames: quoted names and Dr names from the note', () => {
   const names = protectedNames('When "Advansal Dental Care" is mentioned show the profile. Where the name Dr. Archana Anand is mentioned, show the screenshot. "ഡോക്ടർ സുമാ കാർത്തിക" too.');
