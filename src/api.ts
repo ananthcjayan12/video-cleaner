@@ -319,7 +319,7 @@ export type ReviewClip = { id: string; name: string; seconds: number; firstWordI
 export type AutoReview = { words: ReviewWord[]; keepRanges: KeepRange[]; keptSeconds: number; sourceSeconds: number; notes?: string; redoing?: boolean; flags?: ClaimFlag[]; clips?: ReviewClip[]; orderNotes?: string[] };
 export type EngineProfile = 'in-house' | 'api';
 export type UsageSummary = { costUsd: number; apiUsd: number; estimated: boolean; tokens: { input: number; output: number }; images: number; renderSeconds: number; audioSeconds: number; byTask: Record<string, { costUsd: number; apiUsd: number }>; /** AI face clips on Modal (missing from older servers). */ faces?: { usd: number; clips: number; estimated: boolean; byAccount: Record<string, { usd: number; clips: number }> } };
-export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business' | 'business-ai';
+export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'ayurveda' | 'business' | 'business-ai';
 export type ReelLook = { label: string; font: string; accent: string; onAccent: string; highlight: string; coverHighlight: string };
 /** Cartoon cut-aways in camera reels (server/cutaway-switches.ts). */
 export type CutawaySwitches = { pixar: { on: boolean; share: number }; stick: { on: boolean; maxScenes: number } };

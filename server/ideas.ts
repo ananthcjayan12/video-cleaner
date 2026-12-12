@@ -3,9 +3,10 @@
  * teleprompter. Kept health-safe: no promises, no "painless/best/guaranteed", general statements only.
  * Three ideas rotate in every week; the full list is in the Ideas tab.
  */
-export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'business' | 'business-ai';
+export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'ayurveda' | 'business' | 'business-ai';
 export const NICHES: Array<{ id: Niche; label: string }> = [
   { id: 'dental', label: 'Dental' }, { id: 'physio', label: 'Physiotherapy' }, { id: 'nutrition', label: 'Nutrition' }, { id: 'optometry', label: 'Optometry' },
+  { id: 'ayurveda', label: 'Ayurveda eye & ENT' },
   { id: 'business', label: 'Business coach' },
   { id: 'business-ai', label: 'Business & AI' },
 ];
@@ -56,6 +57,18 @@ export const IDEAS: Record<Niche, Idea[]> = {
     idea('o-reading-dark', 'Myth', 'Reading in dim light ruins your eyes?', 'Reading in dim light is a very common worry.', ['What it actually does', 'Good lighting habits', 'When eye strain needs attention'], 35),
     idea('o-sunglasses', 'Quick tip', 'Sunglasses are not just for style', 'Your eyes need sun protection too.', ['Why UV protection matters', 'What to look for when buying', 'Kids need them too'], 35),
     idea('o-contacts', 'Habit', 'Contact lens habits to stop today', 'Three contact lens habits optometrists see every week.', ['Sleeping in lenses', 'Using water to clean them', 'Wearing them longer than advised']),
+  ],
+  // Ayurveda eye, ENT and Panchakarma (Dr. Athira's Nethra Sanjeevani, owner 2026-12-12): traditional treatments
+  // explained simply, never as a replacement for surgery, glasses or emergency care.
+  ayurveda: [
+    idea('a-screen-eyes', 'Habit', 'Tired, burning eyes after phone use', 'Your eyes burn every night after the phone. There is a reason.', ['Why screens dry and strain the eyes', 'The 20-20-20 habit and blinking', 'When burning eyes need a check-up']),
+    idea('a-netra-tarpanam', 'Patient question', 'What is Netra Tarpanam?', '"Is it true you pour ghee into the eyes?"', ['What happens in a Netra Tarpanam session', 'Who it is usually suggested for', 'Why it is done only after the eyes are examined']),
+    idea('a-nasyam', 'Patient question', 'Nasyam: medicine through the nose', 'Nasyam is one of the oldest Ayurveda treatments for the head.', ['What Nasyam is and how it is given', 'Sinus, headache and allergy: where it is used', 'Why you should not try it at home without advice'], 40),
+    idea('a-sinus-season', 'Quick tip', 'Blocked nose every rainy season?', 'Every monsoon the same blocked nose and headache comes back.', ['Common reasons it keeps returning', 'Simple daily habits that often help', 'When it needs an ENT check-up']),
+    idea('a-kids-eyes', 'Quick tip', "Signs your child's eyes need a check", 'Some children never say they cannot see well.', ['Signs parents can notice at home', 'Screen time and outdoor play', 'Why an early eye check matters'], 40),
+    idea('a-ear-cleaning', 'Myth', 'Cleaning ears with buds or oil?', 'Putting things in your ear every day can do more harm than good.', ['Why ears usually clean themselves', 'What buds and hairpins can do', 'When ear pain or blockage needs a doctor'], 35),
+    idea('a-panchakarma', 'Myth', 'Panchakarma is just a massage?', 'Panchakarma is not a spa day.', ['What Panchakarma actually is', 'Why it is planned for each person', 'What to expect before you begin']),
+    idea('a-cataract-myth', 'Myth', 'Can Ayurveda remove a cataract?', 'A ripe cataract needs surgery. Here is where Ayurveda helps.', ['What a cataract is', 'What surgery does that nothing else can', 'How Ayurveda care can support the eyes around surgery'], 40),
   ],
   // Business coach (user, 2026-11-30): marketing and growth advice for small business owners (clinics, shops,
   // salons, studios), like the owner's own clinic-ads stick series. No income or result promises.

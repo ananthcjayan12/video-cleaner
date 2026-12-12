@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { LookPreview } from './phone/LookPreview';
 import { api, type AdminWorkspace, type EngineProfile, type Niche, type UsageSummary } from './api';
 
-const NICHE_LABEL: Record<Niche, string> = { dental: 'Dental', physio: 'Physiotherapy', nutrition: 'Nutrition', optometry: 'Optometry', business: 'Business coach', 'business-ai': 'Business & AI' };
+const NICHE_LABEL: Record<Niche, string> = { dental: 'Dental', physio: 'Physiotherapy', nutrition: 'Nutrition', optometry: 'Optometry', ayurveda: 'Ayurveda', business: 'Business coach', 'business-ai': 'Business & AI' };
 
 const PROFILE_LABEL: Record<EngineProfile, string> = { 'in-house': 'In-house (my subscriptions)', api: 'API keys (customers)' };
 export const usd = (value: number) => `$${value.toFixed(value < 1 ? 3 : 2)}`;

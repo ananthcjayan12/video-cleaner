@@ -178,7 +178,7 @@ export function normalizeStudioSettings(input: Partial<StickStudioSettings> | nu
  * defaults from that account's field: its speaker, theme and its own face pack (never the owner's face).
  */
 export type StudioAccount = { id: string; niche?: string };
-const SPEAKER: Record<string, string> = { dental: 'young dentist', physio: 'physiotherapist', nutrition: 'nutritionist', optometry: 'optometrist', business: 'marketing and business coach' };
+const SPEAKER: Record<string, string> = { dental: 'young dentist', physio: 'physiotherapist', nutrition: 'nutritionist', optometry: 'optometrist', ayurveda: 'Ayurveda doctor', business: 'marketing and business coach' };
 export const accountFacePack = (workspaceId: string) => `a-${workspaceId}`.replace(/[^a-z0-9_-]/gi, '').slice(0, 40);
 const isOwn = (account?: StudioAccount) => !account || account.id === 'personal';
 const accountFile = (account: StudioAccount) => path.join(process.env.VIDEO_CLEANER_BRANDS_DIR || path.join(os.homedir(), '.video-cleaner', 'brands'), account.id.replace(/[^a-zA-Z0-9_-]/g, ''), 'stick-studio.json');

@@ -311,6 +311,7 @@ const SAMPLE_COVER: Record<string, { lines: string[]; picture: string }> = {
   physio: { lines: ['ഇരുന്ന് ജോലി ചെയ്യുമ്പോൾ', 'Back pain?', 'ഇത് ചെയ്യൂ'], picture: 'a person at an office desk holding their lower back' },
   nutrition: { lines: ['Juice ആണോ', 'fruit ആണോ', 'നല്ലത്?'], picture: 'a glass of orange juice next to whole oranges on a kitchen table' },
   business: { lines: ['Reels-ന് views ഉണ്ട്', 'Customers', 'ഇല്ലേ?'], picture: 'a shop owner looking at Instagram insights on a phone at the counter' },
+  ayurveda: { lines: ['Phone നോക്കി', 'കണ്ണ്', 'എരിയുന്നുണ്ടോ?'], picture: 'a person rubbing tired, burning eyes in front of a glowing phone screen at night' },
   optometry: { lines: ['Phone നോക്കി', 'കണ്ണ്', 'വേദനിക്കുന്നുണ്ടോ?'], picture: 'a person rubbing tired eyes in front of a glowing phone screen at night' },
 };
 export const sampleCoverText = (niche: string) => SAMPLE_COVER[niche] ?? SAMPLE_COVER.dental;
