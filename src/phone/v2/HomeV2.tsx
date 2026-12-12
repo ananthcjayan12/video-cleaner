@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { type Idea, type Me, type PlanItem, type Workspace } from '../../api';
 import type { ListedReel, ReelCounts } from '../../../server/reel-list';
 import { compact } from '../SharePanel';
+import { MentorAsk } from './MentorAskV2';
 import { firstSlot, postedAt, totals } from '../PostsPage';
 import { Button, Hero, HeroLinks, IconTile, List, MiniStat, Notice, Pill, Row, Section, Title } from '../ui/blocks';
 import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, useSocial, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval, go, isMentor, MentorSection, MENTOR_FILTER_KEY } from './shared';
@@ -100,6 +101,7 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
       {disabled && <Notice tone="warning">You've made all your reels for this month. New reels open on the 1st.</Notice>}
       {hero}
       <MentorSection scripts={scripts} limit={3} action={mentorCount > 3 ? <Button onClick={seeMentor} iconAfter="chevron">{`See all ${mentorCount}`}</Button> : undefined} />
+      <MentorAsk account={account} limit={3} onScriptsChanged={onScriptsChanged} onToast={onToast} />
       {needs.length > 0 && <Section title={`NEEDS YOU · ${needsCount}`} action={needsCount > 3 ? <Button href="#reels" iconAfter="chevron">See all</Button> : undefined}>
         <List>{needs.slice(0, 3).map((item) => <React.Fragment key={item.key}>{item.row}</React.Fragment>)}</List>
       </Section>}

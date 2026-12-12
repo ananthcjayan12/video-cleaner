@@ -1,5 +1,6 @@
 import type { StickDraft, StickRender, StickTheme } from '../server/stick-reel';
 import type { MentorCard } from '../server/mentor-card';
+import type { MentorCheck } from '../server/mentor-check';
 import type { NarrationJob, StickScript, StickStudioSettings } from '../server/stick-narration';
 import type { ReelSource, SourceJob } from '../server/stick-source';
 import type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
@@ -492,6 +493,12 @@ export const api = {
   readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard }> }>('/api/stick/ready-scripts'),
   /** The same, plus shared reels still being written or that did not work (new design). */
   readyScriptsWithShares: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard; pending?: { state: 'waiting' | 'reading' | 'writing' | 'failed'; stage?: string; error?: string; retryAt?: string; from: 'reel' | 'idea'; retryUrl: string; notes?: string } }> }>('/api/stick/ready-scripts?shares=1'),
+  /** "Ask your mentor" about a reel link (server/mentor-check.ts): available = the mentor follows this account. */
+  mentorChecks: (account: string) => request<{ available: boolean; checks: MentorCheck[] }>(`/api/mentor-checks?as=${encodeURIComponent(account)}`),
+  askMentor: (account: string, link: string, notes: string) => request<{ check: MentorCheck }>(`/api/mentor-checks?as=${encodeURIComponent(account)}`, { method: 'POST', body: JSON.stringify({ link, notes }) }),
+  makeFromCheck: (account: string, id: string, note: string) => request<{ check: MentorCheck }>(`/api/mentor-checks/${encodeURIComponent(id)}/make?as=${encodeURIComponent(account)}`, { method: 'POST', body: JSON.stringify({ note }) }),
+  skipCheck: (account: string, id: string) => request<{ check: MentorCheck }>(`/api/mentor-checks/${encodeURIComponent(id)}/skip?as=${encodeURIComponent(account)}`, { method: 'POST' }),
+  removeCheck: (account: string, id: string) => request<{ removed: boolean }>(`/api/mentor-checks/${encodeURIComponent(id)}?as=${encodeURIComponent(account)}`, { method: 'DELETE' }),
   removeShare: (id: string) => request<{ removed: boolean }>(`/api/stick/shares/${encodeURIComponent(id)}/remove`, { method: 'POST' }),
   removeReadyScript: (id: string) => request<{ removed: boolean }>(`/api/stick/ready-scripts/${id}`, { method: 'DELETE' }),
   saveStudio: (settings: Partial<StickStudioSettings>) => request<{ settings: StickStudioSettings }>('/api/stick/studio', { method: 'PUT', body: JSON.stringify(settings) }),

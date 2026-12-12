@@ -7,6 +7,8 @@
 export type MentorCard = {
   /** Planned posting day (YYYY-MM-DD) and the week the plan starts. */
   day: string; plan: string;
+  /** Written from a reel the owner asked the mentor about (mentor-check.ts), not from the week plan. */
+  asked?: boolean;
   topic?: string; format?: string; seconds?: number; trial?: boolean; series?: string;
   why?: string; metric?: string; firstFrame?: string; onScreenText?: string;
   /** The niche reel it adapts: its creator, how many times their usual plays, and its link. */

@@ -42,6 +42,10 @@ test('claims: risky words are flagged per sentence, plain talk is not', () => {
 
 test('customers can use ideas, notifications and "posted", nothing more', () => {
   assert.equal(memberRoute('GET', '/api/ideas').allowed, true);
+  assert.equal(memberRoute('GET', '/api/mentor-checks?as=x').allowed, true);
+  assert.equal(memberRoute('POST', '/api/mentor-checks/check-abc123/make').allowed, true);
+  assert.equal(memberRoute('DELETE', '/api/mentor-checks/check-abc123').allowed, true);
+  assert.equal(memberRoute('POST', '/api/mentor/script').allowed, false);
   assert.equal(memberRoute('POST', '/api/push/subscribe').allowed, true);
   assert.equal(memberRoute('GET', '/api/push/key').allowed, true);
   assert.deepEqual(memberRoute('POST', '/api/projects/p1/posted'), { allowed: true, projectId: 'p1' });

@@ -840,13 +840,15 @@ type ReadyItem = { id: string; title: string; lines: string[]; myFace?: string; 
 /** Above a mentor script: what the mentor planned, so the script can be checked against it (owner, 2026-12-12). */
 export function MentorBrief({ card }: { card: MentorCard }) {
   const day = planDay(card.day); const facts = mentorFacts(card);
-  const rows: Array<[string, string | undefined]> = [['Why this reel', card.why], ['It should improve', card.metric], ['First frame', card.firstFrame], ['Text on screen', card.onScreenText], ['Series', card.series]];
+  const rows: Array<[string, string | undefined]> = [[card.asked ? 'Mentor says' : 'Why this reel', card.why], ['It should improve', card.metric], ['First frame', card.firstFrame], ['Text on screen', card.onScreenText], ['Series', card.series]];
   return (
     <section className="pr-card st-mentor" aria-label="From your mentor">
-      <span className="kind">From your mentor · {day.when === 'today' ? 'post today' : day.when === 'past' ? `was for ${day.label}` : `for ${day.label}`}</span>
+      <span className="kind">{card.asked ? 'You asked your mentor' : 'From your mentor'} · {day.when === 'today' ? 'post today' : day.when === 'past' ? `was for ${day.label}` : `for ${day.label}`}</span>
       {facts && <strong>{facts}</strong>}
       <dl>{rows.filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      {card.adapts && <p className="adapts">Adapts a viral reel by @{card.adapts.creator}{card.adapts.times ? ` (${card.adapts.times}× their usual plays)` : ''}: the pattern, not its words.
+      {card.adapts && <p className="adapts">{card.asked
+        ? `Your version of ${card.adapts.creator ? `${card.adapts.creator}'s` : 'the'} reel you asked about, with the mentor's changes: the pattern, not its words.`
+        : `Adapts a viral reel by @${card.adapts.creator}${card.adapts.times ? ` (${card.adapts.times}× their usual plays)` : ''}: the pattern, not its words.`}
         {card.adapts.url && <> <a href={card.adapts.url} target="_blank" rel="noopener noreferrer">Watch it</a></>}</p>}
     </section>
   );
@@ -859,7 +861,7 @@ function ReadyScripts({ onOpen }: { onOpen: (item: ReadyItem) => void }) {
   if (!items.length) return null;
   return (<>{items.map((item) => (
     <button key={item.id} type="button" className="st-choice" onClick={() => onOpen(item)}>
-      <span className="kind">{item.mentor ? `From your mentor · ${planDay(item.mentor.day).label}` : 'Ready script'}{item.myFace ? ' · your face + your voice' : ''}</span>
+      <span className="kind">{item.mentor ? `${item.mentor.asked ? 'You asked your mentor' : 'From your mentor'} · ${planDay(item.mentor.day).label}` : 'Ready script'}{item.myFace ? ' · your face + your voice' : ''}</span>
       <strong>{item.title}</strong>
       <span>{item.lines.length} lines · tap to check the script, then make the voice.</span>
     </button>

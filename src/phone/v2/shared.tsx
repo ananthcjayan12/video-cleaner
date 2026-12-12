@@ -45,7 +45,7 @@ export function DayTile({ day }: { day: string }) {
 export function MentorScriptRow({ s, trail }: { s: ReadyScript; trail?: React.ReactNode }) {
   const card = s.mentor!; const d = planDay(card.day); const href = READY_HREF(s.id);
   const pill = d.when === 'today' ? <Pill status="turn">For today</Pill> : d.when === 'past' ? <Pill status="draft">{`Was for ${d.label}`}</Pill> : <Pill status="script" />;
-  const facts = mentorFacts(card);
+  const facts = [card.asked ? 'You asked' : '', mentorFacts(card)].filter(Boolean).join(' · ');
   return <Row lead={<DayTile day={card.day} />} title={s.title} sub={facts || `${s.lines.length} lines`} pill={pill} href={href}
     className={d.when === 'today' ? 'ui-row-wrap ui-row-today' : 'ui-row-wrap'} trail={trail ?? <Button kind="secondary" small href={href}>Check</Button>} />;
 }
@@ -58,7 +58,7 @@ export function MentorSection({ scripts, limit, action, trail }: { scripts: Read
   if (!list.length) return null;
   const shown = limit ? list.slice(0, limit) : list;
   return <Section title={`From your mentor · ${list.length}`} action={action}>
-    <p className="ui-section-note">This week's plan, in posting order. Check each script, then make the reel.</p>
+    <p className="ui-section-note">This week's plan and the reels you asked about, in posting order. Check each script, then make the reel.</p>
     <List>{shown.map((s) => <MentorScriptRow key={s.id} s={s} trail={trail?.(s)} />)}</List>
   </Section>;
 }

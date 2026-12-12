@@ -954,3 +954,23 @@ body:has(.prx) { background: #F5F7F6; }
 .prx .ui-row-today { background: linear-gradient(90deg, var(--indigo-soft), transparent 70%); }
 .prx .ui-section-note { margin: calc(-1 * var(--s4)) 0 var(--s8); font-size: var(--caption); color: var(--muted); }
 .prx .ui-list-heading { margin: var(--s16) 0 var(--s8); font-size: var(--caption); line-height: 1.35; letter-spacing: .08em; text-transform: uppercase; font-weight: 800; color: var(--muted); }
+
+/* "Ask your mentor" (2026-12-12): paste a reel link; the mentor's answer in a sheet (MentorAskV2). */
+.prx .ui-mentor-ask { display: grid; gap: var(--s8); margin-bottom: var(--s12); }
+.prx .ui-mentor-ask > .ui-btn { justify-self: start; }
+.prx .ui-mentor-ask-row { display: flex; gap: var(--s8); align-items: stretch; }
+.prx .ui-mentor-ask-row > .ui-field { flex: 1; min-width: 0; }
+.prx .ui-mentor-ask-row > .ui-btn { flex: none; min-height: var(--tap); }
+.prx .ui-verdict { display: grid; gap: var(--s4); margin-bottom: var(--s16); padding: var(--s12) var(--s16); border-radius: var(--control); border-left: 4px solid var(--indigo); background: var(--indigo-soft); }
+.prx .ui-verdict.is-make { border-left-color: var(--teal-dark); background: var(--teal-soft); }
+.prx .ui-verdict.is-skip { border-left-color: var(--muted); background: var(--sunk); }
+.prx .ui-verdict strong { font-size: var(--title); line-height: 1.3; }
+.prx .ui-verdict span { font-size: var(--sub); color: var(--muted); overflow-wrap: anywhere; }
+.prx .ui-verdict a { color: inherit; font-weight: 800; text-decoration: underline; }
+.prx .ui-check-text { font-size: var(--body); line-height: 1.5; }
+.prx .ui-check-list { display: grid; gap: var(--s8); padding-left: calc(var(--s12) + .6em); list-style: disc; line-height: 1.45; }
+.prx .ui-check-list.is-changes { padding-left: 0; list-style: none; }
+.prx .ui-check-list.is-changes li { display: grid; gap: 2px; padding: var(--s8) var(--s12); border-radius: var(--control); background: var(--sunk); }
+.prx .ui-check-list.is-changes b { font-size: var(--caption); letter-spacing: .06em; text-transform: uppercase; color: var(--indigo); }
+.prx .ui-check-version { display: grid; gap: var(--s8); }
+.prx .ui-check-version b { display: block; font-size: var(--caption); color: var(--muted); }

@@ -11,11 +11,12 @@ import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cu
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
-import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
+import { cleanReelUrl, fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
 import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retryTime, saveShare, shareFile, shareKeyFor, shareProblem, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
+import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
@@ -4122,30 +4123,155 @@ async function shareStudio(accountId: string, role: 'admin' | 'member'): Promise
 }
 // ---- Reels Mentor (mentor.srshti.co.in): write one reel of an approved week plan with the account's own writer and
 // leave it as a ready script ("Script to check"), as a shared reel does. Token-only (see the middleware above).
+/** A mentor script: written by the account's own writer with its approved rules, saved as a ready script ("Script to
+ * check") with the mentor's card, so it shows under "From your mentor". Planned reels and reels the owner asked about. */
+async function writeMentorReady(ctx: StudioContext, options: { concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string }) {
+  const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
+  const myFace = ctx.account && studio.faceLook ? ctx.account.id : undefined;
+  const rules = await loadMentorRules(ctx.workspace.id);
+  const script = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => writeStickScript({
+    concept: options.concept, accountRules: rules, seconds: options.seconds || studio.scriptSeconds || 45, sourceText: options.sourceText,
+    feedback: options.feedback, previous: options.previous && !options.previous.duo ? options.previous : undefined,
+    jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'),
+  }));
+  if (options.replaces) await fs.rm(path.join(readyScriptsDir(), `${options.replaces}.json`), { force: true });
+  const ready = { id: `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card };
+  await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
+  return ready;
+}
 app.post('/api/mentor/script', route(async (req, res) => {
   const accountId = String(req.body?.account ?? '');
   const ctx = await shareStudio(accountId, 'admin');
   if (!ctx) return void res.status(404).json({ error: `No PractiReel account "${accountId}".` });
-  const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
-  const myFace = ctx.account && studio.faceLook ? ctx.account.id : undefined;
   const reel = (req.body?.reel ?? {}) as Parameters<typeof mentorConcept>[0];
-  const previous = scriptFromBody(req.body?.previous); const rules = await loadMentorRules(ctx.workspace.id);
-  const script = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => writeStickScript({
-    concept: mentorConcept(reel), accountRules: rules, seconds: Number(reel.seconds) || studio.scriptSeconds || 45,
-    feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined, previous: previous && !previous.duo ? previous : undefined,
-    jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'),
-  }));
-  const oldId = typeof req.body?.replaces === 'string' && /^mentor-[\w-]{1,56}$/.test(req.body.replaces) ? req.body.replaces : undefined;
-  if (oldId) await fs.rm(path.join(readyScriptsDir(), `${oldId}.json`), { force: true });
-  const ready = { id: `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(),
+  const ready = await writeMentorReady(ctx, {
+    concept: mentorConcept(reel), seconds: Number(reel.seconds) || undefined, previous: scriptFromBody(req.body?.previous),
+    feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
+    replaces: typeof req.body?.replaces === 'string' && /^mentor-[\w-]{1,56}$/.test(req.body.replaces) ? req.body.replaces : undefined,
     // what the mentor planned (day, format, why, the reel it adapts): shown with the script, apart from other scripts
-    mentor: mentorCard(req.body?.reel ?? {}, req.body?.day, req.body?.plan) };
-  await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
+    card: mentorCard(req.body?.reel ?? {}, req.body?.day, req.body?.plan),
+  });
   res.json({ id: ready.id, title: ready.title, lines: ready.lines, url: `/?mode=stick-reel&ready=${encodeURIComponent(ready.id)}` });
 }));
 app.post('/api/mentor/ready-remove', route(async (req, res) => {
   const id = String(req.body?.id ?? ''); if (!/^mentor-[\w-]{1,56}$/.test(id)) return void res.status(400).json({ error: 'Not a mentor script.' });
   await fs.rm(path.join(readyScriptsDir(), `${id}.json`), { force: true }); res.json({ removed: true });
+}));
+// ---- "Ask your mentor" (server/mentor-check.ts): paste a reel link; PractiReel reads it, the Reels Mentor app on this
+// server judges it for the account (its study, results, week plan and rules), and the owner makes their own version
+// with the mentor's changes (a mentor script) or skips it. Checks live in stick-studio/mentor-checks/<id>.json.
+type StoredCheck = MentorCheck & { source?: ReelSource; mentorId?: string; rules?: string };
+const mentorChecksDir = () => path.join(studioDir(), 'mentor-checks');
+const mentorUrl = () => (process.env.MENTOR_URL || 'http://127.0.0.1:3093').replace(/\/$/, '');
+const checkFile = (id: string) => path.join(mentorChecksDir(), `${id.replace(/[^\w-]/g, '')}.json`);
+/** Checks being read, judged or written right now (their stage changes in memory). */
+const liveChecks = new Map<string, StoredCheck>();
+async function saveCheck(check: StoredCheck) { await fs.mkdir(mentorChecksDir(), { recursive: true }); await fs.writeFile(checkFile(check.id), JSON.stringify(check, null, 1)); }
+async function loadCheck(id: string): Promise<StoredCheck | null> {
+  const live = liveChecks.get(id); if (live) return live;
+  const check = await fs.readFile(checkFile(id), 'utf8').then((t) => JSON.parse(t) as StoredCheck, () => null);
+  if (!check) return null;
+  // the app restarted while it was working on it
+  if (check.state === 'reading' || check.state === 'judging') Object.assign(check, { state: 'failed', stage: 'Failed', error: 'It stopped when the app restarted. Ask again.' });
+  if (check.making) Object.assign(check, { making: false, makeError: 'Writing stopped when the app restarted. Try again.' });
+  return check;
+}
+async function loadChecks(account: string): Promise<StoredCheck[]> {
+  const names = await fs.readdir(mentorChecksDir()).catch(() => [] as string[]);
+  const all = await Promise.all(names.filter((name) => /^[\w-]{1,40}\.json$/.test(name)).map((name) => loadCheck(name.slice(0, -5))));
+  return all.filter((check): check is StoredCheck => Boolean(check && check.account === account)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+const publicCheck = ({ source: _source, mentorId: _mentorId, rules: _rules, ...check }: StoredCheck): MentorCheck => check;
+async function mentorCall<T>(route: string, body?: unknown, timeoutMs = 30_000): Promise<T> {
+  if (!mentorToken) throw new Error('PractiReel has no mentor key yet.');
+  const response = await fetch(`${mentorUrl()}${route}`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'x-mentor-token': mentorToken }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) });
+  const data = await response.json().catch(() => ({})) as T & { ok?: boolean; error?: string };
+  if (!response.ok || data.ok === false) throw new Error(data.error || `The mentor app answered ${response.status}.`);
+  return data;
+}
+/** The accounts the mentor follows (asked at most once a minute; none when there is no mentor app on this server). */
+let mentorAccounts: { at: number; ids: string[] } | null = null;
+async function mentorFollows(account: string): Promise<boolean> {
+  if (!mentorAccounts || Date.now() - mentorAccounts.at > 60_000) {
+    const ids = await mentorCall<{ accounts?: string[] }>('/api/practireel/accounts', undefined, 3000).then((r) => r.accounts ?? [], () => [] as string[]);
+    mentorAccounts = { at: Date.now(), ids };
+  }
+  return mentorAccounts.ids.includes(account);
+}
+const indiaDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+async function runCheck(check: StoredCheck, ctx: StudioContext) {
+  const settings = await resolvedSettings();
+  try {
+    await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, async () => {
+      if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
+      const source = await fetchReelSource({ input: check.link, workDir: path.join(ctx.dir, 'sources', `check-${check.id}`), ffmpeg: settings.ffmpegBin, geminiApiKey: settings.geminiApiKey,
+        model: settings.geminiSttModel || 'gemini-3.8-flash', progress: (stage) => { check.stage = stage; } });
+      Object.assign(check, { source, reel: { url: source.url, platform: source.platform, creator: source.uploader, topic: source.topic, durationSec: source.durationSec }, state: 'judging', stage: 'Your mentor is looking at it…' });
+      await saveCheck(check);
+      const answer = await mentorCall<{ check?: Record<string, unknown> }>('/api/practireel/check', { account: check.account, source, notes: check.notes }, 420_000);
+      const verdict = verdictFrom(answer.check);
+      if (!verdict) throw new Error("The mentor's answer could not be read. Ask again.");
+      Object.assign(check, { state: 'ready', stage: 'Done', verdict, mentorId: String(answer.check?.id ?? ''), rules: typeof answer.check?.compliance === 'string' ? answer.check.compliance.slice(0, 1200) : undefined, finishedAt: new Date().toISOString() });
+    });
+  } catch (error) {
+    // the studio's "upload the reel video below" hint has no button here
+    const message = (error instanceof Error ? error.message : String(error)).replace(/ Or save the reel to your phone and tap "upload the reel video" below\./, ' Try another public reel.');
+    Object.assign(check, { state: 'failed', stage: 'Failed', error: message, finishedAt: new Date().toISOString() });
+  } finally {
+    liveChecks.delete(check.id); await saveCheck(check).catch(() => undefined);
+  }
+}
+app.get('/api/mentor-checks', studioRoute(async (_req, res, ctx) => {
+  const [available, checks] = await Promise.all([mentorFollows(ctx.workspace.id), loadChecks(ctx.workspace.id)]);
+  res.json({ available, checks: checks.slice(0, 20).map(publicCheck) });
+}));
+app.post('/api/mentor-checks', studioRoute(async (req, res, ctx) => {
+  if (!(await mentorFollows(ctx.workspace.id))) return void res.status(403).json({ error: 'Your mentor does not follow this account yet.' });
+  let link = ''; try { link = cleanReelUrl(String(req.body?.link ?? '')).url; } catch (error) { return void res.status(400).json({ error: error instanceof Error ? error.message : 'Paste a reel link.' }); }
+  if ([...liveChecks.values()].filter((c) => c.state === 'reading' || c.state === 'judging').length >= 3) return void res.status(429).json({ error: 'Three reels are being checked. Ask again when one is done.' });
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.replace(/\s+/g, ' ').trim().slice(0, 600) : '';
+  const check: StoredCheck = { id: `check-${randomUUID().slice(0, 12)}`, account: ctx.workspace.id, link, ...(notes ? { notes } : {}), createdAt: new Date().toISOString(), state: 'reading', stage: 'Reading the reel…' };
+  liveChecks.set(check.id, check); await saveCheck(check);
+  res.status(202).json({ check: publicCheck(check) });
+  void runCheck(check, ctx);
+}));
+/** "Make my version": the mentor's version, written like a planned mentor reel, for the day the mentor picked. */
+app.post('/api/mentor-checks/:id/make', studioRoute(async (req, res, ctx) => {
+  const check = await loadCheck(routeParam(req.params.id));
+  if (!check || check.account !== ctx.workspace.id) return void res.status(404).json({ error: 'That check is gone.' });
+  if (check.state !== 'ready' || !check.verdict) return void res.status(400).json({ error: 'Your mentor has not answered yet.' });
+  if (check.making || (check.decision === 'made' && check.readyId)) return void res.json({ check: publicCheck(check) });
+  const note = typeof req.body?.note === 'string' ? req.body.note.replace(/\s+/g, ' ').trim().slice(0, 600) : '';
+  const verdict = check.verdict;
+  Object.assign(check, { making: true, makeError: undefined }); liveChecks.set(check.id, check); await saveCheck(check);
+  res.status(202).json({ check: publicCheck(check) });
+  void (async () => {
+    try {
+      const today = indiaDay(); const day = verdict.day && verdict.day >= today ? verdict.day : today;
+      const concept = [checkConcept(verdict, note), check.rules ? `Rules this account must follow in every line (legal and ethical; never break them for impact): ${check.rules}` : ''].filter(Boolean).join('\n').slice(0, 3000);
+      const ready = await writeMentorReady(ctx, { concept, seconds: verdict.reel?.seconds, sourceText: check.source ? sourceBrief(check.source) : undefined, card: askedCard(verdict, check.reel, day) });
+      Object.assign(check, { decision: 'made', readyId: ready.id });
+      if (check.mentorId) void mentorCall('/api/practireel/check-decision', { account: check.account, id: check.mentorId, decision: 'made', readyId: ready.id }).catch(() => undefined);
+    } catch (error) {
+      check.makeError = error instanceof Error ? error.message : String(error);
+    } finally {
+      check.making = false; liveChecks.delete(check.id); await saveCheck(check).catch(() => undefined);
+    }
+  })();
+}));
+app.post('/api/mentor-checks/:id/skip', studioRoute(async (req, res, ctx) => {
+  const check = await loadCheck(routeParam(req.params.id));
+  if (!check || check.account !== ctx.workspace.id) return void res.status(404).json({ error: 'That check is gone.' });
+  if (check.state !== 'ready' || check.making || check.decision === 'made') return void res.status(400).json({ error: 'It cannot be skipped now.' });
+  check.decision = 'skipped'; await saveCheck(check);
+  if (check.mentorId) void mentorCall('/api/practireel/check-decision', { account: check.account, id: check.mentorId, decision: 'skipped' }).catch(() => undefined);
+  res.json({ check: publicCheck(check) });
+}));
+app.delete('/api/mentor-checks/:id', studioRoute(async (req, res, ctx) => {
+  const check = await loadCheck(routeParam(req.params.id));
+  if (!check || check.account !== ctx.workspace.id) return void res.status(404).json({ error: 'That check is gone.' });
+  if (liveChecks.has(check.id)) return void res.status(400).json({ error: 'Wait until it is done.' });
+  await fs.rm(checkFile(check.id), { force: true }); res.json({ removed: true });
 }));
 async function runShare(share: Share) {
   if (removedShares.has(share.id)) return;

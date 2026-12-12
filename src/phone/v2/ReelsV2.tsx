@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../../api';
 import type { ListedReel, ReelCounts, ReelGroup } from '../../../server/reel-list';
 import { Button, Chips, Confirm, Empty, IconTile, List, LoadMore, Notice, Pill, Row, Title } from '../ui/blocks';
+import { MentorAsk } from './MentorAskV2';
 import { errorText, isMentor, Loading, MENTOR_FILTER_KEY, MentorSection, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval } from './shared';
 
 /**
@@ -53,8 +54,11 @@ export function ReelsV2({ top, account, version, counts: shared, scripts, onMake
   let body: React.ReactNode;
   const mentorTrail = editing ? (s: ReadyScript) => deleteButton(`Delete ${s.title}`, () => removal.ask(s)) : undefined;
   if (filter === 'mentor') {
-    body = mentorCount ? <MentorSection scripts={scripts} trail={mentorTrail} />
-      : <p className="ui-page-note">No scripts from your mentor right now. They come here when you approve the week plan in the mentor app.</p>;
+    body = <>
+      {mentorCount ? <MentorSection scripts={scripts} trail={mentorTrail} />
+        : <p className="ui-page-note">No scripts from your mentor right now. They come here when you approve the week plan in the mentor app, or make your version of a reel you asked about.</p>}
+      <MentorAsk account={account} onScriptsChanged={onScriptsChanged} onToast={onToast} />
+    </>;
   } else if (!counts || (!list.items && !list.error)) body = <Loading text="Loading your reels…" />;
   else if (empty) {
     body = <Empty className="ui-list" icon="film" title="No reels yet" text="Make your first reel. It takes about 15 minutes in all.">
