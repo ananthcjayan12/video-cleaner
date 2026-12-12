@@ -1,3 +1,4 @@
+import { stoppable } from './child-stop.js'; // first: ties the programs a reel starts to its Stop button
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
 import { LONG_CLIP, prepareOwnMedia } from './own-media-prep.js';
@@ -492,11 +493,11 @@ function liveSetting(saved: StepSetting, providers: string[]) {
 function claudeOff(): ClaudeOff { const off = localSettings.claudeOff; return off?.on ? { on: true, model: off.model || CODEX_STAND_IN_MODEL, since: off.since } : { on: false, model: '' }; }
 const TEXT_STEP_PROVIDERS = [...TEXT_PROVIDERS] as string[];
 const asEngine = (c: TextModelChoice): StepEngine => ({ provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) });
-/** A text step as saved: its own console setting, else the older shared setting it followed. No "Claude is out" switch. */
+/** A text step as saved: its own console setting, else its default (STEP_DEFAULTS), else the older shared setting it followed. No "Claude is out" switch. */
 function savedStepText(settings: Settings, id: string): StepSetting {
   const step = stepById(id); const legacy = textEngines(settings, 'in-house')[step?.legacy ?? 'planning'];
-  const own = localSettings.steps?.[id];
-  return { main: own?.main?.provider ? own.main : asEngine(legacy), backup: own?.backup?.provider ? own.backup : null };
+  const own = localSettings.steps?.[id]; const def = STEP_DEFAULTS[id];
+  return { main: own?.main?.provider ? own.main : def?.main ?? asEngine(legacy), backup: own?.backup?.provider ? own.backup : own?.main?.provider ? null : def?.backup ?? null };
 }
 /** One step's text engine, with the "Claude is out" switch applied. API profile (customers) is unchanged. */
 function stepText(settings: Settings, id: string, profile: EngineProfile = currentProfile()): TextModelChoice {
@@ -2755,12 +2756,19 @@ app.get('/api/projects/:id/usage', route(async (req, res) => {
 }));
 
 
+/** The running reels' stop switches (startAutoRun), by project id. */
+const reelAborts = new Map<string, AbortController>();
 /** Run (or resume) a reel in its account's context, and tell the phone how it ended. */
 function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnType<typeof projectUsageContext>>) {
   autoJobs.set(project.id, job);
+  // Stop really stops: the programs this run starts end when it is stopped (server/child-stop.ts).
+  const abort = new AbortController(); reelAborts.get(project.id)?.abort(); reelAborts.set(project.id, abort);
   // The reel lane of the shared CPU queue, oldest reel first (server/governor.ts).
-  void runWithUsage(context, () => workLane('reel', () => runAutoReel(project, job), { rank: job.startedAt || Date.now(), label: project.name })).then(() => { job.state = 'completed'; }).catch((error) => { job.state = job.stopRequested ? 'stopped' : 'failed'; job.error = error instanceof Error ? error.message : String(error); })
+  void runWithUsage(context, () => stoppable(abort.signal, () => workLane('reel', () => runAutoReel(project, job), { rank: job.startedAt || Date.now(), label: project.name })))
+    .then(() => { job.state = job.stopRequested ? 'stopped' : 'completed'; if (job.stopRequested) job.error = 'Stopped'; })
+    .catch((error) => { job.state = job.stopRequested ? 'stopped' : 'failed'; job.error = job.stopRequested ? 'Stopped' : error instanceof Error ? error.message : String(error); })
     .finally(async () => {
+      if (reelAborts.get(project.id) === abort) reelAborts.delete(project.id);
       reelLine.release(project.id);
       job.finishedAt = Date.now(); job.queuePosition = undefined; job.cost = await reelCost(project).catch(() => undefined); void persistAutoJob(project, job);
       const workspaceId = projectWorkspaceId(project); const url = `/#reel-${project.id}`;
@@ -6227,7 +6235,11 @@ app.put('/api/projects/:id/auto/package', route(async (req, res) => {
 }));
 app.post('/api/projects/:id/auto/stop', route(async (req, res) => {
   const id = routeParam(req.params.id); const job = autoJobs.get(id);
-  if (job && (job.state === 'running' || job.state === 'review')) { job.stopRequested = true; reviewWaiters.get(id)?.({ action: 'stop' }); }
+  if (job && (job.state === 'running' || job.state === 'review')) {
+    job.stopRequested = true; reviewWaiters.get(id)?.({ action: 'stop' }); reelAborts.get(id)?.abort();
+    for (const item of job.stages) if (item.state === 'running') item.detail = 'Stopping…';
+    const project = projects.get(id); if (project) void persistAutoJob(project, job);
+  }
   res.json(job ? jobView(res, job) : { state: 'idle' });
 }));
 
@@ -6291,7 +6303,7 @@ const nodeHandlers: Record<string, TaskHandler> = {
     const onAbort = () => { job.stopRequested = true; }; ctx.signal.addEventListener('abort', onAbort);
     const progress = setInterval(() => { const item = job.stages.find((stage) => stage.id === job.only); if (item?.detail) ctx.update(item.detail); }, 1000);
     try {
-      await runWithUsage(await projectUsageContext(project), () => runAutoReel(project, job));
+      await runWithUsage(await projectUsageContext(project), () => stoppable(ctx.signal, () => runAutoReel(project, job)));
       throw new Error(`The step "${job.only}" did not run here.`);
     } catch (error) {
       if (!(error instanceof StageHandoff)) throw error;

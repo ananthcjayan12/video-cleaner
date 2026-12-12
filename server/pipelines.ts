@@ -63,7 +63,8 @@ export const STEPS: PipelineStep[] = [
 ];
 export const stepById = (id: string) => STEPS.find((step) => step.id === id);
 
-/** Today's engines for steps that were fixed in code before the console. */
+const CLAUDE_OPUS_MEDIUM: StepEngine = { provider: 'claude-cli', model: 'claude-opus-5-5', effort: 'medium' };
+/** Today's engines for steps that were fixed in code before the console, and writing steps with a default of their own. */
 export const STEP_DEFAULTS: Record<string, StepSetting> = {
   'broll-pictures': { main: { provider: 'codex-imagegen', model: '' }, backup: { provider: 'chatgpt-claude', model: 'claude-sonnet-5-5', effort: 'medium' } },
   'cutaway-pictures': { main: { provider: 'codex-imagegen', model: '' }, backup: { provider: 'chatgpt-claude', model: 'claude-sonnet-5-5', effort: 'medium' } },
@@ -73,6 +74,12 @@ export const STEP_DEFAULTS: Record<string, StepSetting> = {
   'brand-pictures': { main: { provider: 'codex-imagegen', model: '' }, backup: { provider: 'chatgpt-claude', model: 'claude-sonnet-5-5', effort: 'medium' } },
   'cutaway-animate': { main: { provider: 'flow', model: 'Omni 1.2 Flash', resolution: '360p', effort: 'medium' }, backup: null },
   'brand-animate': { main: { provider: 'flow', model: 'Omni 1.2 Flash', resolution: '720p', effort: 'medium' }, backup: null },
+  // Writing steps with their own default (owner, 2026-12-12): the planners stay on Opus 5.5, the PDF guide (long, many
+  // tokens) runs on Sonnet 5.5. Other writing steps follow the shared planning setting. Each can be changed in the console.
+  'broll-plan': { main: CLAUDE_OPUS_MEDIUM, backup: null },
+  'reel-motion': { main: CLAUDE_OPUS_MEDIUM, backup: null },
+  'stick-plan': { main: CLAUDE_OPUS_MEDIUM, backup: null },
+  'reel-guide': { main: { provider: 'claude-cli', model: 'claude-sonnet-5-5', effort: 'medium' }, backup: null },
 };
 
 /** Errors that mean "this engine cannot run right now", so the backup may take over. Wrong answers never match. */

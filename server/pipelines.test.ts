@@ -102,3 +102,9 @@ test('"Claude is out" switch: Claude steps move to Codex, everything else stays,
   assert.equal(stillNeedsClaude(swapClaude(opus, on, text), text), false);
   assert.equal(claudeFreeSetting({ main: gemini }, on, text).swapped, false);
 });
+
+test('writing step defaults (owner, 2026-12-12): planners on Opus 5.5 medium, the PDF guide on Sonnet 5.5 medium', () => {
+  for (const id of ['broll-plan', 'reel-motion', 'stick-plan']) assert.deepEqual(STEP_DEFAULTS[id].main, { provider: 'claude-cli', model: 'claude-opus-5-5', effort: 'medium' }, id);
+  assert.deepEqual(STEP_DEFAULTS['reel-guide'].main, { provider: 'claude-cli', model: 'claude-sonnet-5-5', effort: 'medium' });
+  for (const id of ['broll-plan', 'reel-motion', 'stick-plan', 'reel-guide']) assert.ok(stepById(id)?.providers.includes('claude-cli'), `${id} can be changed in the console`);
+});

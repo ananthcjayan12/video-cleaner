@@ -72,10 +72,11 @@ export function ReelScreen({ id, me, onToast, onChanged, reel }: { id: string; m
 
   const elapsed = job.startedAt ? ((job.finishedAt ?? now) - job.startedAt) / 1000 : 0;
   const running = job.state === 'running';
+  const stopping = running && Boolean(job.stopRequested);
   return (
     <main className="pr-page">
       {back}
-      <div className="pr-top"><h1>{running ? 'Making your reel' : job.state === 'stopped' ? 'Reel stopped' : 'Something went wrong'}</h1>{running && <span className="pr-stat">⏱ {clock(elapsed)}</span>}</div>
+      <div className="pr-top"><h1>{stopping ? 'Stopping your reel' : running ? 'Making your reel' : job.state === 'stopped' ? 'Reel stopped' : 'Something went wrong'}</h1>{running && <span className="pr-stat">⏱ {clock(elapsed)}</span>}</div>
       <small>{title}</small>
       {job.resumed && running && <p className="pr-info">Picking up where we left off. Finished steps are not redone.</p>}
       <div className="pr-card"><ol className="pr-steps">
@@ -87,9 +88,10 @@ export function ReelScreen({ id, me, onToast, onChanged, reel }: { id: string; m
           </li>
         ))}
       </ol></div>
-      {running && <p className="pr-info">{job.queuePosition ? `Another reel is being finished first (${job.queuePosition} ahead). ` : ''}This usually takes 8–12 minutes. You can close the app; turn on notifications in Profile and we'll tell you when it's ready.</p>}
+      {stopping && <p className="pr-info">Stopping… the steps that were running are being ended. This takes a few seconds.</p>}
+      {running && !stopping && <p className="pr-info">{job.queuePosition ? `Another reel is being finished first (${job.queuePosition} ahead). ` : ''}This usually takes 8–12 minutes. You can close the app; turn on notifications in Profile and we'll tell you when it's ready.</p>}
       {job.state === 'failed' && <div className="pr-error"><strong>The reel stopped.</strong> No reel was counted. {friendlyError(job.error)}</div>}
-      {running ? <StopButton id={id} onToast={onToast} /> : <RetryButtons id={id} job={job} onToast={onToast} onChanged={onChanged} />}
+      {stopping ? null : running ? <StopButton id={id} onToast={onToast} onJob={setJob} /> : <RetryButtons id={id} job={job} onToast={onToast} onChanged={onChanged} />}
       {!running && canRedo(me) && <RedoCard id={id} job={job} onToast={onToast} />}
       {me?.role === 'admin' && <CostLine cost={job.cost} />}
     </main>
@@ -239,11 +241,11 @@ function friendlyError(message?: string) {
   return `Details: ${message.slice(0, 220)}`;
 }
 
-function StopButton({ id, onToast }: { id: string; onToast: (text: string) => void }) {
+function StopButton({ id, onToast, onJob }: { id: string; onToast: (text: string) => void; onJob: (job: AutoJob) => void }) {
   const [sure, setSure] = useState(false);
   if (!sure) return <button type="button" className="pr-btn block" onClick={() => setSure(true)}>Stop</button>;
   return <div className="pr-card"><strong>Stop this reel?</strong><small>It won't be counted. You can start it again later.</small>
-    <div className="pr-grid2"><button type="button" className="pr-btn danger" onClick={() => void api.stopAuto(id).then(() => onToast('Stopping…'))}>Yes, stop</button><button type="button" className="pr-btn" onClick={() => setSure(false)}>Keep going</button></div></div>;
+    <div className="pr-grid2"><button type="button" className="pr-btn danger" onClick={() => void api.stopAuto(id).then((job) => { if (job.state !== 'idle') onJob(job); onToast('Stopping…'); }).catch((err) => onToast(err instanceof Error ? err.message : String(err)))}>Yes, stop</button><button type="button" className="pr-btn" onClick={() => setSure(false)}>Keep going</button></div></div>;
 }
 
 function RetryButtons({ id, job, onToast, onChanged }: { id: string; job: AutoJob; onToast: (text: string) => void; onChanged: () => void }) {
