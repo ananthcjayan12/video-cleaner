@@ -4,7 +4,7 @@ import { LONG_CLIP, prepareOwnMedia } from './own-media-prep.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
 import { ensureTalkPhoto, talkPhotoPath, talkPhotoPersona } from './talk-photo.js';
-import { ANANTHU, POOJA, availablePoses, CAMERA_POSE, cameraPoseChoice, cameraPosePrompt, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
+import { ANANTHU, POOJA, availablePoses, CAMERA_POSE, cameraPoseChoice, cameraPosePrompt, ownPhotoPosePrompt, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
@@ -21,6 +21,8 @@ import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTal
 import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
 import { pickOwnClipStarts } from './own-clip-timing.js';
+import { applyBeatChanges, beatRows, type BeatChange, type BeatTo } from './hybrid-beat-edit.js';
+import { protectedNames } from './real-people.js';
 import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, stickOffset, stickRenderRanges, type HybridPlan, type HybridSegment, type HybridSwitches, type OwnMedia, type StickRange } from './hybrid-reel.js';
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
@@ -2877,14 +2879,16 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     // 0. The pose thumbnail (owner, 2026-12-06: made automatically with the pictures): Ananthu's and Jithu's face+voice reels.
     if (await ownThumbReel(project) && !await cameraCoverReel(project) && !(await loadStickThumb(project))?.url) void writeStickThumb(project).catch((error) => console.error(`[thumb] ${project.id}:`, error));
     // 1. The AI face, every slice at once on Modal (runs while the pictures are made).
-    const talking = p.segments.filter((seg) => seg.kind === 'talking');
+    // "Change pictures": only the beats she changed are made (a face or picture that failed before is not tried again on its own).
+    const only = p.remake?.length ? new Set(p.remake) : null; const mine = (seg: HybridSegment) => !only || only.has(seg.id);
+    const talking = p.segments.filter((seg) => seg.kind === 'talking' && mine(seg));
     const faces = talking.length && talk ? cutCameraFaces(talk.video, talking, path.join(dir, 'hybrid-talking'), settings.ffmpegBin!).then((n) => say(`${n}/${talking.length} face moments from your video`))
       : talking.length ? (async () => renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: await reelFaceLook(project, switches.talking.look, settings, say), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
       slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end, mood: seg.mood })), size: switches.talking.size, onLine: say }))()
       .then((made) => { for (const clip of made) { const seg = p.segments.find((item) => item.id === clip.id); if (seg) seg.file = clip.file; } say(`${made.filter((clip) => clip.file).length}/${talking.length} face clips`); }) : Promise.resolve();
     // 2. B-roll pictures: Codex image gen first (full/split one by one in high resolution, card/blur 4 to a sheet), ChatGPT only as backup.
     const pictures = (async () => { if (p.segments.some((seg) => (seg.kind === 'broll' || seg.mode === 'split') && seg.prompt)) {
-      const made = await makeHybridPictures({ segments: p.segments, dir, workDir: project.workDir, browser: imageRoute(settings, 'hybrid-pictures').engine, order: imageRoute(settings, 'hybrid-pictures').order, codexModel: imageRoute(settings, 'hybrid-pictures').codexModel, codexEffort: imageRoute(settings, 'hybrid-pictures').codexEffort, step: 'hybrid-pictures',
+      const made = await makeHybridPictures({ segments: p.segments.filter(mine), dir, workDir: project.workDir, browser: imageRoute(settings, 'hybrid-pictures').engine, order: imageRoute(settings, 'hybrid-pictures').order, codexModel: imageRoute(settings, 'hybrid-pictures').codexModel, codexEffort: imageRoute(settings, 'hybrid-pictures').codexEffort, step: 'hybrid-pictures',
         config: { codexBin: settings.codexBin, codexModel: settings.codexModel, claudeBin: settings.claudeBin, ffmpegBin: settings.ffmpegBin },
         ffmpeg: settings.ffmpegBin!, ffprobe: settings.ffprobeBin!, say, note: (line) => note(line.slice(0, 160)) })
         .catch((error) => { say(`pictures failed: ${error instanceof Error ? error.message.slice(0, 160) : error}`); return new Map<string, string>(); });
@@ -2925,6 +2929,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     } })();
     await Promise.all([pictures, sticks]);
     await faces;
+    p.remake = undefined;
     await saveHybridPlan(dir, p);
     const missing = p.segments.filter((seg) => !seg.file).length;
     note(`${p.segments.length - missing}/${p.segments.length} visuals ready${missing ? ` (${missing} on the plain background)` : ''}`);
@@ -4690,6 +4695,57 @@ async function rephotoStickThumb(project: Project, frame: number) {
   void runWithUsage({ ...await projectUsageContext(project), task: 'package' }, () => done).catch(() => undefined);
   return job;
 }
+/**
+ * "From my photo" (owner, 2026-12-12): the thumbnail's photo made from a photo she picked: in her cover style (Codex
+ * image gen, her request followed) or exactly as it is. The headline stays. A minute or two; the app checks back.
+ */
+async function photoStickThumb(project: Project, source: string, restyle: boolean, note?: string) {
+  const previous = await loadStickThumb(project);
+  if (previous?.state === 'writing') return previous;
+  const job: StickThumb = { ...previous!, state: 'writing', error: undefined, step: 'photo', notes: note };
+  stickThumbs.set(project.id, job);
+  const done = (async () => {
+    try {
+      const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
+      const persona = (await thumbPersonaFor(project)) ?? JITHU;
+      const dir = cameraPoseDir(project); await fs.mkdir(dir, { recursive: true });
+      const old = await fs.readdir(dir).catch(() => [] as string[]);
+      const pose = `${CAMERA_POSE}${Date.now().toString(36)}`; const out = path.join(dir, `pose-${pose}.png`);
+      if (restyle) {
+        if (!settings.codexBin) throw new Error('Codex CLI was not found.');
+        const reference = (await Promise.all(persona.poses.map(async (p) => { const file = path.join(personaPoseDir(persona), `pose-${p.id}.png`); return (await fs.stat(file).catch(() => null)) ? file : ''; }))).find(Boolean);
+        const route = imageRoute(settings, 'hybrid-pictures');
+        await generateWithAgentCli('codex-cli', ownPhotoPosePrompt(persona, note, Boolean(reference)), { codexBin: settings.codexBin, codexModel: settings.codexModel, codexImageModel: route.codexModel, codexImageEffort: route.codexEffort } as ImageProviderConfig,
+          project.workDir, out, reference ? [source, reference] : [source]);
+        await recordUsage({ kind: 'image', provider: 'codex-imagegen', images: 1, task: 'thumbnail photo' }).catch(() => undefined);
+      } else await run(settings.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', source, '-frames:v', '1', out], undefined, 60_000);
+      await setStickThumb(project, job, { ...previous!.text!, pose });
+      await Promise.all(old.map((name) => fs.rm(path.join(dir, name), { force: true }).catch(() => undefined)));
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      Object.assign(job, { state: job.url ? 'ready' : 'failed', error: `The photo could not be used: ${/found no head/.test(text) ? 'no face was found in it. Pick a photo with you in it, or "In my cover style".' : text}` });
+    } finally {
+      job.step = undefined;
+      await saveStickThumb(project, job);
+      if (stickThumbs.get(project.id) === job) stickThumbs.delete(project.id);
+    }
+  })();
+  void runWithUsage({ ...await projectUsageContext(project), task: 'package' }, () => done).catch(() => undefined);
+  return job;
+}
+app.post('/api/projects/:id/stick/thumbnail/photo', thumbRoute(async (req, res, project) => {
+  if (!await jithuOnly(project, res)) return;
+  const thumb = await loadStickThumb(project);
+  if (!thumb?.text) return void res.status(409).json({ error: 'Make the thumbnail first; then its photo can be changed.' });
+  if (thumb.state === 'writing') return void res.status(409).json({ error: 'The thumbnail is still being made.' });
+  const uploads = await uploadsDir(); const meta = await readUpload(uploads, String(req.body?.uploadId ?? ''));
+  if (meta.kind !== 'image') return void res.status(400).json({ error: `${meta.name} is not a photo.` });
+  const dir = path.join(project.workDir, 'thumb-upload'); await fs.rm(dir, { recursive: true, force: true }); await fs.mkdir(dir, { recursive: true });
+  const source = path.join(dir, `photo${path.extname(meta.name).toLowerCase() || '.jpg'}`);
+  await fs.copyFile(await completedUploadPath(uploads, meta.id, meta.kind), source);
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 600) : '';
+  res.status(202).json({ thumbnail: await photoStickThumb(project, source, req.body?.restyle !== false, note || undefined) });
+}));
 const jithuOnly = async (project: Project, res: express.Response) => { if (await thumbPersonaFor(project)) return true; res.status(400).json({ error: 'Thumbnails are made for Jithu reels and your own AI reels.' }); return false; };
 app.get('/api/projects/:id/stick/thumbnail', thumbRoute(async (_req, res, project) => {
   const thumbnail = await thumbPersonaFor(project) ? (await loadStickThumb(project)) ?? { state: 'none' as const } : null;
@@ -5372,6 +5428,100 @@ app.post('/api/projects/:id/auto/scenes/redo', route(async (req, res) => {
   startAutoRun(project, job, await projectUsageContext(project));
   console.log(`[reel ${project.id}] redo scenes: ${changes.map((c) => `${c.id}=${c.action}`).join(', ')} (steps ${[...stages].join(', ')})`);
   res.json(job);
+}));
+
+/* ---------- "Change pictures" (owner, 2026-12-12): change single beats of a finished AI reel by hand (hybrid-beat-edit.ts) ---------- */
+async function beatEditState(project: Project) {
+  const dir = path.join(project.workDir, 'auto');
+  const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
+  const plan = job?.options?.hybrid ? await loadHybridPlan(dir).catch(() => null) : null;
+  const words = JSON.parse(await fs.readFile(path.join(dir, 'edited-words.json'), 'utf8').catch(() => '{"words":[]}')).words as Array<{ text: string; start: number; end: number }>;
+  return { dir, job, plan, words, own: job?.options?.hybrid?.own ?? [] };
+}
+const ownView = (item: OwnMedia) => ({ id: item.id, kind: item.kind, name: item.name, ...(item.seconds ? { seconds: Math.round(item.seconds) } : {}) });
+app.get('/api/projects/:id/auto/beats', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canRedoScenes(res, project))) return void res.status(403).json({ error: 'Changing pictures is not switched on for this account.' });
+  const { plan, words, own } = await beatEditState(project);
+  if (!plan) return void res.status(404).json({ error: 'This reel has no AI beats to change.' });
+  res.json({ beats: beatRows(plan, words), own: own.map(ownView) });
+}));
+/** A small picture of a beat: a frame of the finished (1x) reel in the middle of it. */
+app.get('/api/projects/:id/auto/beats/:segId/thumb', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const id = routeParam(req.params.segId);
+  if (!/^[a-z0-9-]+$/i.test(id)) return void res.status(400).json({ error: 'Bad beat' });
+  const settings = await resolvedSettings(); const { dir, job, plan } = await beatEditState(project);
+  const seg = plan?.segments.find((item) => item.id === id); const input = job?.speedBase?.output ?? job?.outputPath;
+  const stat = input ? await fs.stat(input).catch(() => null) : null;
+  if (!seg || !input || !stat || !settings.ffmpegBin) return void res.status(404).json({ error: 'No picture' });
+  const at = (seg.start + seg.end) / 2; const thumbs = path.join(dir, 'beat-thumbs'); await fs.mkdir(thumbs, { recursive: true });
+  const file = path.join(thumbs, `${id}-${Math.round(stat.mtimeMs)}-${at.toFixed(2)}.jpg`);
+  if (!(await fs.stat(file).catch(() => null))) await run(settings.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-ss', at.toFixed(2), '-i', input, '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '4', file], undefined, 60_000);
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
+}));
+/** A small picture of one of her photos or clips (a clip: its first second). */
+app.get('/api/projects/:id/auto/own/:ownId/thumb', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const id = routeParam(req.params.ownId);
+  if (!/^[a-z0-9-]+$/i.test(id)) return void res.status(400).json({ error: 'Bad item' });
+  const settings = await resolvedSettings(); const { dir, own, plan } = await beatEditState(project);
+  const item = own.find((m) => m.id === id); const source = item?.file ?? plan?.segments.find((seg) => seg.ownId === id)?.file;
+  const stat = source ? await fs.stat(source).catch(() => null) : null;
+  if (!source || !stat || !settings.ffmpegBin) return void res.status(404).json({ error: 'No picture' });
+  const thumbs = path.join(dir, 'beat-thumbs'); await fs.mkdir(thumbs, { recursive: true });
+  const file = path.join(thumbs, `own-${id}-${Math.round(stat.mtimeMs)}.jpg`);
+  const video = item ? item.kind === 'video' : /\.(mp4|mov|m4v|webm)$/i.test(source);
+  if (!(await fs.stat(file).catch(() => null))) await run(settings.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', ...(video ? ['-ss', '0.5'] : []), '-i', source, '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '4', file], undefined, 60_000);
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
+}));
+/** "+" in Change pictures: one more photo or clip of hers for this reel (uploaded with the chunked upload). */
+app.post('/api/projects/:id/auto/own', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canRedoScenes(res, project))) return void res.status(403).json({ error: 'Changing pictures is not switched on for this account.' });
+  const { job, own } = await beatEditState(project);
+  if (!job?.options?.hybrid) return void res.status(400).json({ error: 'Only AI reels take your photos this way.' });
+  if (own.length >= 24) return void res.status(400).json({ error: 'This reel already has 24 of your photos and clips.' });
+  const uploads = await uploadsDir(); const meta = await readUpload(uploads, String(req.body?.uploadId ?? ''));
+  if (meta.kind !== 'video' && meta.kind !== 'image') return void res.status(400).json({ error: `${meta.name} is not a video or a photo.` });
+  const source = await completedUploadPath(uploads, meta.id, meta.kind);
+  const n = Math.max(0, ...own.map((m) => Number(/^M(\d+)$/.exec(m.id)?.[1] ?? 0))) + 1; const id = `M${n}`;
+  const ownDir = path.join(project.workDir, 'own'); await fs.mkdir(ownDir, { recursive: true });
+  const file = path.join(ownDir, `${id}${path.extname(meta.name).toLowerCase() || (meta.kind === 'image' ? '.jpg' : '.mp4')}`);
+  await fs.rm(file, { force: true }); await fs.link(source, file).catch(() => fs.copyFile(source, file));
+  const media = await probe(file);
+  if (meta.kind === 'video' && !(media.duration > 0.5)) return void res.status(400).json({ error: `${meta.name} could not be read as a video.` });
+  const item: OwnMedia = { id, kind: meta.kind, file, name: meta.name.slice(0, 80), note: '', ...(meta.kind === 'video' ? { seconds: media.duration } : {}), width: media.width, height: media.height };
+  job.options.hybrid.own = [...own, item];
+  await persistAutoJob(project, job);
+  res.json({ item: ownView(item) });
+}));
+/** Apply her choices; only the changed beats are made again, then the reel is put together (cover and caption stay). */
+app.post('/api/projects/:id/auto/beats/redo', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canRedoScenes(res, project))) return void res.status(403).json({ error: 'Changing pictures is not switched on for this account.' });
+  const live = autoJobs.get(project.id);
+  if (live && ['running', 'review'].includes(live.state)) return void res.status(409).json({ error: 'This reel is still being made. Wait for it to finish first.' });
+  const { dir, job, plan, words, own } = await beatEditState(project);
+  if (!job || job.state !== 'completed' || !plan) return void res.status(409).json({ error: 'Pictures can be changed once the reel is finished.' });
+  const asked = (Array.isArray(req.body?.changes) ? req.body.changes : []).slice(0, 60) as Array<Record<string, unknown>>;
+  const changes: BeatChange[] = asked.map((c) => ({ id: String(c.id ?? ''), to: String(c.to ?? '') as BeatTo, note: typeof c.note === 'string' ? c.note : undefined, ownId: typeof c.ownId === 'string' ? c.ownId : undefined }))
+    .filter((c) => ['ai', 'own', 'face'].includes(c.to));
+  const names = [...new Set([...protectedNames(directorNotesPrompt(await loadDirectorNotes(project.workDir))), ...(plan.realNames ?? [])])];
+  const result = applyBeatChanges(plan, changes, own, { words, dir, names });
+  if (!result.done.length) return void res.status(400).json({ error: 'Pick at least one moment and what it should show.' });
+  await Promise.all(result.remove.map((file) => fs.rm(file, { force: true })));
+  plan.remake = result.done.map((c) => c.id);
+  await saveHybridPlan(dir, plan);
+  if (!resetStages(job, ['hybrid-make', 'edit', ...(result.kinds ? ['motion' as const] : []), 'compose'])) return void res.status(400).json({ error: 'This reel has nothing to remake.' });
+  Object.assign(job, { speedBase: undefined, speeding: undefined }); // a new 1x reel; its speed is put back at the end
+  await persistAutoJob(project, job);
+  autoJobs.set(project.id, job); // shows as being made while Gemini picks the clip moments
+  console.log(`[reel ${project.id}] change pictures: ${result.done.map((c) => `${c.id}=${c.to}${c.ownId ? `:${c.ownId}` : ''}`).join(', ')}`);
+  res.json(job);
+  // A long clip: Gemini picks the seconds of it that show the line (as when the reel was made), then the run starts.
+  const settings = await resolvedSettings();
+  if (result.longClips.length) await pickOwnClipStarts({ segments: plan.segments, own: result.longClips, words, ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', workDir: dir })
+    .then(() => saveHybridPlan(dir, plan)).catch((error) => console.error(`[reel ${project.id}] clip moments:`, error));
+  startAutoRun(project, job, await projectUsageContext(project));
 }));
 
 app.post('/api/projects/:id/auto/redo', route(async (req, res) => {

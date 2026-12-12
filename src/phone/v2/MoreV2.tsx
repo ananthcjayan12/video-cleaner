@@ -1,18 +1,19 @@
-import React, { useEffect, useId, useState } from 'react';
-import { api, type AutoJob, type Me, type StickThumb, type ThumbHeadline } from '../../api';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { api, uploadFile, type AutoJob, type Me, type StickThumb, type ThumbHeadline } from '../../api';
 import { usd } from '../../Accounts';
 import { CARD_MIX, DEFAULT_FACE_STYLE, FACE_LABEL, faceStyleBody, type CardMix, type FaceStyle } from '../FaceStyle';
 import { canRedo, SaveFile, SPEEDS, type ReelInfo } from '../ReelScreen';
 import { Button, Chips, IconTile, List, Notice, Pill, Row, Section, Sheet, Spinner, Title, Toggle, TopBar, cx } from '../ui/blocks';
 import { Icon } from '../ui/icons';
 import type { GuideState } from './GuideV2';
+import { isAiReel } from './BeatsV2';
 import { errorText } from './shared';
 
 /**
  * D8 More changes: everything on a finished reel that is not posting or fixing, one tap deeper so the reel page stays
  * calm. Speed, face + pictures (owner), the thumbnail (owner's AI reels), redo, PDF guide, posted, cost, delete.
  */
-export type MoreOpen = 'cover' | 'speed' | 'face' | 'thumb' | 'scenes' | 'redo' | 'guide' | 'delete';
+export type MoreOpen = 'cover' | 'speed' | 'face' | 'thumb' | 'scenes' | 'beats' | 'redo' | 'guide' | 'delete';
 
 /** Owner: a camera reel can be edited again as face + pictures (not API reels, clip montages, or AI-face hybrids). */
 export const canFaceStyle = (job: AutoJob, me: Me | null) => me?.role === 'admin' && job.profile !== 'api' && !job.options?.montage
@@ -38,7 +39,8 @@ export function MoreChanges({ job, me, project, guide, thumb, onBack, onOpen, on
         {thumb && <Row title="Thumbnail" setting={thumb.url ? 'Made' : thumb.state === 'writing' ? 'Making…' : 'Not made'} onClick={() => onOpen('thumb')} />}
       </List></Section>
       {redo && <Section title="PARTS"><List>
-        <Row title="Redo scenes" sub="Pictures and cartoon clips, one by one" onClick={() => onOpen('scenes')} />
+        {isAiReel(job) ? <Row title="Change pictures" sub="Each moment: AI picture, your photo or the face" onClick={() => onOpen('beats')} />
+          : <Row title="Redo scenes" sub="Pictures and cartoon clips, one by one" onClick={() => onOpen('scenes')} />}
         <Row title="Redo a step" sub="New pictures, re-cut, effects…" onClick={() => onOpen('redo')} />
       </List></Section>}
       <Section title="OTHER"><List>
@@ -144,12 +146,34 @@ export function ThumbPage({ id, initial, onBack, onChange, onToast }: { id: stri
     setChanging(true);
   };
   const options = Boolean(thumb.plan && changing && thumb.state !== 'writing');
+  // "From my photo" (owner, 2026-12-12): a photo from the phone; AI makes it in the cover style, or it is used as it is.
+  const [mine, setMine] = useState(false);
+  const [minePhoto, setMinePhoto] = useState<{ file: File; url: string } | null>(null);
+  const [restyle, setRestyle] = useState(true);
+  const [mineNote, setMineNote] = useState('');
+  const [sending, setSending] = useState('');
+  const [fromMine, setFromMine] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  useEffect(() => () => { if (minePhoto) URL.revokeObjectURL(minePhoto.url); }, [minePhoto]);
+  const choosePhoto = (files: FileList | null) => { const f = files?.[0]; if (f) setMinePhoto({ file: f, url: URL.createObjectURL(f) }); if (photoInput.current) photoInput.current.value = ''; };
+  const openMine = () => { setMine(!mine); setFresh(false); setPhoto(false); if (!mine && !minePhoto) window.setTimeout(() => photoInput.current?.click(), 0); };
+  const makeFromMine = async () => {
+    if (!minePhoto) return;
+    setSending('Uploading your photo…');
+    try {
+      const uploadId = await uploadFile(minePhoto.file);
+      setSending('Starting…');
+      const { thumbnail: next } = await api.stickThumbnailPhoto(id, uploadId, restyle, restyle ? mineNote.trim() || undefined : undefined);
+      setFromMine(true); setThumb({ ...next, frames }); setMine(false); setMinePhoto(null); setMineNote('');
+    } catch (err) { onToast(errorText(err)); }
+    setSending('');
+  };
   return <>
     <TopBar className="is-back"><Button icon="back" onClick={onBack}>More changes</Button></TopBar>
     <div className="ui-content">
       <Title title="Thumbnail" help="A separate image (it is not in the video): pick it as the cover when you post the reel." />
       {thumb.state === 'none' && <Button kind="primary" block onClick={write}>Make the thumbnail</Button>}
-      {thumb.state === 'writing' && <Notice><p><Spinner /> {thumb.step === 'photo' ? 'Making the photo from your video in the same style as your other covers… a minute or two.' : frames ? 'Writing the headline and checking the Malayalam (two AI passes), then the photo is made from your video… a minute or two.' : 'Writing the headline and checking the Malayalam (two AI passes), then Codex draws the side icons… a minute or two.'}</p></Notice>}
+      {thumb.state === 'writing' && <Notice><p><Spinner /> {thumb.step === 'photo' && fromMine ? `Making the cover from your photo${restyle ? ' in your cover style' : ''}… a minute or two.` : thumb.step === 'photo' ? 'Making the photo from your video in the same style as your other covers… a minute or two.' : frames ? 'Writing the headline and checking the Malayalam (two AI passes), then the photo is made from your video… a minute or two.' : 'Writing the headline and checking the Malayalam (two AI passes), then Codex draws the side icons… a minute or two.'}</p></Notice>}
       {thumb.error && thumb.state !== 'writing' && <Notice tone="error" action={!thumb.url ? <Button small kind="secondary" onClick={write}>Try again</Button> : undefined}>{thumb.error}</Notice>}
       {thumb.url && <img className={cx('ui-thumb', (options || setting) && 'is-dim')} src={`${thumb.url}?inline=1`} alt="Reel thumbnail" />}
       {thumb.url && thumb.state !== 'writing' && !options && <>
@@ -160,7 +184,25 @@ export function ThumbPage({ id, initial, onBack, onChange, onToast }: { id: stri
           {thumb.plan && <Button kind="secondary" onClick={startChange}>Change the headline</Button>}
           <Button kind="secondary" icon="sparkle" onClick={() => setFresh(!fresh)}>New thumbnail</Button>
           {frames && <Button kind="secondary" icon="camera" onClick={() => setPhoto(!photo)}>Another photo</Button>}
+          <Button kind="secondary" onClick={openMine}>From my photo</Button>
         </div>
+        <input ref={photoInput} type="file" accept="image/*" hidden onChange={(e) => choosePhoto(e.target.files)} />
+        {mine && <Section title="MAKE IT FROM MY PHOTO">
+          <div className="ui-covers" role="group" aria-label="Your photo">
+            {minePhoto && <button type="button" className="is-on" aria-pressed="true" aria-label="Your photo" onClick={() => photoInput.current?.click()}><img src={minePhoto.url} alt="" /></button>}
+            <button type="button" aria-label={minePhoto ? 'Pick another photo' : 'Pick a photo'} onClick={() => photoInput.current?.click()}><Icon name="plus" /></button>
+          </div>
+          <div className="ui-choice ui-choice-wrapped">
+            {([[true, 'In my cover style', 'AI re-makes it like your other covers; you stay the same.'], [false, 'Exactly as it is', 'Only the headline goes on top. It needs your face in it.']] as const).map(([value, title, help]) => (
+              <button key={title} type="button" className={cx(restyle === value && 'is-on')} aria-pressed={restyle === value} onClick={() => setRestyle(value)}>
+                <span><strong>{title}</strong><small>{help}</small></span><span className="ui-choice-mark" aria-hidden="true">{restyle === value && <Icon name="check" />}</span>
+              </button>))}
+          </div>
+          {restyle && <div className="ui-field"><textarea rows={2} value={mineNote} onChange={(e) => setMineNote(e.target.value)} aria-label="Anything to change"
+            placeholder="Anything to change? e.g. make the background the clinic (optional)" /></div>}
+          <Button kind="primary" block disabled={!minePhoto || Boolean(sending)} onClick={() => void makeFromMine()}>{sending || 'Make the thumbnail'}</Button>
+          <p className="ui-sheet-help">The headline stays · a minute or two.</p>
+        </Section>}
         {photo && frames && <Section title="MAKE THE PHOTO FROM">
           <div className="ui-frames">{frames.map((url, n) => (
             <button key={url} type="button" className={cx(thumb.frame === n && 'is-on')} aria-pressed={thumb.frame === n} aria-label={`Frame ${n + 1}`} onClick={() => reshoot(n)}><img src={url} alt="" loading="lazy" /></button>

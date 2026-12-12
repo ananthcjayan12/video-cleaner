@@ -3,6 +3,7 @@ import { api, type AutoJob, type Me, type StickThumb } from '../../api';
 import { clock, SaveFile, type ReelState } from '../ReelScreen';
 import { ActionBar, Button, Confirm, IconTile, List, Notice, Row, Sheet, Spinner, Title, Toggle, TopBar, cx } from '../ui/blocks';
 import { Icon, IgGlyph, YtGlyph } from '../ui/icons';
+import { BeatsPage } from './BeatsV2';
 import { FixSheet, RedoSheet, ScenesPage, type FixOpen } from './FixV2';
 import { GuideRow, GuideSheet, useGuide } from './GuideV2';
 import { FaceStyleSheet, MoreChanges, SpeedSheet, ThumbPage, type MoreOpen } from './MoreV2';
@@ -14,7 +15,7 @@ import { errorText, go } from './shared';
  * something. Everything else the old page showed at once (speed, redo, scenes, thumbnail, PDF, cost, delete) is one tap
  * deeper, under Fix something → More changes or ⋯. Same server calls as the old ReadyPanel.
  */
-type View = 'ready' | 'more' | 'scenes' | 'thumb';
+type View = 'ready' | 'more' | 'scenes' | 'thumb' | 'beats';
 type SheetName = '' | 'post' | 'fix' | 'cover' | 'guide' | 'speed' | 'redo' | 'face' | 'delete';
 
 export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
@@ -26,6 +27,7 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
   const [redoFrom, setRedoFrom] = useState<string | undefined>(undefined);
   const [fixText, setFixText] = useState(''); // kept when the Fix sheet is closed and opened again
   const [deleting, setDeleting] = useState(false);
+  const [beatsFrom, setBeatsFrom] = useState<'ready' | 'more'>('ready'); // Change pictures goes back where it was opened
   /** Something was started (a redo, a new cover): show it and keep checking. */
   const onJob = (next: AutoJob) => { reel.setJob(next); reel.watch(); };
   const posting = usePosting(id, project?.workspaceId, onToast, () => { void api.reelRow(id).then(reel.setProject).catch(() => undefined); onChanged(); });
@@ -52,6 +54,7 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
   const remakePackage = () => void api.remakePackage(id).then(onJob).catch((err) => onToast(errorText(err)));
   const open = (what: MoreOpen | FixOpen) => {
     if (what === 'scenes' || what === 'thumb') { setSheet(''); setView(what); return; }
+    if (what === 'beats') { setBeatsFrom(view === 'more' ? 'more' : 'ready'); setSheet(''); setView('beats'); return; }
     if (what === 'more') { setSheet(''); setView('more'); return; }
     if (what === 'newCover') { void cap.save().catch(() => undefined); go(`cover-${id}`); return; }
     if (what === 'shorter') { setRedoFrom('review'); setSheet('redo'); return; }
@@ -76,6 +79,7 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
   if (view === 'more') return <>
     <MoreChanges job={job} me={me} project={project} guide={guide} thumb={thumb} onBack={() => setView('ready')} onOpen={open} onPosted={(value) => void markPosted(value)} />{sheets}
   </>;
+  if (view === 'beats') return <><BeatsPage id={id} backLabel={beatsFrom === 'more' ? 'More changes' : 'Your reel'} onBack={() => setView(beatsFrom)} onJob={onJob} onToast={onToast} />{sheets}</>;
   if (view === 'scenes') return <><ScenesPage id={id} onBack={() => setView('more')} onJob={onJob} onToast={onToast} />{sheets}</>;
   if (view === 'thumb' && thumb) return <><ThumbPage id={id} initial={thumb} onBack={() => setView('more')} onChange={setThumb} onToast={onToast} />{sheets}</>;
 

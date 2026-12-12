@@ -321,6 +321,11 @@ export type ReelLook = { label: string; font: string; accent: string; onAccent: 
 export type CutawaySwitches = { pixar: { on: boolean; share: number }; stick: { on: boolean; maxScenes: number } };
 export type SceneAction = 'animate' | 'picture' | 'still' | 'remove' | 'restore';
 /** One made scene of a finished reel ("Redo scenes"). */
+/** "Change pictures" on a finished AI reel: one beat, what it shows now and what it can become. */
+export type BeatTo = 'ai' | 'own' | 'face';
+export type ReelBeat = { id: string; shows: 'stick' | 'ai' | 'own' | 'face' | 'split'; start: number; end: number; line: string; ownId?: string; can: BeatTo[] };
+export type OwnItem = { id: string; kind: 'image' | 'video'; name: string; seconds?: number };
+export type BeatChange = { id: string; to: BeatTo; note?: string; ownId?: string };
 export type ReelScene = { id: string; kind: 'cartoon' | 'stick' | 'picture'; start?: number; end?: number; line: string; state: 'clip' | 'still' | 'picture' | 'removed'; actions: SceneAction[] };
 export type ShareSetup = {
   account: { id: string; name: string }; key: { createdAt: string; lastUsedAt?: string } | null; shortcut: string | null;
@@ -525,6 +530,10 @@ export const api = {
   reelScenes: (id: string) => request<{ scenes: ReelScene[] }>(`/api/projects/${id}/auto/scenes`),
   reelFeedback: (id: string, comment: string) => request<FeedbackPlan>(`/api/projects/${id}/auto/feedback`, { method: 'POST', body: JSON.stringify({ comment }) }),
   applyFeedback: (id: string) => request<AutoJob>(`/api/projects/${id}/auto/feedback/apply`, { method: 'POST', body: '{}' }),
+  reelBeats: (id: string) => request<{ beats: ReelBeat[]; own: OwnItem[] }>(`/api/projects/${id}/auto/beats`),
+  addReelMedia: (id: string, uploadId: string) => request<{ item: OwnItem }>(`/api/projects/${id}/auto/own`, { method: 'POST', body: JSON.stringify({ uploadId }) }),
+  redoBeats: (id: string, changes: BeatChange[]) => request<AutoJob>(`/api/projects/${id}/auto/beats/redo`, { method: 'POST', body: JSON.stringify({ changes }) }),
+  stickThumbnailPhoto: (id: string, uploadId: string, restyle: boolean, note?: string) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail/photo`, { method: 'POST', body: JSON.stringify({ uploadId, restyle, note }) }),
   redoScenes: (id: string, changes: Array<{ id: string; action: SceneAction; note?: string }>) => request<AutoJob>(`/api/projects/${id}/auto/scenes/redo`, { method: 'POST', body: JSON.stringify({ changes }) }),
   /** brollShare (with "broll-plan"): percent of the reel as B-roll; 0 = the usual amount. */
   redoAuto: (id: string, from: string, brollShare?: number) => request<AutoJob>(`/api/projects/${id}/auto/redo`, { method: 'POST', body: JSON.stringify({ from, ...(brollShare !== undefined ? { brollShare } : {}) }) }),

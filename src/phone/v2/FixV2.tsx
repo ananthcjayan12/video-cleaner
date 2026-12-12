@@ -5,6 +5,7 @@ import { useVoiceNote } from '../DirectorNotes';
 import { actionLabel, canRedo, FEEDBACK_ACTION, FEEDBACK_STEP, REDO_STEPS, SCENE_KIND, sceneClock } from '../ReelScreen';
 import { ActionBar, Button, Chips, Empty, IconTile, List, Notice, Pill, Row, Sheet, Spinner, Title, TopBar, cx } from '../ui/blocks';
 import { Icon, type IconName } from '../ui/icons';
+import { isAiReel } from './BeatsV2';
 import { errorText, Loading } from './shared';
 
 /**
@@ -12,7 +13,7 @@ import { errorText, Loading } from './shared';
  * "Tell us what to change", "Redo scenes" and "Redo a step" cards; the ask, scenes and steps only for logins that had them
  * (owner, or an account with redo switched on). Only the parts that need it are made again.
  */
-export type FixOpen = 'caption' | 'newCover' | 'speed' | 'more' | 'shorter';
+export type FixOpen = 'caption' | 'newCover' | 'speed' | 'more' | 'shorter' | 'beats';
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -61,7 +62,8 @@ export function FixSheet({ id, job, me, text, onText, onClose, onOpen, onJob, on
   }
 
   const tiles: Array<{ icon: IconName; label: string; run: () => void } | false> = [
-    redo && { icon: 'image', label: 'Different pictures', run: () => add('Use different pictures.') },
+    // AI reels: change the pictures by hand, moment by moment (BeatsV2); other reels: say it in the note.
+    redo && (isAiReel(job) ? { icon: 'image', label: 'Change pictures', run: () => onOpen('beats') } : { icon: 'image', label: 'Different pictures', run: () => add('Use different pictures.') }),
     { icon: 'sparkle', label: 'New cover', run: () => onOpen('newCover') },
     redo && { icon: 'captions', label: 'Fix captions', run: () => add('Fix the captions.') },
     { icon: 'doc', label: 'Post caption', run: () => onOpen('caption') },

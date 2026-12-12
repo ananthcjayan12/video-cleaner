@@ -86,7 +86,9 @@ export type HybridSegment = { id: string; kind: HybridKind; mode?: HybridBrollMo
   realPerson?: string };
 export type HybridPlan = { beats: HybridBeat[]; segments: HybridSegment[]; stickBrief?: string;
   /** What the creator's rules came to (server/real-people.ts): the real names protected, and "no AI pictures at all". */
-  realNames?: string[] };
+  realNames?: string[];
+  /** "Change pictures" (hybrid-beat-edit.ts): only these beats are made in the next hybrid-make; cleared after it. */
+  remake?: string[] };
 /**
  * The creator's rules the code holds the director to (owner, 2026-12-11/12), not just asks for: `names` = real people
  * and institutions (doctors, clinics, hospitals, their pages; not places) that no AI picture may show.

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NO_REAL_PEOPLE } from './real-people.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -49,7 +50,8 @@ export function groupHybridPictures(segments: HybridSegment[]): HybridPictureJob
   for (let i = 0; i < small.length; i += 4) {
     const group = small.slice(i, i + 4);
     if (group.length === 1) jobs.push({ kind: 'single', id: group[0].id, seg: group[0] });
-    else jobs.push({ kind: 'sheet', id: `sheet-${Math.floor(i / 4) + 1}`, segs: group });
+    // The id names its pictures, so a sheet of other pictures (a later change) never reuses this one's file.
+    else jobs.push({ kind: 'sheet', id: `sheet-${Math.floor(i / 4) + 1}-${createHash('sha1').update(group.map((seg) => `${seg.id}:${seg.prompt}`).join('|')).digest('hex').slice(0, 6)}`, segs: group });
   }
   return jobs;
 }
@@ -81,7 +83,13 @@ export async function makeHybridPictures(options: {
   const have = async (file: string) => ((await fs.stat(file).catch(() => null))?.size ?? 0) > 10_000;
   // A picture already made for a segment (an earlier run) is kept.
   const todo: HybridSegment[] = [];
-  for (const seg of options.segments) { const own = path.join(out, `${seg.id}.png`); if (await have(own)) files.set(seg.id, own); else todo.push(seg); }
+  // Only beats that show a made picture: a beat changed to her own photo or the face must not get its old picture back.
+  for (const seg of options.segments.filter((item) => (item.kind === 'broll' || item.mode === 'split') && item.prompt)) {
+    const own = path.join(out, `${seg.id}.png`);
+    // "Change pictures" (hybrid-beat-edit.ts): the pictures already in the reel stay, only the changed beats are made.
+    const placed = seg.kind === 'talking' ? seg.picture : seg.kind === 'broll' ? seg.file : undefined;
+    if (await have(own)) files.set(seg.id, own); else if (placed && await have(placed)) files.set(seg.id, placed); else todo.push(seg);
+  }
   const jobs = groupHybridPictures(todo);
   if (!jobs.length) return files;
   const raw = (job: HybridPictureJob) => path.join(out, `${job.id}.png`);

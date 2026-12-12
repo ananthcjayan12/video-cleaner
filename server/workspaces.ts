@@ -202,6 +202,8 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
     || (/^\/auto\/(review|stop|package|speed|redo)$/.test(rest) && (method === 'POST' || (rest === '/auto/package' && method === 'PUT')))
     || (/^\/auto\/(feedback|feedback\/apply|scenes\/redo)$/.test(rest) && method === 'POST') // "Tell us what to change", "Redo scenes" (the server checks the account's redo switch)
     || (/^\/auto\/scenes(\/[a-z0-9-]+\/thumb)?$/i.test(rest) && method === 'GET')
+    || (/^\/auto\/(beats\/redo|own)$/.test(rest) && method === 'POST') // "Change pictures" (server/hybrid-beat-edit.ts)
+    || (/^\/auto\/(beats|beats\/[a-z0-9-]+\/thumb|own\/[a-z0-9-]+\/thumb)$/i.test(rest) && method === 'GET')
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
     || (rest === '/auto/review-audio' && method === 'GET') // "Hear the cut" on Check what stays
     || (/^\/(instagram|youtube)$/.test(rest) && (method === 'GET' || method === 'POST')) || (/^\/(instagram|youtube)\/cancel$/.test(rest) && method === 'POST')

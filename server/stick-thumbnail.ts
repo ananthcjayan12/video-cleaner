@@ -373,6 +373,20 @@ export function cameraPosePrompt(persona: ThumbPersona) {
     persona.frame ?? '',
   ].filter(Boolean).join('\n');
 }
+/**
+ * "From my photo" (owner, 2026-12-12): the cover photo made from a photo the creator picked, in the look of their
+ * other covers. Their request (optional) is followed; a photo with nobody in it gets the person from the reference photo.
+ */
+export function ownPhotoPosePrompt(persona: ThumbPersona, note?: string, withReference = false) {
+  return [
+    `Re-make the first attached photo (picked by ${persona.name} for the cover of their Instagram Reel) as a photorealistic cinematic portrait for the reel cover, vertical 9:16.`,
+    'KEEP EXACTLY from the attached photo: every person in it (same face shape, skin tone, hair, any bindi, glasses or beard), their clothes, pose, hands and expression. Do not beautify, slim, age or change anyone. Keep what the photo is about (the place, the objects that matter).',
+    withReference ? `If the first photo shows no person, put ${persona.name} from the second attached photo into it, naturally, facing the camera, chest up, in the lower half of the frame. Same face, exactly.` : '',
+    'CHANGE ONLY the photography: a soft key light, clean and fresh; background soft and a little darker than the face; natural colour, warm skin, rich blacks, no haze, no neon. Leave the top third calm and uncluttered: a headline goes there. No text, no logos, no watermarks.',
+    note ? `THE CREATOR ASKED: ${note}` : '',
+    persona.frame ?? '',
+  ].filter(Boolean).join('\n');
+}
 export const personaPoseDir = (persona: ThumbPersona) => path.join(os.homedir(), '.video-cleaner', 'stick-studio', 'poses', persona.id);
 
 const badgeLine = (persona: ThumbPersona) => persona.badgeRule ?? 'badge: always an empty string (no label on these thumbnails).';
