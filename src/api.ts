@@ -1,4 +1,5 @@
 import type { StickDraft, StickRender, StickTheme } from '../server/stick-reel';
+import type { MentorCard } from '../server/mentor-card';
 import type { NarrationJob, StickScript, StickStudioSettings } from '../server/stick-narration';
 import type { ReelSource, SourceJob } from '../server/stick-source';
 import type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
@@ -488,9 +489,9 @@ export const api = {
   /** Me → Share from Instagram: this login's share key for the account (the owner passes the account it is working in). */
   shareSetup: (account?: string) => request<ShareSetup>(`/api/share/setup${account ? `?as=${encodeURIComponent(account)}` : ''}`),
   makeShareKey: (account?: string) => request<{ key: string; createdAt: string }>(`/api/share/setup${account ? `?as=${encodeURIComponent(account)}` : ''}`, { method: 'POST' }),
-  readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string }> }>('/api/stick/ready-scripts'),
+  readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard }> }>('/api/stick/ready-scripts'),
   /** The same, plus shared reels still being written or that did not work (new design). */
-  readyScriptsWithShares: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; pending?: { state: 'waiting' | 'reading' | 'writing' | 'failed'; stage?: string; error?: string; retryAt?: string; from: 'reel' | 'idea'; retryUrl: string; notes?: string } }> }>('/api/stick/ready-scripts?shares=1'),
+  readyScriptsWithShares: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard; pending?: { state: 'waiting' | 'reading' | 'writing' | 'failed'; stage?: string; error?: string; retryAt?: string; from: 'reel' | 'idea'; retryUrl: string; notes?: string } }> }>('/api/stick/ready-scripts?shares=1'),
   removeShare: (id: string) => request<{ removed: boolean }>(`/api/stick/shares/${encodeURIComponent(id)}/remove`, { method: 'POST' }),
   removeReadyScript: (id: string) => request<{ removed: boolean }>(`/api/stick/ready-scripts/${id}`, { method: 'DELETE' }),
   saveStudio: (settings: Partial<StickStudioSettings>) => request<{ settings: StickStudioSettings }>('/api/stick/studio', { method: 'PUT', body: JSON.stringify(settings) }),

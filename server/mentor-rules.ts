@@ -52,7 +52,7 @@ export function mentorTokenMatches(expected: string, given: unknown): boolean {
 
 /** The brief for one planned reel, as the script writer gets it. */
 export type MentorReel = { hook?: string; topic?: string; format?: string; structure?: string; seconds?: number; trial?: boolean; metric?: string; why?: string; inspiration?: string;
-  first_frame?: string; on_screen_text?: string; cover?: string; series?: string; compliance?: string };
+  first_frame?: string; on_screen_text?: string; cover?: string; series?: string; compliance?: string; inspired_by?: string };
 export function mentorConcept(reel: MentorReel): string {
   const line = (label: string, value?: string) => (value?.trim() ? `${label}: ${value.trim()}` : '');
   return [

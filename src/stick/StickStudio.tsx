@@ -4,6 +4,7 @@ import { api, setStudioAccount, type ReelSource, type StickCaption, type StickPi
 import { chooseFiles, uploadAll } from '../device-files';
 import type { StickDraft, StickRender, StickTheme } from '../../server/stick-reel';
 import type { NarrationJob, StickScript, StickStudioSettings } from '../../server/stick-narration';
+import { mentorFacts, planDay, type MentorCard } from '../../server/mentor-card';
 import { PostPanel } from './PostPanel';
 import { SceneEditor } from './SceneEditor';
 import { StudioSettings } from './StudioSettings';
@@ -29,6 +30,8 @@ type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean;
   autoReel?: boolean;
   /** Opened from a "Script to check" (?ready=<id>): approving it takes it off that list. */
   readyId?: string;
+  /** Written by the Reels Mentor from its week plan: what it planned (day, why, first frame, adapted reel), shown above the script. */
+  mentor?: MentorCard;
   /** Picture cards over a blurred video of your face (owner, 2026-12-10: optional for Jithu and Ananthu). */
   faceBg?: boolean;
   /** Pictures full screen vs cards over the blurred face video (owner, 2026-12-10; AI reels default: mostly full screen). */
@@ -295,9 +298,10 @@ export function StickStudio() {
   const stopScript = () => { if (flow.scriptJobId) void api.cancelStudioJob('script', flow.scriptJobId).catch(() => undefined); setFlow({ scriptJobId: undefined }); if (!flow.script) show('write'); };
   const stopVoice = () => { if (flow.narrationJobId) void api.cancelStudioJob('narrate', flow.narrationJobId).catch(() => undefined); setNarration(null); setFlow({ narrationJobId: undefined, uploadId: undefined, voiceUrl: undefined }); show('script'); };
 
-  function openReady(item: { id: string; title: string; lines: string[]; myFace?: string }) {
+  function openReady(item: ReadyItem) {
     const seconds_ = flow.seconds; newReel();
-    setFlow({ seconds: seconds_, mode: 'idea', concept: item.title, script: { title: item.title, lines: item.lines }, readyId: item.id, ...(item.myFace ? { myFace: item.myFace } : {}) });
+    setFlow({ seconds: item.mentor?.seconds || seconds_, mode: 'idea', concept: item.mentor?.topic || item.title, script: { title: item.title, lines: item.lines }, readyId: item.id,
+      ...(item.myFace ? { myFace: item.myFace } : {}), ...(item.mentor ? { mentor: item.mentor } : {}) });
     // Kept in the list until it is approved (POST /api/stick/narrate with readyId), so going back loses nothing.
     show('script');
   }
@@ -458,6 +462,7 @@ export function StickStudio() {
           )}
           {flow.script && (
             <>
+              {flow.mentor && <MentorBrief card={flow.mentor} />}
               <section className="pr-card">
                 <label className="pr-field">Title<input value={flow.script.title} maxLength={80} onChange={(e) => setFlow({ script: { ...flow.script!, title: e.target.value } })} /></label>
                 <div className="st-lines">
@@ -830,14 +835,31 @@ function MyReels({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
+type ReadyItem = { id: string; title: string; lines: string[]; myFace?: string; mentor?: MentorCard };
+
+/** Above a mentor script: what the mentor planned, so the script can be checked against it (owner, 2026-12-12). */
+export function MentorBrief({ card }: { card: MentorCard }) {
+  const day = planDay(card.day); const facts = mentorFacts(card);
+  const rows: Array<[string, string | undefined]> = [['Why this reel', card.why], ['It should improve', card.metric], ['First frame', card.firstFrame], ['Text on screen', card.onScreenText], ['Series', card.series]];
+  return (
+    <section className="pr-card st-mentor" aria-label="From your mentor">
+      <span className="kind">From your mentor · {day.when === 'today' ? 'post today' : day.when === 'past' ? `was for ${day.label}` : `for ${day.label}`}</span>
+      {facts && <strong>{facts}</strong>}
+      <dl>{rows.filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      {card.adapts && <p className="adapts">Adapts a viral reel by @{card.adapts.creator}{card.adapts.times ? ` (${card.adapts.times}× their usual plays)` : ''}: the pattern, not its words.
+        {card.adapts.url && <> <a href={card.adapts.url} target="_blank" rel="noopener noreferrer">Watch it</a></>}</p>}
+    </section>
+  );
+}
+
 /** Scripts written outside the app (e.g. by Claude), waiting at the script step: tap to review, then make the voice. */
-function ReadyScripts({ onOpen }: { onOpen: (item: { id: string; title: string; lines: string[]; myFace?: string }) => void }) {
-  const [items, setItems] = useState<Array<{ id: string; title: string; lines: string[]; myFace?: string }>>([]);
+function ReadyScripts({ onOpen }: { onOpen: (item: ReadyItem) => void }) {
+  const [items, setItems] = useState<ReadyItem[]>([]);
   useEffect(() => { void api.readyScripts().then((r) => setItems(r.scripts)).catch(() => undefined); }, []);
   if (!items.length) return null;
   return (<>{items.map((item) => (
     <button key={item.id} type="button" className="st-choice" onClick={() => onOpen(item)}>
-      <span className="kind">Ready script{item.myFace ? ' · your face + your voice' : ''}</span>
+      <span className="kind">{item.mentor ? `From your mentor · ${planDay(item.mentor.day).label}` : 'Ready script'}{item.myFace ? ' · your face + your voice' : ''}</span>
       <strong>{item.title}</strong>
       <span>{item.lines.length} lines · tap to check the script, then make the voice.</span>
     </button>

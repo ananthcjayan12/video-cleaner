@@ -70,7 +70,8 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
   const faceAccount = faces?.find((f) => f.id === account)?.id;
   const plan = faceAccount ? plans?.[faceAccount] : undefined;
 
-  const scripts = useMemo(() => owner ? allScripts.filter((s) => !s.myFace || s.myFace === account) : allScripts, [allScripts, owner, account]);
+  // A mentor script belongs to one account (its plan's), with or without a face: shown on that account only.
+  const scripts = useMemo(() => owner ? allScripts.filter((s) => s.mentor ? (s.account ?? s.myFace) === account : !s.myFace || s.myFace === account) : allScripts, [allScripts, owner, account]);
   // The first 3 reels that need the user, plus the count of every group: Home, the Reels chips and the tab badge.
   // Refreshed every 5 s while a reel is being made or waits for the user (as the old app did), only this small page.
   const [summaryPoll, setSummaryPoll] = useState(0);

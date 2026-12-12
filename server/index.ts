@@ -15,6 +15,7 @@ import { fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs,
 import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retryTime, saveShare, shareFile, shareKeyFor, shareProblem, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
+import { mentorCard, type MentorCard } from './mentor-card.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
@@ -3895,7 +3896,9 @@ const scriptFromBody = (value: unknown): StickScript | undefined => {
 const readyScriptsDir = () => path.join(studioDir(), 'ready-scripts');
 type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; sharedBy?: string; source?: { url: string; platform: string; uploader: string };
   /** The instruction sent with the share (owner, 2026-12-11): it goes on to the reel's director, not only the script writer. */
-  notes?: string };
+  notes?: string;
+  /** Written by the Reels Mentor from its week plan (POST /api/mentor/script): shown in its own "From your mentor" list. */
+  mentor?: MentorCard };
 async function readyScripts(res: express.Response) {
   await hydrateProjects(); const user = userOf(res); const names = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
   const all = (await Promise.all(names.filter((name) => /^[\w-]{1,64}\.json$/.test(name)).map((name) => fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null))))
@@ -4135,7 +4138,8 @@ app.post('/api/mentor/script', route(async (req, res) => {
   const oldId = typeof req.body?.replaces === 'string' && /^mentor-[\w-]{1,56}$/.test(req.body.replaces) ? req.body.replaces : undefined;
   if (oldId) await fs.rm(path.join(readyScriptsDir(), `${oldId}.json`), { force: true });
   const ready = { id: `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(),
-    mentor: { day: String(req.body?.day ?? '').slice(0, 10), plan: String(req.body?.plan ?? '').slice(0, 40) } };
+    // what the mentor planned (day, format, why, the reel it adapts): shown with the script, apart from other scripts
+    mentor: mentorCard(req.body?.reel ?? {}, req.body?.day, req.body?.plan) };
   await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
   res.json({ id: ready.id, title: ready.title, lines: ready.lines, url: `/?mode=stick-reel&ready=${encodeURIComponent(ready.id)}` });
 }));

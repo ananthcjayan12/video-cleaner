@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ContentPlan, type Me, type PlanItem, type SocialDashboard, type VideoType, type Workspace } from '../../api';
 import { freshReady as freshAt, needsYou as needsAt, reelBucket, type ListedReel, type ReelCounts, type ReelGroup } from '../../../server/reel-list';
 import { Icon } from '../ui/icons';
-import { Avatar, Button, Confirm, IconTile, Media, Pill, Row, type PillStatus } from '../ui/blocks';
+import { Avatar, Button, Confirm, IconTile, List, Media, Pill, Row, Section, type PillStatus } from '../ui/blocks';
 import { cached, remember, shared } from './cache';
+import { byPlanDay, mentorFacts, planDay, type MentorCard } from '../../../server/mentor-card';
 
 /** Shared helpers of the v2 screens (redesign 2026-12). Data and routes are the old app's; only the look is new. */
 export const go = (hash: string) => { window.location.hash = hash; };
@@ -29,7 +30,40 @@ export function planInfo(account: string, plan: ContentPlan, videoTypes: VideoTy
 }
 
 export type SharePending = { state: 'waiting' | 'reading' | 'writing' | 'failed'; stage?: string; error?: string; retryAt?: string; from: 'reel' | 'idea'; retryUrl: string; notes?: string };
-export type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; pending?: SharePending };
+export type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard; pending?: SharePending };
+/** A script the Reels Mentor wrote from its week plan: listed apart, in posting order ("From your mentor"). */
+export const isMentor = (s: ReadyScript) => Boolean(s.mentor && !s.pending);
+export const mentorScripts = (scripts: ReadyScript[]) => byPlanDay(scripts.filter(isMentor));
+const READY_HREF = (id: string) => `/?mode=stick-reel&ready=${encodeURIComponent(id)}`;
+
+/** The planned day as a small calendar tile (SUN / 13); today's is filled, a day already gone is muted. */
+export function DayTile({ day }: { day: string }) {
+  const d = planDay(day);
+  return <span className={`ui-day-tile is-${d.when}`} aria-label={d.label}><small>{d.weekday || '–'}</small><b>{d.date || '?'}</b></span>;
+}
+/** One mentor script: its day, its hook, "Trial reel · format · 45 s", and when it is for. */
+export function MentorScriptRow({ s, trail }: { s: ReadyScript; trail?: React.ReactNode }) {
+  const card = s.mentor!; const d = planDay(card.day); const href = READY_HREF(s.id);
+  const pill = d.when === 'today' ? <Pill status="turn">For today</Pill> : d.when === 'past' ? <Pill status="draft">{`Was for ${d.label}`}</Pill> : <Pill status="script" />;
+  const facts = mentorFacts(card);
+  return <Row lead={<DayTile day={card.day} />} title={s.title} sub={facts || `${s.lines.length} lines`} pill={pill} href={href}
+    className={d.when === 'today' ? 'ui-row-wrap ui-row-today' : 'ui-row-wrap'} trail={trail ?? <Button kind="secondary" small href={href}>Check</Button>} />;
+}
+/**
+ * "From your mentor": the scripts of the mentor's week plan, on their own and in posting order, so they are never
+ * mixed up with scripts from shared reels or the content plan (owner, 2026-12-12). `limit` keeps Home short.
+ */
+export function MentorSection({ scripts, limit, action, trail }: { scripts: ReadyScript[]; limit?: number; action?: React.ReactNode; trail?: (s: ReadyScript) => React.ReactNode }) {
+  const list = mentorScripts(scripts);
+  if (!list.length) return null;
+  const shown = limit ? list.slice(0, limit) : list;
+  return <Section title={`From your mentor · ${list.length}`} action={action}>
+    <p className="ui-section-note">This week's plan, in posting order. Check each script, then make the reel.</p>
+    <List>{shown.map((s) => <MentorScriptRow key={s.id} s={s} trail={trail?.(s)} />)}</List>
+  </Section>;
+}
+/** Home's "See all" opens Reels on the Mentor chip. */
+export const MENTOR_FILTER_KEY = 'pr-reels-filter';
 /** A shared reel still being read and written (not yet something to check). */
 export const isWriting = (s: ReadyScript) => Boolean(s.pending && s.pending.state !== 'failed');
 /** Scripts and shares that need the user: scripts to check and shares that did not work. */

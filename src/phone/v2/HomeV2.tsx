@@ -4,7 +4,7 @@ import type { ListedReel, ReelCounts } from '../../../server/reel-list';
 import { compact } from '../SharePanel';
 import { firstSlot, postedAt, totals } from '../PostsPage';
 import { Button, Hero, HeroLinks, IconTile, List, MiniStat, Notice, Pill, Row, Section, Title } from '../ui/blocks';
-import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, useSocial, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval } from './shared';
+import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, useSocial, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval, go, isMentor, MentorSection, MENTOR_FILTER_KEY } from './shared';
 
 /**
  * Home (B1), and A6 for an account with no reels yet: the next topic as the one big action, then what needs the user,
@@ -63,6 +63,10 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
     </Hero>;
   }
 
+  // The mentor's scripts have their own section ("From your mentor"), so "Needs you" keeps the other scripts only.
+  const otherScripts = scripts.filter((s) => !isMentor(s));
+  const mentorCount = scripts.length - otherScripts.length;
+  const seeMentor = () => { try { window.sessionStorage.setItem(MENTOR_FILTER_KEY, 'mentor'); } catch { /* private mode */ } go('#reels'); };
   // Your turn and stopped reels first (the server sorts them so), then scripts to check, then reels to post.
   const reelRow = (p: ListedReel) => {
     const { group } = reelGroup(p); const href = reelHref(p);
@@ -73,10 +77,10 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
   const toPost = (needItems ?? []).filter((p) => reelGroup(p).group === 'ready');
   const needs: Array<{ key: string; row: React.ReactNode }> = [
     ...urgent.map(reelRow),
-    ...scripts.map((s) => ({ key: s.id, row: <ScriptRow s={s} onRemove={removal.ask} /> })),
+    ...otherScripts.map((s) => ({ key: s.id, row: <ScriptRow s={s} onRemove={removal.ask} /> })),
     ...toPost.map(reelRow),
   ];
-  const needsCount = (counts?.needs ?? 0) + scriptsNeeding(scripts);
+  const needsCount = (counts?.needs ?? 0) + scriptsNeeding(otherScripts);
   const making = counts?.making ? makingList.items ?? [] : [];
 
   const reach = week?.configured && (week.instagram || week.youtube) ? week : null;
@@ -95,6 +99,7 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
       <Title title={title} help={help} />
       {disabled && <Notice tone="warning">You've made all your reels for this month. New reels open on the 1st.</Notice>}
       {hero}
+      <MentorSection scripts={scripts} limit={3} action={mentorCount > 3 ? <Button onClick={seeMentor} iconAfter="chevron">{`See all ${mentorCount}`}</Button> : undefined} />
       {needs.length > 0 && <Section title={`NEEDS YOU · ${needsCount}`} action={needsCount > 3 ? <Button href="#reels" iconAfter="chevron">See all</Button> : undefined}>
         <List>{needs.slice(0, 3).map((item) => <React.Fragment key={item.key}>{item.row}</React.Fragment>)}</List>
       </Section>}

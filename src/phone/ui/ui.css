@@ -944,3 +944,13 @@ body:has(.prx) { background: #F5F7F6; }
 .prx .ui-covers button > svg { width: 20px; height: 20px; }
 .prx .ui-beat-clip { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; }
 .prx .ui-covers .ui-beat-clip svg { width: 10px; height: 10px; }
+
+/* "From your mentor" (2026-12-12): the mentor's week-plan scripts, apart from other scripts, in posting order. */
+.prx .ui-day-tile { flex: none; display: grid; place-items: center; align-content: center; gap: 1px; width: 40px; height: 40px; border-radius: var(--control); background: var(--indigo-soft); color: var(--indigo); line-height: 1; }
+.prx .ui-day-tile small { font-size: 10px; font-weight: 800; letter-spacing: .06em; }
+.prx .ui-day-tile b { font-size: var(--title); font-weight: 800; font-variant-numeric: tabular-nums; }
+.prx .ui-day-tile.is-today { background: var(--indigo); color: white; }
+.prx .ui-day-tile.is-past { background: var(--sunk); color: var(--muted); }
+.prx .ui-row-today { background: linear-gradient(90deg, var(--indigo-soft), transparent 70%); }
+.prx .ui-section-note { margin: calc(-1 * var(--s4)) 0 var(--s8); font-size: var(--caption); color: var(--muted); }
+.prx .ui-list-heading { margin: var(--s16) 0 var(--s8); font-size: var(--caption); line-height: 1.35; letter-spacing: .08em; text-transform: uppercase; font-weight: 800; color: var(--muted); }
