@@ -83,7 +83,9 @@ export type HybridSegment = { id: string; kind: HybridKind; mode?: HybridBrollMo
   /** Talking beats (AI face): the expression the face starts from. */
   mood?: HybridMood;
   /** Set when the director said this line is about a real, named person or clinic (server/real-people.ts). */
-  realPerson?: string };
+  realPerson?: string;
+  /** Picture beats: first and last word id they show (server/picture-library.ts keeps the picture for a later plan). */
+  wordIds?: string[] };
 export type HybridPlan = { beats: HybridBeat[]; segments: HybridSegment[]; stickBrief?: string;
   /** What the creator's rules came to (server/real-people.ts): the real names protected, and "no AI pictures at all". */
   realNames?: string[];
@@ -116,7 +118,7 @@ function cardRule(sw: HybridSwitches) {
     : `about ${pct}% of the pictures are "card" / "blur" (the picture floating over the creator's blurred video, so the speaker stays felt) and the rest "full" (a full-screen cutaway). Mix them through the reel, ${share <= 0.5 ? 'never two cards in a row' : 'at most two cards in a row'}; give "full" to the strongest, most visual moments and cards to personal, reassuring or explaining lines.`;
 }
 
-function buildDirectorPrompt(options: { words: Word[]; duration: number; switches: HybridSwitches; artDirection: string; field: string; notes?: string; rules: CreatorRules }) {
+function buildDirectorPrompt(options: { words: Word[]; duration: number; switches: HybridSwitches; artDirection: string; field: string; notes?: string; ready?: string; rules: CreatorRules }) {
   const { switches: sw, rules } = options;
   const own = sw.own ?? [];
   const allowed = [sw.talking.on && 'talking', sw.broll.on && 'broll', sw.stick.on && 'stick', own.length && 'own'].filter(Boolean).join(', ');
@@ -149,6 +151,7 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
     sw.talking.on && !sw.talking.real ? '- "mood" on each talking beat: the expression the face should have for that line, the way the creator would look saying it: "calm" (plain explaining, the default), "smile" (warm, friendly, reassuring, a greeting or the call to action), "serious" (a firm fact, a warning, a rule), "concerned" (a problem, pain, a worry the viewer has), "excited" (good news, a result, something easy or surprising). Every other beat: "none".' : '- "mood": always "none".',
     '- For stick beats and full-screen talking beats set mode to "none", prompt to "" and look to "none". Split talking beats and broll beats set look to photo or screenshot. "why" = a few words on why this visual fits.',
     options.notes ? 'Before you answer, check every beat against THE CREATOR\'S DIRECTIONS at the top.' : '',
+    options.ready ?? '',
     `ART DIRECTION FOR PICTURES: ${options.artDirection}`,
     `TRANSCRIPT (wordId@seconds:text):\n${lines}`,
   ].filter(Boolean).join('\n');
@@ -329,6 +332,8 @@ export function enforceCreatorRules(segments: HybridSegment[], words: Word[], sw
 export async function planHybridReel(options: {
   textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; words: Word[]; duration: number;
   switches: HybridSwitches; artDirection: string; field: string; notes?: string; onLine?: (line: string) => void;
+  /** Lines that already have a picture (server/picture-library.ts libraryForDirector). */
+  ready?: string;
 }): Promise<HybridPlan> {
   // Names the creator's note protects, read in code (server/real-people.ts); the director's own list is added below.
   const rules: CreatorRules = { names: protectedNames(options.notes ?? '') };

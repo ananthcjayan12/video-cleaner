@@ -15,8 +15,9 @@ import { errorText } from './shared';
  */
 export type MoreOpen = 'cover' | 'speed' | 'face' | 'thumb' | 'scenes' | 'beats' | 'redo' | 'guide' | 'delete';
 
-/** Owner: a camera reel can be edited again as face + pictures (not API reels, clip montages, or AI-face hybrids). */
-export const canFaceStyle = (job: AutoJob, me: Me | null) => me?.role === 'admin' && job.profile !== 'api' && !job.options?.montage
+/** A camera reel can be edited again as face + pictures (not API reels, clip montages, or AI-face hybrids): the owner,
+ *  and an account allowed to redo steps (what the server allows; owner, 2026-12-12: Dr. Athira's login did not see it). */
+export const canFaceStyle = (job: AutoJob, me: Me | null) => canRedo(me) && job.profile !== 'api' && !job.options?.montage
   && (!(job.options as { hybrid?: unknown } | undefined)?.hybrid || Boolean(job.options?.cameraFace));
 const speedText = (job: AutoJob) => job.speeding ? `Making ${job.speeding}x…` : (job.speed ?? 1) === 1 ? (job.builtSpeed ? `As made (${job.builtSpeed}x)` : 'Normal') : `${job.speed}x`;
 

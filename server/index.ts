@@ -30,6 +30,7 @@ import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, sti
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
+import { archivePlanPictures, libraryForDirector, pictureLibrary, reuseLibraryPictures } from './picture-library.js';
 import { addNode, computersView, configureHub, loadRegistry, machineInfo, NodeLostError, nodeInfo, nodeName, nodeRoutes, pool as renderPool, renderChoices, runOnNode, toReal, toVirtual, updateRegistry, type Roots } from './nodes.js';
 import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
@@ -2903,9 +2904,17 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     if (switches.own?.length) note('Gemini is reading the script and watching your photos and clips…');
     const own = switches.own?.length ? await prepareOwnMedia({ own: switches.own, words, ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: geminiModel, dir, onLine: note }) : undefined;
     const planned = own ? { ...switches, own } : switches;
+    // Pictures already made for this reel (its B-roll, earlier plans' pictures) are reused, not drawn again
+    // (owner, 2026-12-12; server/picture-library.ts). The old plan's pictures go into the library first.
+    const archived = await archivePlanPictures(project.workDir, dir, words);
+    const library = switches.broll.on ? await pictureLibrary(project.workDir) : [];
+    if (archived || library.length) note(`${library.length} picture${library.length === 1 ? '' : 's'} already made for this reel${archived ? ` (${archived} from the last plan)` : ''}`);
     note('The director is choosing face, pictures and stick scenes…');
     plan = await planHybridReel({ textConfig: settings, choice: stepText(settings, 'hybrid-plan'), workDir: dir, words, duration, switches: planned, artDirection: pack.artDirection, field: pack.label, onLine: note,
-      notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined });
+      notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined, ready: libraryForDirector(library, words, project.transcript!.words) || undefined });
+    const reused = reuseLibraryPictures(plan.segments, words, library, project.transcript!.words);
+    await saveHybridPlan(dir, plan);
+    if (reused) console.log(`[reel ${project.id}] ${reused} pictures reused from the reel's library`);
     const longClips = (own ?? []).filter((m) => m.kind === 'video' && (m.seconds ?? 0) > LONG_CLIP);
     if (longClips.length) {
       // A clip Gemini could not cut: it picks the seconds of it that show what is said (owner, 2026-12-03).
@@ -2914,7 +2923,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
       await saveHybridPlan(dir, plan);
     }
     const count = (kind: string) => plan!.segments.filter((seg) => seg.kind === kind).length;
-    note(`${plan.segments.length} beats · ${count('talking')} face · ${count('broll')} pictures · ${count('stick')} stick${switches.own?.length ? ` · ${count('own')} your own` : ''}`);
+    note(`${plan.segments.length} beats · ${count('talking')} face · ${count('broll')} pictures${reused ? ` (${reused} reused)` : ''} · ${count('stick')} stick${switches.own?.length ? ` · ${count('own')} your own` : ''}`);
   }, async () => { plan = await loadHybridPlan(dir); });
   await stage('hybrid-make', async (note) => {
     plan = plan ?? await loadHybridPlan(dir); if (!plan) throw new Error('No director plan.');
@@ -3876,6 +3885,8 @@ async function makeReelPackage(project: Project, job: AutoJob, notes?: string) {
     const choice = stepText(settings, 'package');
     const raw = await generateStructuredText({ choice, config: settings, workDir: project.workDir, prompt: buildPackagePrompt(edited.words.map((word) => word.text).join(' '), smalls, notes, packWriterNotes(await projectPack(project))), schema: PACKAGE_SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-package', images: smalls });
     Object.assign(job.package, cleanPackage(raw), { frames: smalls.map((_, n) => frameUrl(project, n)) });
+    // Same talk as before (face + pictures redo): keep its post caption and cover text, only the frame is new.
+    if (job.keepPackageText?.caption) { Object.assign(job.package, job.keepPackageText); job.keepPackageText = undefined; }
     if (job.options.thumbnail !== false) { await reelCoverReady(project, job); await renderPackageThumbnail(project, job.package, { preferCover: true }); }
     job.package.state = 'ready';
   } catch (error) {
@@ -5698,7 +5709,8 @@ app.post('/api/projects/:id/auto/beats/redo', route(async (req, res) => {
   const names = [...new Set([...protectedNames(directorNotesPrompt(await loadDirectorNotes(project.workDir))), ...(plan.realNames ?? [])])];
   const result = applyBeatChanges(plan, changes, own, { words, dir, names });
   if (!result.done.length) return void res.status(400).json({ error: 'Pick at least one moment and what it should show.' });
-  await Promise.all(result.remove.map((file) => fs.rm(file, { force: true })));
+  // Only the beats' own made files: a reused library picture (the camera B-roll, picture-library/) is never deleted.
+  await Promise.all(result.remove.filter((file) => path.resolve(file).startsWith(path.resolve(dir) + path.sep)).map((file) => fs.rm(file, { force: true })));
   plan.remake = result.done.map((c) => c.id);
   await saveHybridPlan(dir, plan);
   if (!resetStages(job, ['hybrid-make', 'edit', ...(result.kinds ? ['motion' as const] : []), 'compose'])) return void res.status(400).json({ error: 'This reel has nothing to remake.' });
@@ -5765,9 +5777,11 @@ app.post('/api/projects/:id/auto/face-style', route(async (req, res) => {
     else if (again.has(id) && !(id === 'captions' && !job.options.captions)) Object.assign(item, { state: 'pending', detail: undefined, seconds: undefined });
   }
   const order = AUTO_STAGES.map(([id]) => id); job.stages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  // A new director plan: never reuse an earlier plan's face clips or pictures (their beat ids repeat).
-  for (const name of ['hybrid-plan.json', 'hybrid-talking', 'hybrid-broll', 'hybrid-parts', 'hybrid-stick.mp4', 'hybrid-stick.json']) await fs.rm(path.join(project.workDir, 'auto', name), { recursive: true, force: true });
-  Object.assign(job, { state: 'running', error: undefined, stopRequested: undefined, package: undefined });
+  // A new director plan: never reuse an earlier plan's face clips (their beat ids repeat). Its pictures are not deleted:
+  // the director step files them in the reel's picture library and reuses them (server/picture-library.ts).
+  for (const name of ['hybrid-talking', 'hybrid-parts', 'hybrid-stick.mp4', 'hybrid-stick.json']) await fs.rm(path.join(project.workDir, 'auto', name), { recursive: true, force: true });
+  const text = job.package?.caption ? { caption: job.package.caption, hashtags: job.package.hashtags, lines: job.package.lines, label: job.package.label, badges: job.package.badges } : undefined;
+  Object.assign(job, { state: 'running', error: undefined, stopRequested: undefined, package: undefined, keepPackageText: text });
   await persistAutoJob(project, job);
   startAutoRun(project, job, await projectUsageContext(project));
   console.log(`[reel ${project.id}] re-edit as face + pictures`);

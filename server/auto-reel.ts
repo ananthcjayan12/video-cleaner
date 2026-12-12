@@ -44,6 +44,9 @@ export type AutoJob = {
   options: AutoOptions; stopRequested?: boolean;
   /** Thumbnail and Instagram post caption, made after the reel (and remade from the review screen). */
   package?: ReelPackage;
+  /** A redo that keeps the talk (face + pictures): the next package keeps this post caption, hashtags and cover text and
+   *  only picks a new cover frame (owner, 2026-12-12: same talk, same text). */
+  keepPackageText?: Pick<ReelPackage, 'caption' | 'hashtags' | 'lines' | 'label' | 'badges'>;
   /** Engines the reel ran on, and what it cost (shown to the owner only). */
   profile?: import('./usage.js').EngineProfile; cost?: import('./usage.js').UsageSummary;
   /** The computer the last render step ran on ('hub' or a node id), so the next one goes where the files already are. */
