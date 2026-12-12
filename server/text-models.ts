@@ -285,8 +285,32 @@ export async function generateStructuredText(options: StructuredOptions): Promis
     return out;
   }
 }
+/* ---------- "Claude via API": every Claude CLI call goes to the Claude API instead ---------- */
+/**
+ * One switch in the orchestration console. While on (and a Claude API key is set), any text request that would spawn
+ * the Claude CLI runs on the Claude API with the same model and effort, wherever in the app it was asked for.
+ * Browser steps (Claude driving ChatGPT or Flow in Chrome) still need the CLI.
+ */
+let claudeViaApi = false;
+export function setClaudeViaApi(on: boolean) { claudeViaApi = on; }
+export function isClaudeViaApi() { return claudeViaApi; }
+/** CLI aliases (and an empty model) mapped to full Claude API model ids. */
+export function claudeApiModel(model?: string): string {
+  const id = (model ?? '').trim().toLowerCase();
+  if (!id || id === 'opus') return DEFAULT_ANTHROPIC_MODEL;
+  if (id === 'sonnet') return 'claude-sonnet-5-5';
+  if (id === 'haiku') return 'claude-haiku-5-5';
+  return model!.trim();
+}
+/** A Claude CLI choice turned into its Claude API twin while the switch is on; anything else unchanged. */
+export function viaApi(choice: TextModelChoice, config: TextModelConfig): TextModelChoice {
+  if (!claudeViaApi || choice.provider !== 'claude-cli' || !config.anthropicApiKey) return choice;
+  return { ...choice, provider: 'anthropic', model: claudeApiModel(choice.model) };
+}
+
 async function generateStructuredOnce(options: StructuredOptions): Promise<unknown> {
-  const { choice, config, workDir, schema, prompt } = options;
+  const { config, workDir, schema, prompt } = options;
+  const choice = viaApi(options.choice, config);
   assertTextEngineAllowed(choice.provider);
   const model = choice.model.trim();
   const images = options.images ?? [];
@@ -372,7 +396,7 @@ async function generateStructuredOnce(options: StructuredOptions): Promise<unkno
       throw new Error(`${message}${logPath ? ` Diagnostic log: ${logPath}` : ''}`);
     }
   }
-  if (choice.provider === 'anthropic') return generateWithAnthropic({ ...options, model: model || DEFAULT_ANTHROPIC_MODEL, jsonPrompt, images });
+  if (choice.provider === 'anthropic') return generateWithAnthropic({ ...options, choice, model: claudeApiModel(model), jsonPrompt, images });
   if (!model) throw new Error('Choose a model for ' + choice.provider + ' text generation.');
   if (choice.provider === 'openai') {
     if (!config.openAiApiKey) throw new Error('OpenAI API key is missing.');
@@ -417,7 +441,7 @@ const CLAUDE_IMAGE_TYPES: Record<string, 'image/png' | 'image/jpeg' | 'image/web
  */
 async function generateWithAnthropic(options: {
   choice: TextModelChoice; config: TextModelConfig; workDir: string; schema: Record<string, unknown>; outputName: string;
-  model: string; jsonPrompt: string; images: string[]; signal?: AbortSignal;
+  model: string; jsonPrompt: string; images: string[]; signal?: AbortSignal; web?: boolean;
 }): Promise<unknown> {
   if (!options.config.anthropicApiKey) throw new Error('Claude API key is missing (Settings → Claude API key).');
   const client = new Anthropic({ apiKey: options.config.anthropicApiKey });
@@ -429,25 +453,51 @@ async function generateWithAnthropic(options: {
     }))),
     { type: 'text', text: options.jsonPrompt },
   ];
-  const request = (withSchema: boolean) => client.beta.messages.stream({
-    model: options.model, max_tokens: 32000,
-    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-    output_config: withSchema ? { effort, format: { type: 'json_schema', schema: options.schema } } : { effort },
-    messages: [{ role: 'user', content }],
-  }, { signal: options.signal }).finalMessage();
-  let message: Anthropic.Beta.BetaMessage;
-  try { message = await request(true); }
+  // Steps that may look things up (e.g. the PDF guide checking app menus) get the server-side web tools, like the CLI's WebSearch/WebFetch.
+  // Haiku takes only the basic web tool versions; the other current models take the 2026 ones with filtering.
+  const basicWeb = /haiku/i.test(options.model);
+  const webTools: Anthropic.Beta.BetaToolUnion[] = [
+    { type: basicWeb ? 'web_search_20250305' : 'web_search_20260209', name: 'web_search', max_uses: 5 } as Anthropic.Beta.BetaToolUnion,
+    { type: basicWeb ? 'web_fetch_20250910' : 'web_fetch_20260209', name: 'web_fetch', max_uses: 5 } as Anthropic.Beta.BetaToolUnion,
+  ];
+  const request = async (withSchema: boolean, withWeb: boolean) => {
+    const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content }];
+    const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    for (let turn = 0; ; turn += 1) {
+      const message = await client.beta.messages.stream({
+        model: options.model, max_tokens: 32000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: withSchema ? { effort, format: { type: 'json_schema', schema: options.schema } } : { effort },
+        ...(withWeb ? { tools: webTools } : {}),
+        messages,
+      }, { signal: options.signal }).finalMessage();
+      totals.input += message.usage.input_tokens; totals.output += message.usage.output_tokens;
+      totals.cacheRead += message.usage.cache_read_input_tokens ?? 0; totals.cacheWrite += message.usage.cache_creation_input_tokens ?? 0;
+      // A long web lookup can pause the turn; send it back as-is to let Claude carry on.
+      if (message.stop_reason !== 'pause_turn' || turn >= 4) return { message, totals };
+      messages.push({ role: 'assistant', content: message.content as Anthropic.Beta.BetaContentBlockParam[] });
+    }
+  };
+  let result: Awaited<ReturnType<typeof request>>;
+  let withWeb = Boolean(options.web);
+  try { result = await request(true, withWeb); }
   catch (error) {
-    // Some task schemas use JSON-schema features structured outputs does not accept; the prompt already carries the schema.
-    if (!(error instanceof Anthropic.BadRequestError) || !/schema|format/i.test(error.message)) throw error;
-    message = await request(false);
+    if (!(error instanceof Anthropic.BadRequestError)) throw error;
+    // Some task schemas use JSON-schema features structured outputs does not accept, or do not mix with the web tools;
+    // the prompt already carries the schema, so try without the strict format, then without the web tools.
+    if (/schema|format|tool/i.test(error.message)) {
+      try { result = await request(false, withWeb); }
+      catch (second) { if (!withWeb || !(second instanceof Anthropic.BadRequestError)) throw second; withWeb = false; result = await request(false, false); }
+    } else throw error;
   }
-  const usage = message.usage;
-  await recordUsage({ kind: 'text', provider: 'anthropic', model: message.model || options.model, inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, cacheReadTokens: usage.cache_read_input_tokens ?? 0, cacheWriteTokens: usage.cache_creation_input_tokens ?? 0 });
+  const { message, totals } = result;
+  await recordUsage({ kind: 'text', provider: 'anthropic', model: message.model || options.model, inputTokens: totals.input, outputTokens: totals.output, cacheReadTokens: totals.cacheRead, cacheWriteTokens: totals.cacheWrite });
   if (message.stop_reason === 'refusal') throw new Error('Claude declined this request. Edit the transcript or notes and try again.');
   if (message.stop_reason === 'max_tokens') throw new Error('Claude ran out of room before finishing the answer.');
-  const text = message.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('');
-  const parsed = parseModelJson(text);
+  // With web tools the answer can follow search results; the JSON is in the last text blocks.
+  const texts = message.content.flatMap((block) => block.type === 'text' ? [block.text] : []);
+  let parsed: unknown;
+  try { parsed = parseModelJson(texts.join('')); } catch (error) { if (texts.length < 2) throw error; parsed = parseModelJson(texts[texts.length - 1]); }
   await fs.writeFile(path.join(options.workDir, options.outputName + '.json'), JSON.stringify(parsed, null, 2));
   return parsed;
 }

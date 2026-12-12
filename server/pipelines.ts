@@ -187,6 +187,24 @@ export function claudeFreeSetting(setting: StepSetting, off: ClaudeOff, provider
   if (backup && main && backup.provider === main.provider) backup = null;
   return { main, backup, swapped: main !== setting.main || backup !== setting.backup };
 }
+/* ---------- "Claude via API": every Claude CLI text step runs on the Claude API ---------- */
+export type ClaudeApi = { on: boolean; since?: number };
+const CLI_TO_API_MODEL: Record<string, string> = { '': 'claude-opus-5-5', opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' };
+/** One engine moved from the Claude CLI to the Claude API (same model, same effort) when the switch is on. */
+export function claudeCliToApi(engine: StepEngine, on: boolean, providers: string[]): StepEngine {
+  if (!on || engine.provider !== 'claude-cli' || !providers.includes('anthropic')) return engine;
+  const model = engine.model?.trim() ?? '';
+  return { ...engine, provider: 'anthropic', model: CLI_TO_API_MODEL[model.toLowerCase()] ?? model };
+}
+/** A step's main + backup with the API switch applied; a backup that lands on the main's engine is dropped. */
+export function claudeApiSetting(setting: StepSetting, on: boolean, providers: string[]): StepSetting & { swapped: boolean } {
+  if (!on) return { ...setting, swapped: false };
+  const main = setting.main ? claudeCliToApi(setting.main, on, providers) : setting.main;
+  let backup = setting.backup ? claudeCliToApi(setting.backup, on, providers) : setting.backup;
+  if (backup && main && backup.provider === main.provider && backup.model === main.model) backup = null;
+  return { main, backup, swapped: main !== setting.main || backup !== setting.backup };
+}
+
 /** Whether a step still needs Claude with the switch on (Flow, or a Claude step that offers no Codex engine). */
 export function stillNeedsClaude(main: StepEngine | null | undefined, providers: string[]) {
   return Boolean(main && CLAUDE_PLAN_PROVIDERS.has(main.provider) && !(CLAUDE_TO_CODEX[main.provider] && providers.includes(CLAUDE_TO_CODEX[main.provider])));

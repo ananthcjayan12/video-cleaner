@@ -6,7 +6,7 @@ import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './p
 import { ensureTalkPhoto, talkPhotoPath, talkPhotoPersona } from './talk-photo.js';
 import { ANANTHU, POOJA, availablePoses, CAMERA_POSE, cameraPoseChoice, cameraPosePrompt, ownPhotoPosePrompt, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
-import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
+import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, claudeApiSetting, claudeCliToApi, type ClaudeApi, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
@@ -95,7 +95,7 @@ import { ensurePresenterMatte, mattingSystemStatus, presenterMatteStatus, resolv
 import { exportProjectZip, normalizeProjectExportOptions } from './project-export.js';
 import { buildEditorRender } from './editor-render.js';
 import { formatMetaFinding, metaTextGuidelinesPrompt, scanMetaText } from './meta-guidelines.js';
-import { availableAgyModels, availableCodexModels, DEFAULT_ANTHROPIC_MODEL, generateStructuredText, listProviderModels, type ModelKind, TEXT_PROVIDERS, type TextModelChoice, type TextProvider } from './text-models.js';
+import { availableAgyModels, availableCodexModels, DEFAULT_ANTHROPIC_MODEL, generateStructuredText, listProviderModels, setClaudeViaApi, type ModelKind, TEXT_PROVIDERS, type TextModelChoice, type TextProvider } from './text-models.js';
 import { findClaims } from './claims.js';
 import { addReelSound, mixReelSound, reelSoundPlan, scaleSoundPlan, soundPlanPath, type ReelSoundCue, type ReelSoundPlan } from './reel-sound.js';
 import { loadReelMotion, pdfWindow, planReelMotion, timeTheMotion, type HybridVisual } from './reel-motion.js';
@@ -167,6 +167,8 @@ type LocalSettings = {
   steps?: Record<string, StepSetting>;
   /** "Claude is out" switch: every Claude step on this computer runs on Codex until it is switched off (server/pipelines.ts). */
   claudeOff?: ClaudeOff;
+  /** "Claude via API" switch: every Claude CLI text call runs on the Claude API key instead (server/text-models.ts). */
+  claudeApi?: ClaudeApi;
   /** Clean every auto reel's voice with DeepFilterNet (free, local). On unless set to false. */
   voiceIsolation?: boolean;
   /** Online sound effects (Openverse foley like "cash register bell", cached in assets/sfx-cache) in every reel's mix. On unless set to false. */
@@ -352,6 +354,7 @@ async function loadSettings() {
       await saveSettings();
     }
   } catch { localSettings = {}; }
+  setClaudeViaApi(localSettings.claudeApi?.on === true);
   setCodexImageDefaults({ model: localSettings.codexImageModel, effort: localSettings.codexImageEffort });
   configureModalPool(modalAccounts);
   await modalAccounts.recover().catch((error) => console.error('[modal] recover:', error));
@@ -477,6 +480,14 @@ function picturesEngine(settings: Awaited<ReturnType<typeof resolvedSettings>>) 
   if (off.on && settings.picturesProvider === 'claude') return { provider: 'codex' as const, model: off.model, effort: settings.picturesEffort === 'max' ? 'xhigh' : settings.picturesEffort || undefined, claudeBin: settings.claudeBin, codexBin: settings.codexBin };
   return { provider: settings.picturesProvider, model: settings.picturesModel || undefined, effort: settings.picturesEffort || undefined, claudeBin: settings.claudeBin, codexBin: settings.codexBin };
 }
+/** The "Claude via API" switch; it only counts once a Claude API key is set. */
+function claudeApiOn(settings?: { anthropicApiKey?: string }) { return localSettings.claudeApi?.on === true && Boolean(settings ? settings.anthropicApiKey : (localSettings.anthropicApiKey || process.env.ANTHROPIC_API_KEY)); }
+/** Saved engines with both switches applied: Claude CLI → Claude API first, then "Claude is out" on what still uses the Claude plan. */
+function liveSetting(saved: StepSetting, providers: string[]) {
+  const api = claudeApiSetting(saved, claudeApiOn(), providers);
+  const off = claudeFreeSetting(api, claudeOff(), providers);
+  return { main: off.main, backup: off.backup, swapped: api.swapped || off.swapped };
+}
 /** The "Claude is out" switch as it stands now. */
 function claudeOff(): ClaudeOff { const off = localSettings.claudeOff; return off?.on ? { on: true, model: off.model || CODEX_STAND_IN_MODEL, since: off.since } : { on: false, model: '' }; }
 const TEXT_STEP_PROVIDERS = [...TEXT_PROVIDERS] as string[];
@@ -490,19 +501,19 @@ function savedStepText(settings: Settings, id: string): StepSetting {
 /** One step's text engine, with the "Claude is out" switch applied. API profile (customers) is unchanged. */
 function stepText(settings: Settings, id: string, profile: EngineProfile = currentProfile()): TextModelChoice {
   if (profile === 'api') return { ...textEngines(settings, profile)[stepById(id)?.legacy ?? 'planning'], step: id };
-  const set = claudeFreeSetting(savedStepText(settings, id), claudeOff(), stepById(id)?.providers ?? TEXT_STEP_PROVIDERS);
+  const set = liveSetting(savedStepText(settings, id), stepById(id)?.providers ?? TEXT_STEP_PROVIDERS);
   const pick = (e?: StepEngine | null): TextModelChoice | undefined => e?.provider ? { provider: textProviderValue(e.provider), model: e.model ?? '', effort: e.effort || undefined } : undefined;
   return { ...pick(set.main)!, step: id, backup: pick(set.backup) };
 }
 /** A text engine picked outside the console (the desktop editor's own planner choice), with the switch applied. */
 function claudeFreeText(provider: TextProvider, model: string): { planningProvider: TextProvider; planningModel: string } {
-  const swapped = swapClaude({ provider, model }, claudeOff(), TEXT_STEP_PROVIDERS);
+  const swapped = swapClaude(claudeCliToApi({ provider, model }, claudeApiOn(), TEXT_STEP_PROVIDERS), claudeOff(), TEXT_STEP_PROVIDERS);
   return { planningProvider: textProviderValue(swapped.provider), planningModel: swapped.model };
 }
 /** A picture or video step as saved (own setting, else today's default). No "Claude is out" switch. */
 function savedStepSetting(id: string): StepSetting { const own = localSettings.steps?.[id]; const def = STEP_DEFAULTS[id] ?? {}; return { main: own?.main?.provider ? own.main : def.main, backup: own && 'backup' in own ? own.backup : def.backup }; }
 /** A picture or video step as it runs now: saved setting with the "Claude is out" switch applied. */
-function stepSetting(id: string): StepSetting { const { main, backup } = claudeFreeSetting(savedStepSetting(id), claudeOff(), stepById(id)?.providers ?? []); return { main, backup }; }
+function stepSetting(id: string): StepSetting { const { main, backup } = liveSetting(savedStepSetting(id), stepById(id)?.providers ?? []); return { main, backup }; }
 /** A picture step: which maker goes first, the Codex model, and who drives ChatGPT in Chrome. Spread into generateImagesCodexFirst. */
 function imageRoute(settings: Settings, id: string) {
   const { main, backup } = stepSetting(id);
@@ -1272,7 +1283,7 @@ function stepView(settings: Settings, step: (typeof STEPS)[number], health: Reco
   if (step.kind === 'text') saved = savedStepText(settings, step.id);
   else if (step.id === 'stt') saved = { main: { provider: settings.sttProvider, model: settings.sttProvider === 'gemini' ? settings.geminiSttModel : 'scribe_v2' } };
   else if (step.providers.length) saved = savedStepSetting(step.id);
-  const off = claudeOff(); const live = claudeFreeSetting(saved, off, step.providers);
+  const live = liveSetting(saved, step.providers);
   return {
     ...step, main: live.main ?? null, backup: live.backup ?? null, own, health: health[step.id] ?? null, state: healthState(health[step.id]),
     /** What the owner saved, when the "Claude is out" switch changed it. */
@@ -1298,11 +1309,22 @@ function claudeOffView(settings: Settings, health: Record<string, import('./pipe
   }
   return { on: off.on, model: standIn, since: off.since ?? null, swappable, stays, lastClaudeError };
 }
+/** The API switch plus what it touches: text steps that move from the Claude CLI to the API, and Claude steps that cannot (browser driving). */
+function claudeApiView(settings: Settings) {
+  const moves: string[] = []; const stays: string[] = [];
+  for (const step of STEPS) {
+    const saved = step.kind === 'text' ? savedStepText(settings, step.id) : step.providers.length && step.id !== 'stt' ? savedStepSetting(step.id) : null;
+    if (!saved) continue;
+    if (claudeApiSetting(saved, true, step.providers).swapped) moves.push(step.id);
+    else if (saved.main && CLAUDE_PLAN_PROVIDERS.has(saved.main.provider)) stays.push(step.id);
+  }
+  return { on: localSettings.claudeApi?.on === true, since: localSettings.claudeApi?.since ?? null, keySet: Boolean(settings.anthropicApiKey), moves, stays };
+}
 app.get('/api/orchestration', route(async (_req, res) => {
   requireAdmin(res);
   const [settings, health, status] = await Promise.all([resolvedSettings(), loadStepHealth(), systemStatus()]);
   res.json({
-    pipelines: PIPELINES, steps: STEPS.map((step) => stepView(settings, step, health)), claudeOff: claudeOffView(settings, health), providers: PROVIDER_INFO, flowModels: FLOW_MODELS.map((id) => ({ id, label: id, facts: modelFacts(id) })),
+    pipelines: PIPELINES, steps: STEPS.map((step) => stepView(settings, step, health)), claudeOff: claudeOffView(settings, health), claudeApi: claudeApiView(settings), providers: PROVIDER_INFO, flowModels: FLOW_MODELS.map((id) => ({ id, label: id, facts: modelFacts(id) })),
     ready: { 'claude-cli': status.claude.authenticated, 'codex-cli': status.codex.authenticated, 'agy-cli': status.agy?.installed ?? false, anthropic: Boolean(settings.anthropicApiKey), openai: Boolean(settings.openAiApiKey), gemini: Boolean(settings.geminiApiKey), elevenlabs: Boolean(settings.elevenLabsApiKey), 'codex-imagegen': status.codex.authenticated, 'chatgpt-claude': status.claude.authenticated, 'chatgpt-codex': status.codex.authenticated, flow: status.claude.authenticated },
     customers: { provider: 'anthropic', model: settings.apiTextModel, effort: settings.apiEffort },
     codexImage: { model: settings.codexImageModel, effort: settings.codexImageEffort },
@@ -1364,6 +1386,17 @@ app.put('/api/orchestration/claude-off', route(async (req, res) => {
   await saveSettings();
   const [settings, health] = await Promise.all([resolvedSettings(), loadStepHealth()]);
   res.json({ claudeOff: claudeOffView(settings, health), steps: STEPS.map((step) => stepView(settings, step, health)) });
+}));
+/** "Claude via API": on runs every Claude CLI text call on the Claude API key; off goes back to the CLI. */
+app.put('/api/orchestration/claude-api', route(async (req, res) => {
+  requireAdmin(res);
+  const on = req.body?.on === true; const settings = await resolvedSettings();
+  if (on && !settings.anthropicApiKey) return void res.status(400).json({ error: 'Add a Claude API key first (AI engines → Claude API key).' });
+  localSettings.claudeApi = on ? { on: true, since: localSettings.claudeApi?.on ? localSettings.claudeApi.since : Date.now() } : { on: false };
+  setClaudeViaApi(on);
+  await saveSettings();
+  const health = await loadStepHealth();
+  res.json({ claudeApi: claudeApiView(settings), claudeOff: claudeOffView(settings, health), steps: STEPS.map((step) => stepView(settings, step, health)) });
 }));
 app.get('/api/models/codex', route(async (_req, res) => { const settings = await resolvedSettings(); res.json({ models: await availableCodexModels(settings.codexBin) }); }));
 app.get('/api/settings', route(async (_req, res) => { const status = await systemStatus(); res.json({ ...status, overrides: { postpilotUrl: localSettings.postpilotUrl ?? '', codexImageModel: localSettings.codexImageModel ?? '', codexImageEffort: localSettings.codexImageEffort ?? '', apiTextModel: localSettings.apiTextModel ?? '', apiEffort: localSettings.apiEffort ?? '', codexBin: localSettings.codexBin ?? '', claudeBin: localSettings.claudeBin ?? '', agyBin: localSettings.agyBin ?? '', sttProvider: localSettings.sttProvider ?? '', geminiSttModel: localSettings.geminiSttModel ?? '', cleanEffort: localSettings.cleanEffort ?? '', planningEffort: localSettings.planningEffort ?? '', picturesProvider: localSettings.picturesProvider ?? '', picturesModel: localSettings.picturesModel ?? '', picturesEffort: localSettings.picturesEffort ?? '', scriptProvider: localSettings.scriptProvider ?? '', scriptModel: localSettings.scriptModel ?? '', scriptEffort: localSettings.scriptEffort ?? '', cleanProvider: localSettings.cleanProvider ?? '', cleanModel: localSettings.cleanModel ?? '', planningProvider: localSettings.planningProvider ?? '', planningModel: localSettings.planningModel ?? '', codexModel: localSettings.codexModel ?? '', grokBin: localSettings.grokBin ?? '', gflowBin: localSettings.gflowBin ?? '', ffmpegBin: localSettings.ffmpegBin ?? '', ffprobeBin: localSettings.ffprobeBin ?? '', projectsDir: localSettings.projectsDir ?? '', imageProvider: localSettings.imageProvider ?? '', openAiImageModel: localSettings.openAiImageModel ?? '', geminiImageModel: localSettings.geminiImageModel ?? '', grokModel: localSettings.grokModel ?? '', grokVideoModel: localSettings.grokVideoModel ?? '', gflowProfile: localSettings.gflowProfile ?? '', gflowVideoModel: localSettings.gflowVideoModel ?? '', magnificVideoModel: localSettings.magnificVideoModel ?? '', magnificVideoEndpoint: localSettings.magnificVideoEndpoint ?? '' } }); }));

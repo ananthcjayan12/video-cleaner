@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, type ClaudeOffView, type ModelFacts, type Orchestration, type PipelineStepView, type StepEngine } from '../api';
+import { api, type ClaudeApiView, type ClaudeOffView, type ModelFacts, type Orchestration, type PipelineStepView, type StepEngine } from '../api';
 import './pipelines.css';
 
 /* Orchestration console: a phone-first map of every AI step in every reel pipeline. Tap a step to change its engine or backup. */
@@ -35,7 +35,7 @@ export function PipelinesPage({ toast }: { toast: (text: string) => void }) {
     <>
       <header className="oc-head"><div><h1>Pipelines</h1><p className="oc-muted pl-sub">Every AI step, the engine it runs on and its backup. Tap a step to change it.</p></div></header>
       <ControlPanel data={data} pipeline={pipeline} pipelineLabel={about?.label ?? pipeline}
-        onSwitched={(claudeOff, steps) => setData((d) => d && { ...d, claudeOff, steps })} onReset={load} toast={toast} />
+        onSwitched={(claudeOff, steps, claudeApi) => setData((d) => d && { ...d, claudeOff, steps, ...(claudeApi ? { claudeApi } : {}) })} onReset={load} toast={toast} />
       {warn.length > 0 && <button type="button" className="pl-alert" onClick={() => { setPipeline(warn[0].pipeline); setOpen(warn[0].id); }}>🟠 {warn.length} step{warn.length === 1 ? '' : 's'} need a look: {warn.slice(0, 3).map((s) => s.label).join(', ')}{warn.length > 3 ? '…' : ''}</button>}
       <nav className="pl-tabs" role="tablist">
         {data.pipelines.map((p) => {
@@ -204,9 +204,9 @@ function ModelCard({ id, label, facts, about, contextText, on, onPick }: { id: s
 /* ---------- top controls: "Claude is out" switch and back-to-default ---------- */
 function ControlPanel({ data, pipeline, pipelineLabel, onSwitched, onReset, toast }: {
   data: Orchestration; pipeline: string; pipelineLabel: string; toast: (text: string) => void;
-  onSwitched: (claudeOff: ClaudeOffView, steps: PipelineStepView[]) => void; onReset: () => Promise<void> | void;
+  onSwitched: (claudeOff: ClaudeOffView, steps: PipelineStepView[], claudeApi?: ClaudeApiView) => void; onReset: () => Promise<void> | void;
 }) {
-  const off = data.claudeOff;
+  const off = data.claudeOff; const viaApi = data.claudeApi;
   const [busy, setBusy] = useState<'switch' | 'reset' | null>(null); const [err, setErr] = useState('');
   const [confirm, setConfirm] = useState(false); const [picking, setPicking] = useState(false);
   const [models, setModels] = useState<Array<{ id: string; label: string }> | null>(null);
@@ -225,6 +225,13 @@ function ControlPanel({ data, pipeline, pipelineLabel, onSwitched, onReset, toas
       toast(on ? `${r.claudeOff.swappable.length} Claude steps now run on Codex · ${r.claudeOff.model}.` : 'Claude is back on: every step uses its saved engine again.');
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
   };
+  const flipApi = async (on: boolean) => {
+    setBusy('switch'); setErr('');
+    try {
+      const r = await api.setClaudeApi(on); onSwitched(r.claudeOff, r.steps, r.claudeApi);
+      toast(on ? `${r.claudeApi.moves.length} Claude steps now use the Claude API key.` : 'Back on the Claude CLI: every step uses its saved engine again.');
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+  };
   const reset = async (scope?: string) => {
     setBusy('reset'); setErr('');
     try { const r = await api.resetSteps(scope); await onReset(); setConfirm(false); toast(r.reset ? `${r.reset} step${r.reset === 1 ? '' : 's'} back to the default engine.` : 'Already on the defaults.'); }
@@ -233,6 +240,21 @@ function ControlPanel({ data, pipeline, pipelineLabel, onSwitched, onReset, toas
   const recent = off.lastClaudeError;
   return (
     <section className="pl-controls" aria-label="Engine controls">
+      <div className={`pl-switch-card${viaApi.on ? ' on' : ''}`}>
+        <div className="pl-switch-row">
+          <span className="pl-switch-icon" aria-hidden="true">{viaApi.on ? '🔑' : '⌨︎'}</span>
+          <span className="pl-switch-text">
+            <b id="pl-claude-api">Use the Claude API instead of the CLI</b>
+            {viaApi.on
+              ? <small>On{viaApi.since ? ` since ${new Date(viaApi.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}: every Claude CLI writing step ({viaApi.moves.length} here, and anywhere else in the app) runs on the API key, same model and effort. Paid per use.</small>
+              : <small>{viaApi.moves.length} writing step{viaApi.moves.length === 1 ? '' : 's'} use the Claude CLI on this computer. Switch on to run all of them on the Claude API key instead.</small>}
+          </span>
+          <button type="button" role="switch" aria-checked={viaApi.on} aria-labelledby="pl-claude-api" className={`pl-toggle${viaApi.on ? ' on' : ''}`} disabled={busy !== null || (!viaApi.on && !viaApi.keySet)}
+            onClick={() => void flipApi(!viaApi.on)}><span /></button>
+        </div>
+        {!viaApi.keySet && <p className="pl-switch-hint bad">No Claude API key on this server yet: add it under AI engines.</p>}
+        {viaApi.on && viaApi.stays.length > 0 && <p className="pl-switch-hint">Still on the CLI (Claude drives Chrome, which the API cannot): {viaApi.stays.map(label).join(', ')}.</p>}
+      </div>
       <div className={`pl-switch-card${off.on ? ' on' : ''}`}>
         <div className="pl-switch-row">
           <span className="pl-switch-icon" aria-hidden="true">{off.on ? '⇄' : '✳︎'}</span>

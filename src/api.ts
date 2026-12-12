@@ -222,6 +222,7 @@ export type ClaudeOffView = {
   on: boolean; model: string; since: number | null; swappable: string[]; stays: string[];
   lastClaudeError: { step: string; at: number; error: string; limit: boolean } | null;
 };
+export type ClaudeApiView = { on: boolean; since: number | null; keySet: boolean; moves: string[]; stays: string[] };
 export type Orchestration = {
   pipelines: Array<{ id: string; label: string; icon: string; about: string }>; steps: PipelineStepView[];
   providers: Record<string, { label: string; how: string; about: string }>; flowModels: Array<{ id: string; label: string; facts: ModelFacts | null }>;
@@ -229,6 +230,7 @@ export type Orchestration = {
   /** App default for Codex image gen (Settings panel); a picture step with no model/effort of its own uses it. */
   codexImage: { model: string; effort: string };
   claudeOff: ClaudeOffView;
+  claudeApi: ClaudeApiView;
 };
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const asAccount: Record<string, string> = studioAccount && url.startsWith('/api/stick/') ? { 'x-studio-account': studioAccount } : {};
@@ -447,6 +449,7 @@ export const api = {
   orchestration: () => request<Orchestration>('/api/orchestration'),
   orchestrationModels: (provider: string, kind: string, refresh = false) => request<{ models: Array<{ id: string; label: string; facts: ModelFacts | null; about?: string; contextText?: string }>; source: string; note?: string }>(`/api/orchestration/models?provider=${encodeURIComponent(provider)}&kind=${kind}${refresh ? '&refresh=1' : ''}`),
   resetSteps: (pipeline?: string) => request<{ reset: number }>('/api/orchestration/reset', { method: 'POST', body: JSON.stringify(pipeline ? { pipeline } : {}) }),
+  setClaudeApi: (on: boolean) => request<{ claudeApi: ClaudeApiView; claudeOff: ClaudeOffView; steps: PipelineStepView[] }>('/api/orchestration/claude-api', { method: 'PUT', body: JSON.stringify({ on }) }),
   setClaudeOff: (on: boolean, model?: string) => request<{ claudeOff: ClaudeOffView; steps: PipelineStepView[] }>('/api/orchestration/claude-off', { method: 'PUT', body: JSON.stringify({ on, model }) }),
   saveStep: (id: string, body: { main?: StepEngine | null; backup?: StepEngine | null; reset?: boolean }) => request<PipelineStepView>(`/api/orchestration/steps/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   modalAccounts: () => request<ModalAccounts>('/api/admin/modal-accounts'),
