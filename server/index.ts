@@ -5,7 +5,7 @@ import { LONG_CLIP, prepareOwnMedia } from './own-media-prep.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
 import { ensureTalkPhoto, talkPhotoPath, talkPhotoPersona } from './talk-photo.js';
-import { ANANTHU, POOJA, availablePoses, CAMERA_POSE, cameraPoseChoice, cameraPosePrompt, ownPhotoPosePrompt, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
+import { ANANTHU, ATHIRA, POOJA, availablePoses, CAMERA_POSE, cameraPoseChoice, cameraPosePrompt, ownPhotoPosePrompt, cleanHeadline, composeStickThumbnail, JITHU, makeThumbIcons, nextThumbLook, personaLooks, personaPoseDir, planStickThumbnail, stickScriptText, THUMB_LOOKS, type StickThumbText, type ThumbIcon, type ThumbLook, type ThumbPersona, type ThumbPlan } from './stick-thumbnail.js';
 import { listStickFacePacks, loadStickDraft, makeStickDraft, stickBeatCues, renderStickRanges, renderStickReel, saveStickDraft, STICK_THEMES, stickAssetsDir, stickMusicPath, validateStickDraft, type StickDraft, type StickRender } from './stick-reel.js';
 import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PROVIDER_INFO, STEPS, STEP_DEFAULTS, claudeFreeSetting, claudeApiSetting, claudeCliToApi, type ClaudeApi, healthState, isLimitError, stillNeedsClaude, swapClaude, type ClaudeOff, loadStepHealth, modelFacts, reportStep, stepById, type StepEngine, type StepSetting } from './pipelines.js';
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
@@ -4689,7 +4689,7 @@ async function isJithuReel(project: Project, draft?: StickDraft) {
  * "My face + my voice" reels) -> Ananthu (owner, 2026-12-03). Other reels keep the normal cover.
  */
 // Dr. Pooja's camera reels too (owner, 2026-12-08: the same thumbnails as Jithu's and Ananthu's).
-const OWN_THUMB_WORKSPACES: Record<string, ThumbPersona> = { ananthu: ANANTHU, 'smile-craft-pooja': POOJA };
+const OWN_THUMB_WORKSPACES: Record<string, ThumbPersona> = { ananthu: ANANTHU, 'smile-craft-pooja': POOJA, 'nethra-sanjeevani': ATHIRA };
 /** A "face + voice" (hybrid) reel: an Auto Reel with the hybrid switch. */
 async function isHybridReel(project: Project) {
   const job = autoJobs.get(project.id) ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
@@ -4701,7 +4701,7 @@ async function ownThumbReel(project: Project) {
   return Boolean(OWN_THUMB_WORKSPACES[id]) || (id === PERSONAL_WORKSPACE.id && await isHybridReel(project));
 }
 /** Accounts whose camera reels get the pose cover made from their own video (owner, 2026-12-11: Pooja). */
-const CAMERA_COVER_WORKSPACES = new Set(['smile-craft-pooja']);
+const CAMERA_COVER_WORKSPACES = new Set(['smile-craft-pooja', 'nethra-sanjeevani']);
 /** Her uploaded or recorded video ("Talking video" or camera "Face + pictures"): not an AI face + voice reel, not a voice-over. */
 async function cameraCoverReel(project: Project) {
   if (!CAMERA_COVER_WORKSPACES.has(projectWorkspaceId(project))) return false;
@@ -4758,7 +4758,7 @@ async function thumbPersonaFor(project: Project): Promise<ThumbPersona | null> {
   return OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] ?? null;
 }
 /** Whose PDF guide a reel makes on its own: Jithu's and Ananthu's reels (Pooja has pose thumbnails only; her PDFs stay as they were). */
-async function guidePersonaFor(project: Project) { const persona = await thumbPersonaFor(project); return persona === POOJA ? null : persona; }
+async function guidePersonaFor(project: Project) { const persona = await thumbPersonaFor(project); return persona === POOJA || persona === ATHIRA ? null : persona; }
 /** Set a headline on its pose photo and save it as the reel's thumbnail (a new file each time, the old one removed). */
 async function setStickThumb(project: Project, thumb: StickThumb, text: StickThumbText) {
   const persona = (await thumbPersonaFor(project)) ?? JITHU;

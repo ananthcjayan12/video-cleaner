@@ -117,6 +117,10 @@ export type ThumbPersona = {
   badgeRule?: string;
   /** Two story icons beside the head, drawn by Codex image gen (owner, 2026-12-10: Jithu and Ananthu for now). */
   icons?: boolean;
+  /** What the icons may show, when the business-owner ICON_RULE does not fit (a doctor's patients). */
+  iconRule?: string;
+  /** Who should stop on the thumbnail, for the reviewer's "why" (default: a Malayali business owner). */
+  viewer?: string;
 };
 
 /** Camera and framing for every Ananthu photo: the top of the picture stays clear for the headline. */
@@ -257,6 +261,74 @@ export const POOJA: ThumbPersona = {
     'badge: the small label above the headline, ALL CAPS English, at most 22 characters.',
     '- If the reel is part of a series (the title or script says Part 1/2/3): "<TOPIC> · PART <N>". Use the part number from the title; never guess one.',
     '- Otherwise a 1 to 3 word topic tag that adds information, e.g. "DENTAL TIP", "MYTH OR FACT", "KIDS\' TEETH", or the place when she names one (e.g. "ALAPPUZHA"). Do not repeat the headline words.',
+  ].join('\n'),
+};
+
+// ---- Dr. Athira, Nethra Sanjeevani (owner, 2026-12-12: "thumbnails like Ananthu and Jithu only", side icons too).
+/** Camera and framing for every Athira photo: the top of the picture stays clear for the headline. */
+const ATHIRA_FRAME = POOJA_FRAME;
+const A_CLINIC_DARK = pplace('her Ayurveda eye and ENT clinic after hours, room lights off (a wooden treatment table, a hanging brass dhara pot and warm wall lamps glow softly behind her).', 'Low-key: a soft key light camera-left, a cool rim light behind her.');
+const A_CONSULT = pplace('the eye examination room of her clinic in the morning (a slit-lamp, an eye chart on the wall and a green plant soft behind her).', 'Soft daylight from a big window camera-left, clean and fresh.');
+const A_THERAPY = pplace('a calm Panchakarma treatment room (a polished wooden droni table, brass oil vessels, folded white towels, warm lamps blurred behind her).', 'Warm, soft key light camera-left, the room a little darker.');
+const A_PHARMACY = pplace('the Ayurveda medicine shelf of her clinic (rows of amber glass bottles of herbal oils and jars of herbs, a brass lamp, blurred).', 'Warm, soft light.');
+const A_HOME = pplace('a Kerala living room at night (a sofa, a TV glow and a warm table lamp blurred behind her).', 'A soft key light camera-left, the room dim.');
+const A_VERANDA = P_VERANDA;
+const A_RECEPTION = pplace('the reception of her clinic (a wooden desk, potted money plants, waiting chairs blurred behind her).', 'Soft daylight, calm and welcoming.');
+
+export const ATHIRA_POSES: JithuPose[] = [
+  { id: 'eye-point', label: 'pointing at her own eye, concerned (default: eye problems, strain, dryness, redness, vision)', pose: 'pointing with one index finger to just below her own eye, looking into the lens with a calm, concerned, knowing look, eyebrows slightly raised', setting: A_CONSULT },
+  { id: 'phone-tired', label: 'holding a glowing phone, rubbing one eye (screen time, phone at night, eye strain, burning eyes)', pose: 'holding a glowing phone in one hand (the screen soft and unreadable) and rubbing one eye under her glasses with the other hand, a tired, wincing look', setting: A_HOME },
+  { id: 'point', label: 'leaning in, pointing at the viewer (you are making this mistake)', pose: 'leaning in toward the camera and pointing her index finger straight at the viewer, eyebrows raised, a "listen to this" look', setting: A_CONSULT },
+  { id: 'thinking', label: 'hand on chin, sceptical (myths, is it true?, does it really work?)', pose: 'one hand on her chin, eyes glancing up to the side, a sceptical half smile', setting: A_PHARMACY },
+  { id: 'shocked', label: 'hands on her cheeks, shocked (damage, big mistakes, "you did what?")', pose: 'both hands on her cheeks, eyes wide, shocked, lips pressed together', setting: A_CLINIC_DARK },
+  { id: 'count', label: 'counting on her fingers (3 tips, steps, a routine)', pose: 'both hands up in front of her chest, counting on her fingers and showing three fingers, explaining with energy', setting: A_CONSULT },
+  { id: 'stop', label: 'palm up saying stop (stop doing this, never do this)', pose: 'one palm raised flat toward the camera in a firm "stop" gesture, serious, slightly frowning', setting: A_CLINIC_DARK },
+  { id: 'ear', label: 'touching her ear, listening (ear pain, blocked ear, hearing, ear cleaning, buds)', pose: 'one hand cupped behind her ear, leaning slightly toward the camera as if listening hard, a questioning look', setting: A_CLINIC_DARK },
+  { id: 'sinus', label: 'two fingers pressed beside her nose, wincing (sinus, blocked nose, headache, cold, allergy)', pose: 'pressing two fingertips on both sides of the bridge of her nose under her glasses, eyes half closed, wincing as if with a sinus headache', setting: A_HOME, outfit: 'a plain maroon cotton kurta with a thin gold chain' },
+  { id: 'oil', label: 'holding a small amber bottle of herbal oil or ghee (Ayurveda medicines, Netra Tarpanam, Nasyam, oils)', pose: 'holding a small amber glass bottle of herbal oil up beside her face toward the camera, a calm, confident, knowing look', setting: A_PHARMACY },
+  { id: 'dropper', label: 'holding an eye-drop bottle, one eyebrow raised (eye drops, drops in the nose, self-medication)', pose: 'holding a small white eye-drop bottle up between two fingers toward the camera, one eyebrow raised, a sceptical, warning look', setting: A_CONSULT },
+  { id: 'herbs', label: 'holding a small brass bowl of fresh herbs, warm (home remedies, tradition, diet and habits)', pose: 'holding a small brass bowl of fresh green herbs (tulsi and curry leaves) in both hands at chest height, a warm, kind smile', setting: A_VERANDA, outfit: 'a cream Kerala cotton saree with a thin gold border and a thin gold chain' },
+  { id: 'glasses-off', label: 'holding her glasses in one hand, serious (glasses, eyesight, cataract, eye tests)', pose: 'holding her glasses in one hand beside her face, looking straight into the camera with a serious, focused look', setting: A_CONSULT, outfit: 'a white doctor\'s coat over a pale green churidar, a thin gold chain' },
+  { id: 'thumbs-up', label: 'warm smile, thumbs up (good habits, it is fine, it works)', pose: 'a big warm smile and a thumbs up toward the camera, relaxed and happy', setting: A_RECEPTION },
+  { id: 'thumbs-down', label: 'thumbs down, unimpressed (bad habits, wrong products, home remedies that harm)', pose: 'giving a firm thumbs down toward the camera, lips pressed, unimpressed', setting: A_CLINIC_DARK },
+  { id: 'whisper', label: 'whispering a tip (what nobody tells you, a simple trick)', pose: 'leaning in close to the camera with one hand raised beside her mouth as if whispering a secret, eyebrows raised, a knowing smile', setting: A_CLINIC_DARK },
+  { id: 'arms', label: 'arms crossed in the Panchakarma room, confident (the truth, myths busted, Panchakarma, expert answer)', pose: 'standing beside the wooden treatment table with her arms crossed, a confident smile', setting: A_THERAPY },
+  { id: 'kids', label: 'holding a small pair of children\'s glasses, warm (children\'s eyes, school, screens and kids)', pose: 'holding a small colourful pair of children\'s glasses up toward the camera, a warm, kind look, slightly tilted head', setting: A_VERANDA },
+  { id: 'facepalm', label: 'facepalm, peeking through her fingers (silly habits everyone has)', pose: 'one hand over her forehead in a facepalm, peeking at the camera through her fingers, an embarrassed half grin', setting: A_HOME, outfit: 'a plain maroon cotton kurta with a thin gold chain' },
+];
+
+export const ATHIRA_RULES = [
+  'HOW THE HEADLINE MUST SOUND: like a friendly Malayali Ayurveda doctor talking to ordinary families on camera, in the everyday Malayalam people in Kerala actually speak and type. Never like a translated, textbook or AI-written title.',
+  '- English for the words Malayalis normally say in English: PHONE, SCREEN, EYE DROPS, GLASSES, SINUS, ALLERGY, DRY EYES, CATARACT, AC, DOCTOR, numbers. Written in ALL CAPS.',
+  '- Malayalam script for the everyday spoken words that carry the feeling and for Ayurveda names: കണ്ണ്, ചെവി, മൂക്ക്, തൊണ്ട, വേദന, എരിച്ചിൽ, ചൊറിച്ചിൽ, കുട്ടികൾ, നസ്യം, തർപ്പണം, പഞ്ചകർമ്മ, and question tags such as ഉണ്ടോ?, ആണോ?, ഇല്ലേ?, എന്താ?, ചെയ്യല്ലേ, മതിയോ?, വേണ്ട, കാരണം.',
+  '- The tone: one short spoken hook a patient or a parent would think, e.g. "Phone നോക്കി / കണ്ണ് എരിയുന്നോ?", "BUDS / ചെവിയിൽ ഇടല്ലേ".',
+  '- INFORMATIVE + CURIOUS: from the thumbnail alone a viewer must know WHAT the reel is about (name the problem, the habit or the treatment) AND feel a gap only the reel fills: a question about their own eyes, ears or nose, or a surprising cause. Never a vague teaser like "കാരണം ഇതാണ്".',
+  '- 3 to 6 words in total, on 2 lines. At most about 14 characters per line, so the letters stay big.',
+  '- Start from what Dr. Athira actually says in the script: reuse or shorten her own phrase. Do not invent a new slogan.',
+  '- NEVER: colon formulas; English questions translated word for word; formal or written Malayalam (ചെയ്യുക, താങ്കൾ, -ആകുന്നു); rare or literary words; puns; emoji.',
+  '- Health rules: only what the script says; no promises or claims ("cure", "permanent", "100%", "no side effects", "without surgery", "remove your glasses"), no prices or offers, no numbers she did not say.',
+].join('\n');
+
+const ATHIRA_ICON_RULE = [
+  'icons: exactly 2 small pictures shown beside her head (first = left, second = right), drawn as glossy 3D icons. Together with the headline they must tell the story in one glance, so a viewer who reads nothing else still understands the problem:',
+  '- left: the symptom or what goes wrong (the pain). right: the cause or the hidden trap behind it (the fix only when the headline is about the fix).',
+  '- picture (English, under 25 words): ONE concrete everyday object a Kerala patient or parent recognises instantly, plus at most one small sign that gives it its meaning (a red ✕ badge, a red question mark, a red down arrow, a green tick, a small red alarm burst). e.g. a phone glowing at night, an eye-drop bottle, a pair of glasses, cotton ear buds, an AC unit, a tissue box, a pillow, an amber bottle of herbal oil, a clock showing midnight, a school bag. No people, no faces, no eyes or body parts drawn realistically, no blood, no words, letters or numbers inside the picture.',
+  '- label: what the icon means in this story, 1 or 2 words in ALL CAPS English, at most 14 characters (a number from the script is best), not the headline\'s words. e.g. "6 HOURS/DAY", "DRY EYES", "SELF DROPS?".',
+  '- e.g. for a reel about burning eyes after using the phone at night: left "a smartphone glowing in the dark with a small red alarm burst on its corner" / "MIDNIGHT SCROLL"; right "a wall AC unit blowing cold air with a red question mark" / "DRY AIR".',
+].join('\n');
+
+export const ATHIRA: ThumbPersona = {
+  id: 'athira', name: 'Dr. Athira', poses: ATHIRA_POSES, hi: 'block', frame: ATHIRA_FRAME, icons: true, iconRule: ATHIRA_ICON_RULE, viewer: 'a Malayali patient or parent',
+  identity: 'The woman facing the camera is the woman in the attached reference photos (Dr. Athira, a Malayali Ayurveda eye and ENT doctor in her early thirties). Keep her face exactly: same round face shape, skin tone, full cheeks, long wavy black hair worn loose over her shoulders, small black bindi, thin metal-frame octagonal glasses, small stud earrings, a thin gold bracelet and a dark watch with a green strap. Do not beautify, slim, age or change her; it must be clearly the same person. She wears a cream cotton churidar with small printed trees and flowers and a sheer dupatta with a gold border.',
+  light: [A_CLINIC_DARK, ATHIRA_FRAME].join('\n'),
+  about: () => 'this Instagram Reel. Dr. Athira is an Ayurveda doctor at Nethra Sanjeevani, an eye, ENT and Panchakarma clinic in Kerala, who explains eye, ear, nose and throat problems, everyday habits and Ayurveda treatments to ordinary Malayali families in simple spoken Malayalam',
+  scene: 'a cinematic photo of Dr. Athira in her Ayurveda eye and ENT clinic',
+  rules: ATHIRA_RULES,
+  size: 'a big 2-line headline of 3 to 6 words, with a small label above it',
+  badgeRule: [
+    'badge: the small label above the headline, ALL CAPS English, at most 22 characters.',
+    '- If the reel is part of a series (the title or script says Part 1/2/3): "<TOPIC> · PART <N>". Use the part number from the title; never guess one.',
+    '- Otherwise a 1 to 3 word topic tag that adds information, e.g. "EYE CARE", "MYTH OR FACT", "KIDS\' EYES", "SINUS", "PANCHAKARMA". Do not repeat the headline words.',
   ].join('\n'),
 };
 
@@ -423,7 +495,7 @@ export function buildThumbWriterPrompt(script: string, duo: boolean, poses: Jith
     '- options: 6 different headline options following the rules above. For each: lines (2 lines, top to bottom), highlight (the 1 or 2 words or numbers shown in electric blue, copied exactly from lines: usually the Malayalam word or the key number), why (the script phrase it comes from, in a few words), and:',
     badgeLine(persona),
     `- pose: the id of the photo of ${persona.name} that fits the topic best, one of:\n${poses.map((pose) => `  ${pose.id}: ${pose.label}`).join('\n')}`,
-    persona.icons ? `- ${ICON_RULE}\n  (They go with your first option.)` : '',
+    persona.icons ? `- ${persona.iconRule ?? ICON_RULE}\n  (They go with your first option.)` : '',
     followRequest(notes, true),
   ].filter((line) => line !== undefined).join('\n').replace(/\n{3,}/g, '\n\n');
 }
@@ -447,9 +519,9 @@ export function buildThumbReviewPrompt(script: string, duo: boolean, candidates:
     'Throw out any that only makes sense after watching the reel (a detail or twist instead of the problem); put first the one that makes the problem clearest in one second.',
     'Read each one aloud in your head. Throw out any that a Malayali would not actually say, that sound bookish, formal, translated from English or AI-written, that have a spelling or grammar mistake, that are not clear in one second, or that the script does not back up.',
     'Fix small things in the good ones (a more natural word, correct spelling, shorter). You may write a better one from the script if none is natural enough.',
-    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why ${persona.id === 'jithu' ? 'a Malayali clinic owner' : persona.id === 'pooja' ? 'a Malayali patient or parent' : 'a Malayali business owner'} would stop on it), and:`,
+    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why ${persona.viewer ?? (persona.id === 'jithu' ? 'a Malayali clinic owner' : persona.id === 'pooja' ? 'a Malayali patient or parent' : 'a Malayali business owner')} would stop on it), and:`,
     badgeLine(persona),
-    persona.icons ? `And ${ICON_RULE}\n  They go with your FIRST option. The writer suggested: ${(icons ?? []).map((icon) => `"${icon.picture}" / "${icon.label}"`).join(' and ') || 'nothing'}. Keep them if they tell the story clearly, else write better ones.` : '',
+    persona.icons ? `And ${persona.iconRule ?? ICON_RULE}\n  They go with your FIRST option. The writer suggested: ${(icons ?? []).map((icon) => `"${icon.picture}" / "${icon.label}"`).join(' and ') || 'nothing'}. Keep them if they tell the story clearly, else write better ones.` : '',
     followRequest(notes, false),
   ].filter((line) => line !== undefined).join('\n').replace(/\n{3,}/g, '\n\n');
 }
