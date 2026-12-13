@@ -7,6 +7,8 @@
 export type MentorCard = {
   /** Planned posting day (YYYY-MM-DD) and the week the plan starts. */
   day: string; plan: string;
+  /** Planned posting time on that day (HH:MM, India), when the mentor plans several reels a day. */
+  time?: string;
   /** Written from a reel the owner asked the mentor about (mentor-check.ts), not from the week plan. */
   asked?: boolean;
   topic?: string; format?: string; seconds?: number; trial?: boolean; series?: string;
@@ -15,12 +17,21 @@ export type MentorCard = {
   adapts?: { creator: string; times?: number; url?: string };
 };
 
-type Reel = { topic?: unknown; format?: unknown; seconds?: unknown; trial?: unknown; series?: unknown; why?: unknown; metric?: unknown;
+type Reel = { time?: unknown; topic?: unknown; format?: unknown; seconds?: unknown; trial?: unknown; series?: unknown; why?: unknown; metric?: unknown;
   first_frame?: unknown; on_screen_text?: unknown; inspiration?: unknown; inspired_by?: unknown };
 
 const text = (value: unknown, max: number) => {
   const clean = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
   return clean || undefined;
+};
+const clockTime = (value: unknown) => {
+  const m = typeof value === 'string' ? /^(\d{1,2}):(\d{2})/.exec(value.trim()) : null;
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : undefined;
+};
+/** "13:00" -> "1 pm", "09:30" -> "9:30 am" */
+export const timeLabel = (time?: string) => {
+  const m = time ? /^(\d{2}):(\d{2})$/.exec(time) : null; if (!m) return '';
+  const hour = Number(m[1]); return `${hour % 12 || 12}${m[2] === '00' ? '' : `:${m[2]}`} ${hour < 12 ? 'am' : 'pm'}`;
 };
 const isoDay = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.slice(0, 10)) ? value.slice(0, 10) : '');
 
@@ -28,7 +39,7 @@ const isoDay = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\
 export function mentorCard(reel: Reel, day: unknown, plan: unknown): MentorCard {
   const seconds = Number(reel.seconds);
   const card: MentorCard = {
-    day: isoDay(day), plan: isoDay(plan),
+    day: isoDay(day), plan: isoDay(plan), time: clockTime(reel.time),
     topic: text(reel.topic, 160), format: text(reel.format, 80), series: text(reel.series, 80),
     seconds: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : undefined, trial: reel.trial === true ? true : undefined,
     why: text(reel.why, 400), metric: text(reel.metric, 80), firstFrame: text(reel.first_frame, 240), onScreenText: text(reel.on_screen_text, 160),
@@ -52,12 +63,12 @@ export function planDay(day: string, today = todayIso()) {
     when: day === today ? 'today' as const : day < today ? 'past' as const : 'later' as const };
 }
 
-/** Mentor scripts in posting order (a day already gone first, so it is not forgotten), then the newest. */
+/** Mentor scripts in posting order (a day already gone first, so it is not forgotten; same day by time), then the newest. */
 export function byPlanDay<T extends { createdAt: string; mentor?: MentorCard }>(scripts: T[]): T[] {
-  return [...scripts].sort((a, b) => (a.mentor?.day || '9999').localeCompare(b.mentor?.day || '9999') || b.createdAt.localeCompare(a.createdAt));
+  return [...scripts].sort((a, b) => (a.mentor?.day || '9999').localeCompare(b.mentor?.day || '9999') || (a.mentor?.time || '99').localeCompare(b.mentor?.time || '99') || b.createdAt.localeCompare(a.createdAt));
 }
 
-/** "Trial reel · Myth vs fact · 45 s" */
+/** "1 pm · Trial reel · Myth vs fact · 45 s" */
 export function mentorFacts(card: MentorCard) {
-  return [card.trial ? 'Trial reel' : '', card.format ?? '', card.seconds ? `${card.seconds} s` : ''].filter(Boolean).join(' · ');
+  return [timeLabel(card.time), card.trial ? 'Trial reel' : '', card.format ?? '', card.seconds ? `${card.seconds} s` : ''].filter(Boolean).join(' · ');
 }

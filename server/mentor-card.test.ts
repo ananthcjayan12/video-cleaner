@@ -21,3 +21,13 @@ test('mentor card: day tile and posting order', () => {
   const rows = [{ id: 'b', createdAt: '2', mentor: { day: '2026-12-15', plan: '' } }, { id: 'none', createdAt: '9' }, { id: 'a', createdAt: '1', mentor: { day: '2026-12-13', plan: '' } }];
   assert.deepEqual(byPlanDay(rows).map((r) => r.id), ['a', 'b', 'none']);
 });
+
+test('mentor card: several reels a day carry a posting time, shown and sorted by it', () => {
+  const card = mentorCard({ time: '13:00', trial: true, format: 'myth vs fact' }, '2026-12-20', '2026-12-20');
+  assert.equal(card.time, '13:00');
+  assert.equal(mentorFacts(card), '1 pm · Trial reel · myth vs fact');
+  assert.equal(mentorCard({ time: '9:30' }, '2026-12-20', '').time, '09:30');
+  assert.equal(mentorCard({ time: '25:00' }, '2026-12-20', '').time, undefined);
+  const rows = [{ id: 'evening', createdAt: '1', mentor: { day: '2026-12-20', plan: '', time: '19:00' } }, { id: 'morning', createdAt: '2', mentor: { day: '2026-12-20', plan: '', time: '09:00' } }];
+  assert.deepEqual(byPlanDay(rows).map((r) => r.id), ['morning', 'evening']);
+});
