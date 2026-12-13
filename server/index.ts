@@ -17,6 +17,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
+import { autoReelRequest, clockLabel, DEFAULT_POST_TIME, nextStep, type AutopilotRecord } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
@@ -114,7 +115,7 @@ const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, loadSubscribers, notify, notifyShare, removeSubscriber, vapidKeys } from './push.js';
-import { confirmTrial, hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats } from './postpilot.js';
+import { confirmTrial, hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats, type InstagramTrial } from './postpilot.js';
 import { socialDashboard } from './social-dashboard.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
@@ -2567,23 +2568,27 @@ app.get('/api/instagram/connected', route(async (req, res) => {
   const data = await loadWorkspaces(); const workspace = updateWorkspace(data, entry.workspaceId!, { instagram: handle }); await saveWorkspaces(data);
   res.redirect(302, withParam(entry.back, 'instagram', `@${workspace.instagram}`));
 }));
-// Body: { when: ISO time } to schedule, or { now: true } to post right away. Again on a scheduled post: move it.
-app.post('/api/projects/:id/instagram', route(async (req, res) => {
-  const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project));
-  if (!workspace.instagram) return void res.status(409).json({ error: isAdmin(res) ? `Set the Instagram handle for ${workspace.name} in Accounts first.` : 'Your Instagram account is not linked yet. Ask us to link it.' });
+/** A refusal of sendToInstagram that the person can fix (shown as a 409). */
+const refuse = (message: string) => Object.assign(new Error(message), { status: 409 });
+/**
+ * Sends a finished reel to Instagram through PostPilot: `now` posts right away, else at `scheduledFor`; `trial` posts
+ * it as a trial reel. Returns once the upload has started (it carries on in the background; GET .../instagram polls).
+ * Used by POST /api/projects/:id/instagram and by the mentor autopilot.
+ */
+async function sendToInstagram(project: Project, options: { now: boolean; scheduledFor?: string; trial?: InstagramTrial; admin: boolean }) {
+  const workspace = await workspaceFor(projectWorkspaceId(project));
+  if (!workspace.instagram) throw refuse(options.admin ? `Set the Instagram handle for ${workspace.name} in Accounts first.` : 'Your Instagram account is not linked yet. Ask us to link it.');
   const client = await postPilot();
-  const now = req.body?.now === true; const scheduledFor = now ? undefined : scheduleTimeValue(req.body?.when);
-  // Body { trial: 'manual' | 'performance' } posts it as a trial reel (non-followers first); anything else is a normal post.
-  const trial = instagramTrialValue(req.body?.trial);
-  if (instagramUploads.has(project.id)) return void res.status(409).json({ error: 'The reel is still being sent. Wait a moment.' });
+  const { now, trial } = options; const scheduledFor = now ? undefined : options.scheduledFor;
+  if (instagramUploads.has(project.id)) throw refuse('The reel is still being sent. Wait a moment.');
   const previous = await refreshInstagramPost(project);
-  if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) return void res.status(409).json({ error: previous.status === 'published' ? 'This reel is already on Instagram.' : 'This reel is being posted now.' });
+  if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) throw refuse(previous.status === 'published' ? 'This reel is already on Instagram.' : 'This reel is being posted now.');
   const job = await readAutoJob(project);
-  if (job?.state !== 'completed' || !job.outputPath) return void res.status(409).json({ error: 'The reel is not finished yet.' });
-  if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) return void res.status(409).json({ error: 'The finished video file is missing. Make the reel again.' });
+  if (job?.state !== 'completed' || !job.outputPath) throw refuse('The reel is not finished yet.');
+  if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) throw refuse('The finished video file is missing. Make the reel again.');
   const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
   const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, trial, error: undefined, url: undefined, updatedAt: new Date().toISOString() };
-  instagramUploads.add(project.id); await setInstagramPost(project, post); res.status(202).json({ channel: account, post });
+  instagramUploads.add(project.id); await setInstagramPost(project, post);
   // The upload can take minutes, so it runs after the reply; the phone polls GET .../instagram.
   void (async () => {
     try {
@@ -2608,6 +2613,13 @@ app.post('/api/projects/:id/instagram', route(async (req, res) => {
       await setInstagramPost(project, { ...post, status: 'failed', error: error instanceof Error ? error.message : String(error), updatedAt: new Date().toISOString() }).catch(() => undefined);
     }
   })();
+  return { channel: account, post };
+}
+// Body: { when: ISO time } to schedule, or { now: true } to post right away. Again on a scheduled post: move it.
+// Body { trial: 'manual' | 'performance' } posts it as a trial reel (non-followers first); anything else is a normal post.
+app.post('/api/projects/:id/instagram', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); const now = req.body?.now === true;
+  res.status(202).json(await sendToInstagram(project, { now, scheduledFor: now ? undefined : scheduleTimeValue(req.body?.when), trial: instagramTrialValue(req.body?.trial), admin: isAdmin(res) }));
 }));
 app.post('/api/projects/:id/instagram/cancel', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const current = await refreshInstagramPost(project);
@@ -4227,7 +4239,92 @@ app.post('/api/mentor/script', route(async (req, res) => {
 app.post('/api/mentor/ready-remove', route(async (req, res) => {
   const id = String(req.body?.id ?? ''); if (!/^mentor-[\w-]{1,56}$/.test(id)) return void res.status(400).json({ error: 'Not a mentor script.' });
   await fs.rm(path.join(readyScriptsDir(), `${id}.json`), { force: true }); res.json({ removed: true });
-}));
+}));// ---- Mentor autopilot (server/mentor-autopilot.ts, owner 2026-12-13): a planned mentor script nobody made by its
+// posting time gets a notification, and 10 minutes later is made (voice + reel) and posted to Instagram as a trial
+// reel that stays a trial until the owner shares it. One record per script in stick-studio/autopilot/.
+const autopilotDir = () => path.join(studioDir(), 'autopilot');
+const autopilotFile = (id: string) => path.join(autopilotDir(), `${id.replace(/[^\w-]/g, '')}.json`);
+const loadAutopilot = (id: string) => fs.readFile(autopilotFile(id), 'utf8').then((text) => JSON.parse(text) as AutopilotRecord, () => undefined);
+async function saveAutopilot(record: AutopilotRecord) {
+  await fs.mkdir(autopilotDir(), { recursive: true });
+  await fs.writeFile(autopilotFile(record.id), JSON.stringify({ ...record, updatedAt: new Date().toISOString() }, null, 1));
+}
+/** The newest reel of an account with this title (an automatic reel is named after its script). */
+const reelTitled = (account: string, title: string) => [...projects.values()]
+  .filter((project) => projectWorkspaceId(project) === account && project.name.trim() === title.trim())
+  .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record: AutopilotRecord) {
+  const account = item.account ?? PERSONAL_WORKSPACE.id;
+  try {
+    const ctx = await shareStudio(account, 'admin'); if (!ctx) throw new Error(`No PractiReel account "${account}".`);
+    const studio = await loadStudioSettings(ctx.account); const settings = await resolvedSettings();
+    const job = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel },
+      () => startNarration(ctx, { script: { title: item.title, lines: item.lines }, myVoice: true, then: autoReelRequest(item.title, studio.hybridStyle === 'photo') }, true, item));
+    await saveAutopilot({ ...record, state: 'making', startedAt: new Date().toISOString(), narrationId: job.id });
+    console.log(`[autopilot] ${item.id} (${account}): making "${item.title}"`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await saveAutopilot({ ...record, state: 'failed', error: message });
+    void notify(account, { title: 'The automatic reel did not start', body: `${item.title}: ${message}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${item.id}` });
+  }
+}
+/** A reel being made by the autopilot: post it as a trial once it is finished; tell the owner when it is out or fails. */
+async function autopilotFollow(record: AutopilotRecord) {
+  const fail = async (error: string) => {
+    await saveAutopilot({ ...record, state: 'failed', error });
+    void notify(record.account, { title: 'The automatic reel failed', body: `${record.title}: ${error}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${record.id}` });
+  };
+  const project = record.projectId ? projects.get(record.projectId) : reelTitled(record.account, record.title);
+  const age = Date.now() - Date.parse(record.startedAt ?? record.updatedAt);
+  if (!project) {
+    const voice = record.narrationId ? narrationJobs.get(record.narrationId) : undefined;
+    if (voice?.state === 'failed' || voice?.error) return fail(voice.error || 'The voice could not be made.');
+    if (!voice && age > 2 * 3600_000) return fail('It stopped (the app restarted). Make it from the script.');
+    return;
+  }
+  if (!record.projectId) { record.projectId = project.id; await saveAutopilot(record); }
+  if (record.state === 'making') {
+    const job = autoJobs.get(project.id) ?? await readAutoJob(project);
+    if (job?.state === 'failed') return fail(job.error || 'The reel could not be made.');
+    if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
+    try { await sendToInstagram(project, { now: true, trial: 'manual', admin: true }); await saveAutopilot({ ...record, state: 'posting' }); }
+    catch (error) { await fail(error instanceof Error ? error.message : String(error)); }
+    return;
+  }
+  const post = await refreshInstagramPost(project);
+  if (post?.status === 'published') {
+    await saveAutopilot({ ...record, state: 'posted' });
+    void notify(record.account, { title: 'Posted as a trial reel', body: `${record.title}: only non-followers see it until you share it in Instagram.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
+  } else if (post?.status === 'failed') await fail(post.error || 'Instagram did not take it.');
+}
+let autopilotRunning = false;
+async function autopilotTick() {
+  if (autopilotRunning) return; autopilotRunning = true;
+  try {
+    await hydrateProjects();
+    const names = (await fs.readdir(readyScriptsDir()).catch(() => [] as string[])).filter((name) => /^mentor-[\w-]{1,56}\.json$/.test(name));
+    for (const name of names) {
+      const item = await fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null);
+      if (!item?.mentor || !Array.isArray(item.lines)) continue;
+      const account = item.account ?? PERSONAL_WORKSPACE.id;
+      if (reelTitled(account, item.title)) continue; // the owner made it
+      const record = await loadAutopilot(item.id);
+      const step = nextStep(item.mentor, record, new Date());
+      const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
+      if (step === 'notify') {
+        await saveAutopilot({ id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', notifiedAt: new Date().toISOString(), updatedAt: '' });
+        void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: make it now, or PractiReel makes it and posts it as a trial reel in 10 minutes.`, url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` });
+      } else if (step === 'make' && record) await autopilotMake({ ...item, mentor: item.mentor }, record);
+    }
+    for (const name of await fs.readdir(autopilotDir()).catch(() => [] as string[])) {
+      const record = await fs.readFile(path.join(autopilotDir(), name), 'utf8').then((text) => JSON.parse(text) as AutopilotRecord, () => null);
+      if (record && (record.state === 'making' || record.state === 'posting')) await autopilotFollow(record).catch((error) => console.error(`[autopilot] ${record.id}:`, error));
+    }
+  } catch (error) { console.error('[autopilot]', error); }
+  finally { autopilotRunning = false; }
+}
+setTimeout(() => { void autopilotTick(); setInterval(() => void autopilotTick(), 60_000).unref(); }, 30_000).unref();
+
 // ---- "Ask your mentor" (server/mentor-check.ts): paste a reel link; PractiReel reads it, the Reels Mentor app on this
 // server judges it for the account (its study, results, week plan and rules), and the owner makes their own version
 // with the mentor's changes (a mentor script) or skips it. Checks live in stick-studio/mentor-checks/<id>.json.
@@ -4452,13 +4549,19 @@ app.get('/api/stick/voice-preview/:file', studioRoute(async (req, res, ctx) => {
   const name = routeParam(req.params.file); if (!/^[0-9a-f-]{36}\.wav$/.test(name)) return void res.status(404).end();
   res.sendFile(path.join(ctx.dir, 'previews', name));
 }));
-app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
-  const parsed = scriptFromBody(req.body?.script); if (!parsed) throw new Error('Approve a script first.');
+/** What POST /api/stick/narrate takes; the mentor autopilot (server/mentor-autopilot.ts) sends the same. */
+type NarrateBody = { script?: unknown; myVoice?: unknown; then?: unknown; instruction?: unknown };
+/**
+ * Records the voice of an approved script (and, with `then`, starts the reel as soon as the voice is ready).
+ * `fromReady`: the "Script to check" it was approved from; it leaves the lists now. Returns the running job.
+ */
+async function startNarration(ctx: StudioContext, body: NarrateBody, admin: boolean, fromReady?: ReadyScript) {
+  const parsed = scriptFromBody(body.script); if (!parsed) throw new Error('Approve a script first.');
   const script = pdfCommentScript(parsed); // the comment ask is always the one word (PDF)
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
   if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
   const ffmpegBin = settings.ffmpegBin;
-  const myVoice = req.body?.myVoice === true && !script.duo?.length;
+  const myVoice = body.myVoice === true && !script.duo?.length;
   if (myVoice && !studio.faceLook) throw new Error('This account has no talking-head face set.');
   // No cloned voice (Jithu): the avatar speaks with the studio's Gemini voice, no Voice Changer, no firm filter.
   // Her own voice read straight by ElevenLabs (Pooja, 2026-12-08): no Gemini take and no Voice Changer (it has no Malayalam).
@@ -4466,21 +4569,17 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   const cloned = myVoice && Boolean(studio.cloneVoiceId) && !direct;
   if ((cloned || direct) && !settings.elevenLabsApiKey) throw new Error('No ElevenLabs API key is set, so your own voice cannot be made.');
   // "Approve & make the reel" (owner, 2026-12-11): the reel starts by itself when this voice is ready, no voice check.
-  const thenReel = myVoice && studio.faceLook && req.body?.then && typeof req.body.then === 'object' ? req.body.then as Record<string, unknown> : undefined;
-  const admin = isAdmin(res);
+  const thenReel = myVoice && studio.faceLook && body.then && typeof body.then === 'object' ? body.then as Record<string, unknown> : undefined;
   // Approved from a "Script to check": it leaves Home and Reels now, not only once its reel exists.
-  const readyId = typeof req.body?.readyId === 'string' && /^[\w-]{1,64}$/.test(req.body.readyId) ? req.body.readyId : '';
-  const fromReady = readyId ? (await readyScripts(res)).find((item) => item.id === readyId) : undefined;
-  if (fromReady) await fs.rm(path.join(readyScriptsDir(), `${readyId}.json`), { force: true });
+  if (fromReady) await fs.rm(path.join(readyScriptsDir(), `${fromReady.id}.json`), { force: true });
   const job = newNarrationJob(); if (thenReel) job.thenReel = true;
   // What the creator asked for with the link, topic or share ("no AI picture of the doctor"): kept with the voice so the
   // reel's director gets it too (owner, 2026-12-11: it reached only the script writer, and the pictures ignored it).
-  const instruction = creatorInstruction(fromReady?.notes, req.body?.instruction);
+  const instruction = creatorInstruction(fromReady?.notes, body.instruction);
   if (instruction) { const keep = path.join(ctx.dir, 'narration', job.id); await fs.mkdir(keep, { recursive: true }); await fs.writeFile(path.join(keep, 'instruction.txt'), instruction); }
   // One voice at a time (ElevenLabs / Gemini): a second one waits its turn instead of being refused.
   const turn = voiceLine; let finished!: () => void; voiceLine = new Promise<void>((resolve) => { finished = resolve; });
   if ([...narrationJobs.values()].some((other) => other !== job && other.state === 'running')) job.stage = 'Waiting for the voice before it…';
-  res.status(202).json({ job: { ...job, abort: undefined } });
   void (async () => {
     await turn;
     if (job.abort?.signal.aborted) { Object.assign(job, { state: 'failed', stage: 'Failed', error: 'Stopped.' }); return; }
@@ -4535,6 +4634,13 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
       if (thenReel && !job.abort?.signal.aborted) void notify(ctx.workspace.id, { title: 'The voice could not be made', body: `${script.title}: open it to try again.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` });
     }
   })().finally(() => finished());
+  return job;
+}
+app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
+  const readyId = typeof req.body?.readyId === 'string' && /^[\w-]{1,64}$/.test(req.body.readyId) ? req.body.readyId : '';
+  const fromReady = readyId ? (await readyScripts(res)).find((item) => item.id === readyId) : undefined;
+  const job = await startNarration(ctx, req.body ?? {}, isAdmin(res), fromReady);
+  res.status(202).json({ job: { ...job, abort: undefined } });
 }));
 /** A finished voice lives on disk (narration/<id>/): bring it back after a restart so the draft can carry on. */
 async function voiceFromDisk(id: string, dir: string) {

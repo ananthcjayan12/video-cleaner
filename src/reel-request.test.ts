@@ -47,3 +47,13 @@ test('every other choice passes through as chosen', () => {
   assert.equal(hybridRequest({ cards: 'half' }, false).hybrid.broll.cardShare, 0.5);
   assert.equal(hybridRequest({ guide: false }, false).guide, false);
 });
+
+test('the mentor autopilot reel = the account default with 3 face moments of 1.2-3 s (owner, 2026-12-13)', async () => {
+  const { autoReelRequest } = await import('../server/mentor-autopilot.js');
+  for (const photoFirst of [false, true]) {
+    const manual = hybridRequest({ faces: 3 }, photoFirst);
+    const auto = autoReelRequest('T', photoFirst);
+    assert.deepEqual(auto.hybrid, { ...manual.hybrid, talking: { ...manual.hybrid.talking, minSec: 1.2, maxSec: 3 } });
+    assert.equal(auto.guide, manual.guide);
+  }
+});
