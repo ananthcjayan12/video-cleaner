@@ -3974,7 +3974,11 @@ const scriptFromBody = (value: unknown): StickScript | undefined => {
  *  written from a shared reel, server/share.ts). The owner/admins see all;
  *  a member sees only the ones for its own account. Opening one in the studio removes it (the draft lives on the phone). */
 const readyScriptsDir = () => path.join(studioDir(), 'ready-scripts');
-type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; sharedBy?: string; source?: { url: string; platform: string; uploader: string };
+type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string;
+  /** Real screen recordings and screenshots the mentor's phone made for it (owner, 2026-12-13); used as the reel's own media. */
+  media?: Array<{ uploadId: string; name: string; kind: 'video' | 'image'; note: string }>;
+  /** Proof the phone could not record: the autopilot never posts such a reel by itself. */
+  proofMissing?: string; sharedBy?: string; source?: { url: string; platform: string; uploader: string };
   /** The instruction sent with the share (owner, 2026-12-11): it goes on to the reel's director, not only the script writer. */
   notes?: string;
   /** Written by the Reels Mentor from its week plan (POST /api/mentor/script): shown in its own "From your mentor" list. */
@@ -4207,7 +4211,23 @@ async function shareStudio(accountId: string, role: 'admin' | 'member'): Promise
 // leave it as a ready script ("Script to check"), as a shared reel does. Token-only (see the middleware above).
 /** A mentor script: written by the account's own writer with its approved rules, saved as a ready script ("Script to
  * check") with the mentor's card, so it shows under "From your mentor". Planned reels and reels the owner asked about. */
-async function writeMentorReady(ctx: StudioContext, options: { concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string }) {
+/** Where the mentor's phone recorder leaves its recordings and screenshots (~/phone-insights/proof). */
+const proofDir = () => path.resolve(process.env.MENTOR_PROOF_DIR || path.join(os.homedir(), 'phone-insights', 'proof'));
+/** The phone's recordings for one mentor script ([{ path, note }], files under proofDir only) as PractiReel uploads. */
+async function mentorProofMedia(input: unknown): Promise<NonNullable<ReadyScript['media']>> {
+  const list = (Array.isArray(input) ? input : []).slice(0, 8) as Array<{ path?: unknown; note?: unknown }>;
+  const out: NonNullable<ReadyScript['media']> = []; const dir = await uploadsDir(); const root = proofDir() + path.sep;
+  for (const entry of list) {
+    const file = path.resolve(String(entry?.path ?? ''));
+    if (!file.startsWith(root) || !/\.(mp4|png|jpe?g)$/i.test(file)) continue;
+    const stat = await fs.stat(file).catch(() => null); if (!stat?.isFile() || !stat.size) continue;
+    const meta = await createUpload(dir, { name: path.basename(file), size: stat.size });
+    await fs.copyFile(file, meta.file);
+    out.push({ uploadId: meta.id, name: meta.name, kind: /\.mp4$/i.test(file) ? 'video' : 'image', note: String(entry?.note ?? '').trim().slice(0, 200) });
+  }
+  return out;
+}
+async function writeMentorReady(ctx: StudioContext, options: { concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string; media?: ReadyScript['media']; proofMissing?: string }) {
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
   // A card planned as a stick skit stays a stick reel; every other planned reel is face + voice.
   const myFace = /\bstick\b/i.test(options.card?.format ?? '') ? undefined : faceAccountOf(ctx, studio);
@@ -4218,7 +4238,8 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
     jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'),
   }));
   if (options.replaces) await fs.rm(path.join(readyScriptsDir(), `${options.replaces}.json`), { force: true });
-  const ready = { id: `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card };
+  const ready = { id: `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card,
+    ...(options.media?.length ? { media: options.media } : {}), ...(options.proofMissing ? { proofMissing: options.proofMissing } : {}) };
   await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
   return ready;
 }
@@ -4227,8 +4248,12 @@ app.post('/api/mentor/script', route(async (req, res) => {
   const ctx = await shareStudio(accountId, 'admin');
   if (!ctx) return void res.status(404).json({ error: `No PractiReel account "${accountId}".` });
   const reel = (req.body?.reel ?? {}) as Parameters<typeof mentorConcept>[0];
+  const media = await mentorProofMedia(req.body?.media);
+  const proofMissing = typeof req.body?.proofMissing === 'string' ? req.body.proofMissing.trim().slice(0, 300) : '';
+  const proofLine = media.length ? `\nReal screen recordings and screenshots are attached and will be shown on the lines about them; write those lines so they point at what is on screen: ${media.map((item, i) => `${i + 1}) ${item.note}`).join('; ')}.` : '';
   const ready = await writeMentorReady(ctx, {
-    concept: mentorConcept(reel), seconds: Number(reel.seconds) || undefined, previous: scriptFromBody(req.body?.previous),
+    media, proofMissing: proofMissing || undefined,
+    concept: mentorConcept(reel) + proofLine, seconds: Number(reel.seconds) || undefined, previous: scriptFromBody(req.body?.previous),
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
     replaces: typeof req.body?.replaces === 'string' && /^mentor-[\w-]{1,56}$/.test(req.body.replaces) ? req.body.replaces : undefined,
     // what the mentor planned (day, format, why, the reel it adapts): shown with the script, apart from other scripts
@@ -4259,7 +4284,8 @@ async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record:
     const ctx = await shareStudio(account, 'admin'); if (!ctx) throw new Error(`No PractiReel account "${account}".`);
     const studio = await loadStudioSettings(ctx.account); const settings = await resolvedSettings();
     const job = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel },
-      () => startNarration(ctx, { script: { title: item.title, lines: item.lines }, myVoice: true, then: autoReelRequest(item.title, studio.hybridStyle === 'photo') }, true, item));
+      () => startNarration(ctx, { script: { title: item.title, lines: item.lines }, myVoice: true,
+        then: { ...autoReelRequest(item.title, studio.hybridStyle === 'photo'), media: (item.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })) } }, true, item));
     await saveAutopilot({ ...record, state: 'making', startedAt: new Date().toISOString(), narrationId: job.id });
     console.log(`[autopilot] ${item.id} (${account}): making "${item.title}"`);
   } catch (error) {
@@ -4311,7 +4337,12 @@ async function autopilotTick() {
       const record = await loadAutopilot(item.id);
       const step = nextStep(item.mentor, record, new Date());
       const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
-      if (step === 'notify') {
+      // Never by itself: a stick skit (not a face + voice reel) or a reel whose real proof the phone could not record.
+      const hold = !item.myFace ? 'it is a stick-figure skit' : item.proofMissing ? `it needs ${item.proofMissing}` : '';
+      if (step === 'notify' && hold) {
+        await saveAutopilot({ id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'skipped', notifiedAt: new Date().toISOString(), error: hold, updatedAt: '' });
+        void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: ${hold}, so it won't be posted automatically. Make it now.`.slice(0, 180), url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` });
+      } else if (step === 'notify') {
         await saveAutopilot({ id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', notifiedAt: new Date().toISOString(), updatedAt: '' });
         void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: make it now, or PractiReel makes it and posts it as a trial reel in 10 minutes.`, url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` });
       } else if (step === 'make' && record) await autopilotMake({ ...item, mentor: item.mentor }, record);

@@ -301,7 +301,9 @@ export function StickStudio() {
   function openReady(item: ReadyItem) {
     const seconds_ = flow.seconds; newReel();
     setFlow({ seconds: item.mentor?.seconds || seconds_, mode: 'idea', concept: item.mentor?.topic || item.title, script: { title: item.title, lines: item.lines }, readyId: item.id,
-      ...(item.myFace ? { myFace: item.myFace } : {}), ...(item.mentor ? { mentor: item.mentor } : {}) });
+      ...(item.myFace ? { myFace: item.myFace } : {}), ...(item.mentor ? { mentor: item.mentor } : {}),
+      // the mentor phone's real screen recordings and screenshots come with the script as its own clips (owner, 2026-12-13)
+      ...(item.media?.length ? { media: item.media } : {}) });
     // Kept in the list until it is approved (POST /api/stick/narrate with readyId), so going back loses nothing.
     show('script');
   }
@@ -835,7 +837,7 @@ function MyReels({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-type ReadyItem = { id: string; title: string; lines: string[]; myFace?: string; mentor?: MentorCard };
+type ReadyItem = { id: string; title: string; lines: string[]; myFace?: string; mentor?: MentorCard; media?: OwnItem[] };
 
 /** Above a mentor script: what the mentor planned, so the script can be checked against it (owner, 2026-12-12). */
 export function MentorBrief({ card }: { card: MentorCard }) {
