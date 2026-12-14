@@ -92,7 +92,10 @@ export type HybridPlan = { beats: HybridBeat[]; segments: HybridSegment[]; stick
   /** What the creator's rules came to (server/real-people.ts): the real names protected, and "no AI pictures at all". */
   realNames?: string[];
   /** "Change pictures" (hybrid-beat-edit.ts): only these beats are made in the next hybrid-make; cleared after it. */
-  remake?: string[] };
+  remake?: string[];
+  /** Face moments Modal could not make, shown as a picture instead (owner, 2026-12-14: never a black gap). Such a reel
+   * needs a look before it goes out, so the autopilot never posts it by itself. */
+  faceFailed?: string[] };
 /**
  * The creator's rules the code holds the director to (owner, 2026-12-11/12), not just asks for: `names` = real people
  * and institutions (doctors, clinics, hospitals, their pages; not places) that no AI picture may show.

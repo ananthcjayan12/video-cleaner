@@ -1,10 +1,13 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cpuWork } from './governor.js';
-import { modalPool } from './modal-accounts.js';
+import { abortableSleep, modalPool } from './modal-accounts.js';
+
+/** Face clips of one reel start this far apart. */
+export const CLIP_STAGGER_MS = 5_000;
 
 /**
  * AI Talking-Head generator powered by Modal InfiniteTalk (narrator/infinitetalk_modal.py).
@@ -64,7 +67,7 @@ export async function generateTalkingHead(options: {
   /** The Modal account to render on (its token pair); default: this server's own login. */
   modalEnv?: NodeJS.ProcessEnv;
   /** The run's Modal app id (ap-…) as soon as Modal prints it: its cost on Modal's bill is looked up by it. */
-  onApp?: (appId: string) => void;
+  onApp?: (appId: string, billedById?: boolean) => void;
   signal?: AbortSignal;
   onLine?: (line: string) => void;
 }): Promise<{ outPath: string }> {
@@ -107,46 +110,24 @@ export async function generateTalkingHead(options: {
   ];
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(modalBin, args, {
-        cwd: narratorDir,
-        shell: false,
-        windowsHide: true,
-        env: options.modalEnv ?? process.env,
-      });
-      let stderr = '';
-      let stdout = '';
-      const onAbort = () => {
-        child.kill('SIGTERM');
-        reject(new Error('Stopped.'));
-      };
-      if (options.signal) {
-        if (options.signal.aborted) return onAbort();
-        options.signal.addEventListener('abort', onAbort, { once: true });
+    // The deployed app first (owner, 2026-12-14): `modal run` makes a new Modal app per clip, and 3 at once hit Modal's
+    // "App create rate limit". `modal run` stays the backup (not deployed yet, deploy failed, or MODAL_DEPLOYED=0).
+    let done = false;
+    const env = options.modalEnv ?? process.env;
+    if (process.env.MODAL_DEPLOYED !== '0' && await ensureDeployed(modalBin, narratorDir, env, options.onLine)) {
+      const python = await modalPython(modalBin);
+      const callArgs = ['infinitetalk_call.py', '--image', options.lookPath, '--audio', stagedAudio, '--out', path.join(outDir, '01_narration.mp4'),
+        '--workflow', 'workflow_api.json', '--prompt', prompt, '--audio-scale', String(audioScale), options.natural === false ? '--no-natural' : '--natural',
+        ...(options.width && options.height ? ['--width', String(options.width), '--height', String(options.height)] : [])];
+      try {
+        await runModalProcess(python, callArgs, narratorDir, env, options, (line) => { const call = line.match(/^call (fc-[A-Za-z0-9]+)/); if (call) options.onApp?.(call[1], false); });
+        done = true;
+      } catch (error) {
+        if (!(error instanceof Error && /NOT_DEPLOYED/.test(error.message))) throw error;
+        await forgetDeployed(env); options.onLine?.('the face renderer is not deployed on this account: using modal run');
       }
-      const emitLines = (chunk: Buffer, isErr: boolean) => {
-        const text = chunk.toString();
-        if (isErr) stderr += text; else stdout += text;
-        const app = text.match(/\b(ap-[A-Za-z0-9]{10,})\b/);
-        if (app) options.onApp?.(app[1]);
-        for (const line of text.split(/\r?\n/)) {
-          if (line.trim()) options.onLine?.(line.trim());
-        }
-      };
-      child.stdout.on('data', (chunk) => emitLines(chunk, false));
-      child.stderr.on('data', (chunk) => emitLines(chunk, true));
-      child.on('error', (error) => {
-        options.signal?.removeEventListener('abort', onAbort);
-        reject(new Error((error as NodeJS.ErrnoException).code === 'ENOENT'
-          ? 'Modal is not installed on this computer, so the AI face cannot be made. Install it and log in once: python3 -m venv ~/.local/modal-venv && ~/.local/modal-venv/bin/pip install modal && ln -s ~/.local/modal-venv/bin/modal ~/.local/bin/modal && modal token new'
-          : `Failed to launch ${modalBin}: ${error.message}`));
-      });
-      child.on('close', (code) => {
-        options.signal?.removeEventListener('abort', onAbort);
-        if (code === 0) resolve();
-        else reject(new Error(`Modal InfiniteTalk failed (exit ${code}): ${(stderr || stdout).slice(-800)}`));
-      });
-    });
+    }
+    if (!done) await runModalProcess(modalBin, args, narratorDir, env, options, (line) => { const app = line.match(/\b(ap-[A-Za-z0-9]{10,})\b/); if (app) options.onApp?.(app[1]); });
 
     const outputs = (await fs.readdir(outDir)).filter((name) => name.toLowerCase().endsWith('.mp4')).sort();
     if (!outputs.length) {
@@ -163,6 +144,80 @@ export async function generateTalkingHead(options: {
   } finally {
     await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/** Runs the modal CLI or the deployed-app caller, streaming its lines; "Stopped." when the reel is stopped. */
+function runModalProcess(bin: string, args: string[], cwd: string, env: NodeJS.ProcessEnv,
+  options: { signal?: AbortSignal; onLine?: (line: string) => void }, onEachLine: (line: string) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(bin, args, { cwd, shell: false, windowsHide: true, env });
+    let stderr = ''; let stdout = '';
+    const onAbort = () => { child.kill('SIGTERM'); reject(new Error('Stopped.')); };
+    if (options.signal) {
+      if (options.signal.aborted) return onAbort();
+      options.signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const emitLines = (chunk: Buffer, isErr: boolean) => {
+      const text = chunk.toString();
+      if (isErr) stderr += text; else stdout += text;
+      for (const line of text.split(/\r?\n/)) { if (line.trim()) { onEachLine(line.trim()); options.onLine?.(line.trim()); } }
+    };
+    child.stdout.on('data', (chunk) => emitLines(chunk, false));
+    child.stderr.on('data', (chunk) => emitLines(chunk, true));
+    child.on('error', (error) => {
+      options.signal?.removeEventListener('abort', onAbort);
+      reject(new Error((error as NodeJS.ErrnoException).code === 'ENOENT'
+        ? 'Modal is not installed on this computer, so the AI face cannot be made. Install it and log in once: python3 -m venv ~/.local/modal-venv && ~/.local/modal-venv/bin/pip install modal && ln -s ~/.local/modal-venv/bin/modal ~/.local/bin/modal && modal token new'
+        : `Failed to launch ${bin}: ${error.message}`));
+    });
+    child.on('close', (code) => {
+      options.signal?.removeEventListener('abort', onAbort);
+      if (code === 0) resolve();
+      else if (code === 3 && /NOT_DEPLOYED/.test(stderr)) reject(new Error(`NOT_DEPLOYED ${stderr.slice(-300)}`));
+      else reject(new Error(`Modal InfiniteTalk failed (exit ${code}): ${(stderr || stdout).slice(-800)}`));
+    });
+  });
+}
+
+/** The modal virtualenv's python (next to the modal CLI), which runs infinitetalk_call.py. */
+async function modalPython(modalBin: string) {
+  const real = await fs.realpath(modalBin).catch(() => modalBin);
+  const python = path.join(path.dirname(real), 'python');
+  return await fs.access(python).then(() => python, () => 'python3');
+}
+
+// ---- Deployed face renderer (owner, 2026-12-14). Each Modal account gets `modal deploy infinitetalk_modal.py::app`
+// once, and again whenever that file changes; ~/.video-cleaner/modal-deployed.json remembers which version each
+// account has (by a hash of its token id, never the token).
+const deployedFile = () => process.env.MODAL_DEPLOYED_FILE || path.join(os.homedir(), '.video-cleaner', 'modal-deployed.json');
+const accountKey = (env: NodeJS.ProcessEnv) => createHash('sha256').update(env.MODAL_TOKEN_ID || 'server-login').digest('hex').slice(0, 16);
+const readDeployed = () => fs.readFile(deployedFile(), 'utf8').then((text) => JSON.parse(text) as Record<string, { hash: string; at: string }>, () => ({} as Record<string, { hash: string; at: string }>));
+const deploying = new Map<string, Promise<boolean>>();
+async function forgetDeployed(env: NodeJS.ProcessEnv) {
+  const state = await readDeployed(); delete state[accountKey(env)];
+  await fs.writeFile(deployedFile(), JSON.stringify(state, null, 1)).catch(() => undefined);
+}
+/** True once this account runs the current renderer as a deployed app; false (use `modal run`) if it cannot be deployed. */
+export async function ensureDeployed(modalBin: string, narratorDir: string, env: NodeJS.ProcessEnv, onLine?: (line: string) => void): Promise<boolean> {
+  const key = accountKey(env);
+  const hash = createHash('sha256').update(await fs.readFile(path.join(narratorDir, 'infinitetalk_modal.py'))).digest('hex').slice(0, 16);
+  if ((await readDeployed())[key]?.hash === hash) return true;
+  const running = deploying.get(key); if (running) return running;
+  const work = (async () => {
+    onLine?.('deploying the face renderer to this Modal account (once)…');
+    try {
+      await runModalProcess(modalBin, ['deploy', 'infinitetalk_modal.py::app'], narratorDir, env, {}, () => undefined);
+      const state = await readDeployed(); state[key] = { hash, at: new Date().toISOString() };
+      await fs.mkdir(path.dirname(deployedFile()), { recursive: true }); await fs.writeFile(deployedFile(), JSON.stringify(state, null, 1));
+      console.error('[talking head] face renderer deployed to a Modal account');
+      return true;
+    } catch (error) {
+      console.error('[talking head] deploy failed, using modal run:', error instanceof Error ? error.message.slice(-300) : error);
+      return false;
+    }
+  })();
+  deploying.set(key, work);
+  try { return await work; } finally { deploying.delete(key); }
 }
 
 /** The modal CLI: MODAL_BIN, else on PATH, else the story-reels virtualenv (the app service has no modal on PATH). */
@@ -308,9 +363,11 @@ export async function renderTalkingSlices(options: {
   const motion = await lookMotion(options.lookPath);
   const size = options.size ? FACE_SIZES[options.size] : motion.width && motion.height ? { width: motion.width, height: motion.height } : undefined;
   const total = await narrationSeconds(options.ffmpegBin, options.narration);
-  const results = await Promise.all(options.slices.map(async (slice) => {
+  const results = await Promise.all(options.slices.map(async (slice, index) => {
     const outPath = path.join(options.outDir, `${slice.id}.mp4`);
     if (await fs.stat(outPath).then((stat) => stat.size > 20_000, () => false)) return { ...slice, file: outPath }; // made before a restart
+    // A few seconds apart, not all in the same second (owner, 2026-12-14: Modal refused the 3rd of 3 clips started at once).
+    if (index) await abortableSleep(index * CLIP_STAGGER_MS, options.signal).catch(() => undefined);
     const audio = path.join(options.outDir, `${slice.id}.wav`);
     const win = await cutFaceWindow(options.ffmpegBin, options.narration, total, slice, audio);
     const full = path.join(options.outDir, `${slice.id}.window.mp4`);
@@ -319,7 +376,8 @@ export async function renderTalkingSlices(options: {
       // Spread over every Modal account; a clip that hits an account's limit moves to the next one (owner, 2026-12-11).
       await modalPool().run((account, seenApp) => generateTalkingHead({ lookPath: picture, audioPath: audio, outPath: full, prompt, audioScale: options.audioScale ?? motion.audioScale ?? 0.8, natural: motion.natural, ...size, signal: options.signal,
         modalEnv: account.env, onApp: seenApp, onLine: (line) => { if (/rendered|✗|Error/i.test(line)) options.onLine?.(`${slice.id}: ${line}`); } }), {
-        meter: 'AI face', onStart: (account) => console.error(`[talking head] ${slice.id} on Modal account ${account.name}`),
+        meter: 'AI face', signal: options.signal, onStart: (account) => console.error(`[talking head] ${slice.id} on Modal account ${account.name}`),
+        onWait: (account, ms) => options.onLine?.(`${slice.id}: Modal is busy on ${account.name}, trying again in ${Math.round(ms / 1000)} s`),
         onSwitch: (from, to) => options.onLine?.(`${slice.id}: ${from.name} hit a limit, moved to ${to.name}`),
       });
       await cutFaceMoment(options.ffmpegBin, full, win.pre, slice.end - slice.start, outPath);

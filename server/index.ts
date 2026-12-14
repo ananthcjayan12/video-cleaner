@@ -24,7 +24,7 @@ import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
-import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
+import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, moodLook, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
 import { pickOwnClipStarts } from './own-clip-timing.js';
@@ -2992,9 +2992,9 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     // 1. The AI face, every slice at once on Modal (runs while the pictures are made).
     // "Change pictures": only the beats she changed are made (a face or picture that failed before is not tried again on its own).
     const only = p.remake?.length ? new Set(p.remake) : null; const mine = (seg: HybridSegment) => !only || only.has(seg.id);
-    const talking = p.segments.filter((seg) => seg.kind === 'talking' && mine(seg));
+    const talking = p.segments.filter((seg) => seg.kind === 'talking' && mine(seg)); let faceLook: string | undefined;
     const faces = talking.length && talk ? cutCameraFaces(talk.video, talking, path.join(dir, 'hybrid-talking'), settings.ffmpegBin!).then((n) => say(`${n}/${talking.length} face moments from your video`))
-      : talking.length ? (async () => renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: await reelFaceLook(project, switches.talking.look, settings, say), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
+      : talking.length ? (async () => renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: (faceLook = await reelFaceLook(project, switches.talking.look, settings, say)), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
       slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end, mood: seg.mood })), size: switches.talking.size, onLine: say }))()
       .then((made) => { for (const clip of made) { const seg = p.segments.find((item) => item.id === clip.id); if (seg) seg.file = clip.file; } say(`${made.filter((clip) => clip.file).length}/${talking.length} face clips`); }) : Promise.resolve();
     // 2. B-roll pictures: Codex image gen first (full/split one by one in high resolution, card/blur 4 to a sheet), ChatGPT only as backup.
@@ -3040,10 +3040,19 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     } })();
     await Promise.all([pictures, sticks]);
     await faces;
+    // A face moment Modal could not make (owner, 2026-12-14: a 2.5 s black gap with no captions went into a reel): it
+    // shows the director's picture for that moment as a card, else the face photo itself, never black. The reel is
+    // marked, so the autopilot leaves it for the owner to look at.
+    const failedFaces = talking.filter((seg) => !seg.file && !talk);
+    for (const seg of failedFaces) {
+      const still = seg.picture ?? (faceLook ? await moodLook(faceLook, seg.mood) : undefined);
+      if (still) Object.assign(seg, { kind: 'broll', mode: seg.picture ? 'card' : 'full', file: still, picture: undefined, label: undefined });
+    }
+    if (failedFaces.length) { p.faceFailed = [...new Set([...(p.faceFailed ?? []), ...failedFaces.map((seg) => seg.id)])]; say(`${failedFaces.length} face moment${failedFaces.length === 1 ? '' : 's'} could not be made: shown as a picture`); }
     p.remake = undefined;
     await saveHybridPlan(dir, p);
     const missing = p.segments.filter((seg) => !seg.file).length;
-    note(`${p.segments.length - missing}/${p.segments.length} visuals ready${missing ? ` (${missing} on the plain background)` : ''}`);
+    note(`${p.segments.length - missing}/${p.segments.length} visuals ready${failedFaces.length ? ` · ${failedFaces.length} AI face${failedFaces.length === 1 ? '' : 's'} failed, shown as a picture: check the reel` : ''}${missing ? ` (${missing} on the plain background)` : ''}`);
   }, async () => { plan = await loadHybridPlan(dir); });
 }
 
@@ -4518,6 +4527,11 @@ async function autopilotFollow(record: AutopilotRecord) {
     const job = autoJobs.get(project.id) ?? await readAutoJob(project);
     if (job?.state === 'failed') return fail(job.error || 'The reel could not be made.');
     if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
+    if ((await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) { // a face moment became a picture: the owner looks first
+      await saveAutopilot({ ...record, state: 'skipped', error: 'an AI face could not be made, so a picture shows there' });
+      void notify(record.account, { title: 'Made, but check it before posting', body: `${record.title}: an AI face could not be made, so a picture shows there. It was not posted.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
+      return;
+    }
     if (!(await loadAutopost()).on) { // paused while it was being made: it waits in the queue for its slot
       await saveAutopilot({ ...record, state: 'held' });
       void notify(record.account, { title: 'Made, not posted', body: `${record.title}: auto posting is paused, so it waits in the queue for the next slot.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });

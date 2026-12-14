@@ -15,6 +15,9 @@ TEST IN THE BROWSER:
 EXPORT THE WORKFLOW FOR BATCHING:
     In the browser: Workflow > Export (API)  -> save as  workflow_api.json  next to this file
 
+PRACTIREEL (2026-12-14): the server deploys this app once per Modal account (modal deploy infinitetalk_modal.py::app)
+and calls Renderer.render by name through infinitetalk_call.py, so no new app is made per clip.
+
 BATCH RENDER A FOLDER OF AUDIO CLIPS:
     modal run infinitetalk_modal.py::batch --image monk.png --audio-dir hooks --out-dir renders
     optional: --prompt "..." --width 480 --height 832 --workflow workflow_api.json
@@ -32,7 +35,7 @@ import modal
 # SETTINGS
 # ----------------------------------------------------------------------------------
 GPU = ["L40S", "A100-80GB", "H100"]  # first free one wins (an L40S queue once took 20+ min); all fit the model without block swap
-MAX_GPUS = 1          # how many clips render at the same time in a batch (1 = cheapest/safest)
+MAX_GPUS = 3          # GPUs at once: PractiReel sends a reel's 3 face clips together to the deployed app (2026-12-14)
 DEFAULT_PROMPT = (
     "an elderly Indian monk with a calm expression speaking directly to the camera, "
     "natural lip movement, subtle head motion, soft warm light"

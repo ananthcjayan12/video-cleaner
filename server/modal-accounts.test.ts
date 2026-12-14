@@ -3,15 +3,15 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { envFor, isModalLimitError, ModalPool, REST_MS, serverModalLogin, validateModalToken, type ModalAccountRecord } from './modal-accounts.js';
+import { BUSY_REST_MS, BUSY_WAITS_MS, envFor, isModalBusyError, isModalLimitError, ModalPool, REST_MS, serverModalLogin, validateModalToken, type ModalAccountRecord } from './modal-accounts.js';
 
 const account = (id: string, extra: Partial<ModalAccountRecord> = {}): ModalAccountRecord =>
   ({ id, name: id, tokenId: `ak-${id}12345678`, tokenSecret: `as-${id}12345678`, addedAt: 0, models: 'ready', ...extra });
 
-function pool(accounts: ModalAccountRecord[], options: { login?: string; now?: () => number } = {}) {
+function pool(accounts: ModalAccountRecord[], options: { login?: string; now?: () => number; waits?: number[] } = {}) {
   const state = { accounts, serverOff: false };
   const p = new ModalPool({ load: () => state, save: async (a, off) => { state.accounts = a; state.serverOff = off; } },
-    { serverLogin: async () => options.login ?? '', now: options.now });
+    { serverLogin: async () => options.login ?? '', now: options.now, sleep: async (ms) => { options.waits?.push(ms); } });
   return { p, state };
 }
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((r) => { resolve = r; }); return { promise, resolve }; };
@@ -159,4 +159,32 @@ test("spend reads each account's monthly bill", async () => {
   });
   const spend = await q.spend();
   assert.deepEqual(spend.map((s) => [s.name, s.meteredUsd, s.billedUsd, s.creditsUsd]), [["This server's login (owner)", 35.3, 4.26, 30], ['Jithu', 0.05, 0, 0.05]]);
+});
+
+const APP_CREATE = 'Modal InfiniteTalk failed (exit 1): RESOURCE_EXHAUSTED App create rate limit exceeded. Please wait and retry. for /modal.client.ModalClient/AppCreate';
+
+test('busy: "wait and retry" waits and tries the same account again, without resting it', async () => {
+  const waits: number[] = []; let calls = 0;
+  const { p } = pool([account('a'), account('b')], { waits });
+  const result = await p.run(async (slot) => { calls += 1; if (calls <= 2) throw new Error(APP_CREATE); return slot.id; });
+  assert.equal(calls, 3);
+  assert.equal(waits.length, 2);
+  assert.ok(waits[0] >= BUSY_WAITS_MS[0] * 0.8 && waits[0] <= BUSY_WAITS_MS[0] * 1.2 && waits[1] >= BUSY_WAITS_MS[1] * 0.8, String(waits));
+  assert.ok(!(await p.view()).accounts.find((v) => v.id === result)?.restingUntil);
+});
+
+test('busy: after the last wait the clip moves on and the account rests only briefly', async () => {
+  let now = 1000; const waits: number[] = [];
+  const { p } = pool([account('a'), account('b')], { now: () => now, waits });
+  const result = await p.run(async (slot) => { if (slot.id === 'a') throw new Error(APP_CREATE); return slot.id; });
+  assert.equal(result, 'b');
+  assert.equal(waits.length, BUSY_WAITS_MS.length);
+  assert.equal((await p.view()).accounts.find((v) => v.id === 'a')?.restingUntil, now + BUSY_REST_MS);
+});
+
+test('busy vs limit: slowing down is not running out of money', () => {
+  assert.ok(isModalBusyError(APP_CREATE));
+  assert.ok(isModalBusyError('429 Too Many Requests'));
+  assert.ok(!isModalBusyError('Workspace spend limit reached for this billing cycle'));
+  assert.ok(!isModalBusyError('RESOURCE_EXHAUSTED: out of credits'));
 });

@@ -15,8 +15,12 @@ import { priceUsage, recordUsage, usageContext, type EngineProfile, type UsageEn
  * - A new account's workspace is empty: it must download the models (~35 GB) once before it renders. Until then it is
  *   not used.
  * - Spread: each clip goes to the account with the fewest clips running now (ties take turns).
- * - Takeover: a clip that fails on a limit (spend limit, credits, billing, quota, rate limit, a bad or revoked token)
- *   moves to the next account, and the failing account rests for 30 minutes (it is still used if every account rests).
+ * - Busy (owner, 2026-12-14, after "App create rate limit exceeded. Please wait and retry." left a black gap in a reel):
+ *   Modal asking us to slow down is not the account's fault. The clip waits about 30 s, 1, 2 and 4 minutes (a little
+ *   random spread so clips don't retry together) and tries the same account again; only then does it move on, and the
+ *   account rests 5 minutes, not 30.
+ * - Takeover: a clip that fails on a limit (spend limit, credits, billing, quota, a bad or revoked token) moves to the
+ *   next account, and the failing account rests for 30 minutes (it is still used if every account rests).
  *   Any other failure (a bad render) is not retried elsewhere: it would only spend twice.
  * - Cost (owner, 2026-12-11: "how much each account used, and how much each video costs"): every face clip is written
  *   to its reel's usage.jsonl with the account that paid and its Modal app id, priced first from its run time. Modal's
@@ -48,8 +52,18 @@ const SETTLE_AFTER_MS = 90 * 60_000;
 export type ModalPending = { appId: string; accountId: string; account: string; file: string; estimateUsd: number; at: number; task: string; profile: EngineProfile };
 export type ModalSpend = { id: string; name: string; meteredUsd?: number; billedUsd?: number; creditsUsd?: number; error?: string };
 export const REST_MS = 30 * 60_000;
+/** How long a clip waits before asking a busy account again (Modal: "please wait and retry"); then it moves on. */
+export const BUSY_WAITS_MS = [30_000, 60_000, 120_000, 240_000];
+/** A busy account rests this long once a clip gave up on it. */
+export const BUSY_REST_MS = 5 * 60_000;
 const TOKEN_ID = /^ak-[A-Za-z0-9]{8,}$/;
 const TOKEN_SECRET = /^as-[A-Za-z0-9]{8,}$/;
+
+/** Modal asking to slow down (too many apps or calls at once): wait and try the same account again. */
+export function isModalBusyError(text: string) {
+  return /rate.?limit|please wait and retry|try again later|too many requests|\b429\b|temporarily unavailable|server is busy/i.test(text)
+    && !/spend(?:ing)? limit|billing|credits?|payment|quota/i.test(text);
+}
 
 /** A failure that another Modal account would not have: limits, money, or this account's sign-in. */
 export function isModalLimitError(text: string) {
@@ -106,6 +120,8 @@ export class ModalPool {
       pendingFile?: string;
       /** Runs `modal <args>` as one account and returns stdout (tests replace it). */
       modalCli?: (args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
+      /** Waits between tries on a busy account (tests replace it). */
+      sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
     } = {},
   ) {}
 
@@ -135,11 +151,12 @@ export class ModalPool {
   }
 
   /** Writes one face clip onto its reel (estimate from run time) and keeps it until Modal's bill shows its real cost. */
-  async meter(slot: Pick<ModalSlot, 'id' | 'name'>, appId: string, seconds: number, task: string) {
+  async meter(slot: Pick<ModalSlot, 'id' | 'name'>, appId: string, seconds: number, task: string, billed = true) {
     const estimateUsd = Math.round(Math.max(0, seconds) * MODAL_USD_PER_SECOND * 10000) / 10000;
     const context = usageContext();
     await recordUsage({ kind: 'render', provider: 'modal', model: 'InfiniteTalk', task, account: slot.name, appId, usd: estimateUsd, estimated: true, renderSeconds: Math.round(seconds) });
-    if (!context.file) return;
+    // A clip on the deployed app shares its app id with every other clip: Modal's bill cannot tell them apart, so it keeps the estimate.
+    if (!context.file || !billed) return;
     const pending: ModalPending = { appId, accountId: slot.id, account: slot.name, file: context.file, estimateUsd, at: this.now(), task, profile: context.profile };
     await this.withLedger(async () => {
       await fs.mkdir(path.dirname(this.pendingFile()), { recursive: true });
@@ -231,34 +248,51 @@ export class ModalPool {
    * Runs one render on the best account; on a limit failure, again on the next one, until every account was tried.
    * `work` gets the account's env for the modal CLI.
    */
-  async run<T>(work: (slot: ModalSlot, seenApp: (appId: string) => void) => Promise<T>, hooks: { onSwitch?: (from: ModalSlot, to: ModalSlot, reason: string) => void; onStart?: (slot: ModalSlot) => void;
+  async run<T>(work: (slot: ModalSlot, seenApp: (appId: string, billedById?: boolean) => void) => Promise<T>, hooks: { onSwitch?: (from: ModalSlot, to: ModalSlot, reason: string) => void; onStart?: (slot: ModalSlot) => void;
+    /** A busy account: the clip waits this long and tries the same account again. */
+    onWait?: (slot: ModalSlot, ms: number, reason: string) => void;
+    /** Stops a wait between tries. */
+    signal?: AbortSignal;
     /** Write each run's cost onto the current reel under this task name (failed runs too: Modal bills them). */
     meter?: string } = {}): Promise<T> {
     const slots = await this.slots();
     if (!slots.length) throw new Error('No Modal account is ready. Add one in the owner console → AI engines → Modal accounts (or log in on this server with: modal token new).');
     const tried = new Set<string>();
-    let slot = this.pick(slots, tried)!;
+    let slot = this.pick(slots, tried)!; let busyTries = 0;
     for (;;) {
       tried.add(slot.id);
       const s = this.state(slot.id); s.running += 1; s.lastUsedAt = this.now(); hooks.onStart?.(slot);
-      const started = this.now(); let appId = ''; const current = slot;
+      const started = this.now(); let appId = ''; let billed = true; const current = slot;
+      let wait = 0;
       try {
-        const result = await work(slot, (id) => { appId ||= id; });
+        const result = await work(slot, (id, billedById = true) => { if (!appId) { appId = id; billed = billedById; } });
         s.clips += 1; s.restingUntil = undefined; s.restReason = undefined;
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         s.failures += 1;
         if (message === 'Stopped.' || !isModalLimitError(message)) throw error;
-        s.restingUntil = this.now() + REST_MS; s.restReason = message.replace(/\s+/g, ' ').slice(-200);
-        const next = this.pick(slots, tried);
-        if (!next) throw new Error(`Every Modal account hit a limit. Last one (${slot.name}): ${s.restReason}`);
-        hooks.onSwitch?.(slot, next, s.restReason);
-        console.error(`[modal] ${slot.name} hit a limit, moving the clip to ${next.name}: ${s.restReason}`);
-        slot = next;
+        const reason = message.replace(/\s+/g, ' ').slice(-200);
+        if (isModalBusyError(message) && busyTries < BUSY_WAITS_MS.length) {
+          // Modal said "wait and retry": the same account, after a pause (±20% so clips don't come back together).
+          wait = Math.round(BUSY_WAITS_MS[busyTries] * (0.8 + Math.random() * 0.4)); busyTries += 1;
+          hooks.onWait?.(slot, wait, reason);
+          console.error(`[modal] ${slot.name} is busy, trying again in ${Math.round(wait / 1000)} s (${busyTries}/${BUSY_WAITS_MS.length}): ${reason}`);
+        } else {
+          s.restingUntil = this.now() + (isModalBusyError(message) ? BUSY_REST_MS : REST_MS); s.restReason = reason;
+          const next = this.pick(slots, tried);
+          if (!next) throw new Error(`Every Modal account hit a limit. Last one (${slot.name}): ${s.restReason}`);
+          hooks.onSwitch?.(slot, next, s.restReason);
+          console.error(`[modal] ${slot.name} hit a limit, moving the clip to ${next.name}: ${s.restReason}`);
+          slot = next; busyTries = 0;
+        }
       } finally {
         s.running -= 1;
-        if (hooks.meter && appId) await this.meter(current, appId, (this.now() - started) / 1000, hooks.meter).catch(() => undefined);
+        if (hooks.meter && appId) await this.meter(current, appId, (this.now() - started) / 1000, hooks.meter, billed).catch(() => undefined);
+      }
+      if (wait) {
+        await (this.options.sleep ?? abortableSleep)(wait, hooks.signal);
+        tried.delete(slot.id);
       }
     }
   }
@@ -364,4 +398,14 @@ export function configureModalPool(pool: ModalPool) { shared = pool; }
 export function modalPool(): ModalPool {
   shared ??= new ModalPool({ load: () => ({ accounts: [], serverOff: false }), save: async () => undefined });
   return shared;
+}
+
+/** Waits, or rejects with "Stopped." when the reel is stopped. */
+export function abortableSleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('Stopped.'));
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+    const onAbort = () => { clearTimeout(timer); reject(new Error('Stopped.')); };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
