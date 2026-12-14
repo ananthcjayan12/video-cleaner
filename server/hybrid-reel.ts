@@ -16,7 +16,7 @@ export type HybridSwitches = {
   /** real/share (owner, 2026-12-10): her own camera recording, not an AI face. Nothing to hide, so her face is full
    *  screen and comes back often between the pictures, about `share` of the reel (count/notBeforeSec/pause rules are AI-only). */
   talking: { on: boolean; count: number; minSec: number; maxSec: number; notBeforeSec: number; look: string; real?: boolean; share?: number;
-    /** Face sharpness (owner, 2026-12-11): the AI face's render size, 720p by default (480p is quicker and cheaper). */
+    /** Face sharpness: the AI face's render size, 480p by default (owner, 2026-12-14); 720p only when picked for a reel. */
     size?: 480 | 720 };
   /** faceBg: picture cards float over a blurred video of the creator's face (owner, 2026-12-10: optional; with no face
    *  moments in the reel, a saved face clip from an earlier reel is used). Off: the picture itself, blurred. */
@@ -37,7 +37,7 @@ export type OwnMedia = { id: string; kind: 'video' | 'image'; file: string; name
 
 /** The owner's defaults: the face only 4 short times, never at the very start (so viewers don't spot the AI). */
 export const DEFAULT_HYBRID: HybridSwitches = {
-  talking: { on: true, count: 4, minSec: 1.5, maxSec: 2.6, notBeforeSec: 3, look: 'ananthu-studio-v4.png', size: 720 },
+  talking: { on: true, count: 4, minSec: 1.5, maxSec: 2.6, notBeforeSec: 3, look: 'ananthu-studio-v4.png', size: 480 },
   broll: { on: true, modes: ['full', 'blur', 'card'], faceBg: true },
   stick: { on: true, maxScenes: 3, hook: true },
 };
@@ -54,7 +54,7 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
   const look = typeof t.look === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(t.look) ? t.look : d.talking.look;
   const switches: HybridSwitches = {
     talking: { on: t.on !== undefined ? Boolean(t.on) : d.talking.on, count: Math.round(num(t.count, d.talking.count, 1, 8)), minSec: num(t.minSec, d.talking.minSec, 1, 6),
-      maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look, size: Number(t.size) === 480 ? 480 : 720,
+      maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look, size: Number(t.size) === 720 ? 720 : 480,
       ...(t.real ? { real: true, share: num(t.share, 0.5, 0.15, 0.8) } : {}) },
     broll: { on: b.on !== undefined ? Boolean(b.on) : d.broll.on, modes: modes.length ? modes : d.broll.modes, faceBg: b.faceBg !== undefined ? Boolean(b.faceBg) : d.broll.faceBg,
       cardShare: num(b.cardShare, DEFAULT_CARD_SHARE, 0, 0.8) },

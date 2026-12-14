@@ -22,9 +22,9 @@ export const FACE_SECONDS: Record<FaceLength, (photoFirst: boolean) => { minSec:
 /** The person's choices for one reel. Anything left out uses the default. */
 export type ReelChoices = { faces?: number; faceLength?: FaceLength; faceSize?: FaceSize; sticks?: number; pictures?: boolean; faceBg?: boolean; cards?: CardMix; guide?: boolean };
 
-/** Face sharpness (owner, 2026-12-11): the AI face's render size. 720p is the default; 480p is quicker and cheaper. */
+/** Face sharpness: the AI face's render size. 480p is the default (owner, 2026-12-14: "we should be using 480 only"; 720p took ~3x the Modal time). */
 export type FaceSize = 480 | 720;
-export const FACE_SIZE_DEFAULT: FaceSize = 720;
+export const FACE_SIZE_DEFAULT: FaceSize = 480;
 
 /** Photo-first accounts (Pooja): realistic photos, stick scenes rare. Owner, 2026-12-11: 2 short face moments
  *  (2-3.2 s), no stick scenes, pictures half full screen and half cards, PDF auto. Others are unchanged. */

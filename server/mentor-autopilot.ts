@@ -68,7 +68,7 @@ export function autoReelRequest(title: string, photoFirst: boolean) {
   return {
     title,
     hybrid: {
-      talking: { on: true, count: 3, minSec: 1.2, maxSec: 3, size: 720 },
+      talking: { on: true, count: 3, minSec: 1.2, maxSec: 3, size: 480 },
       broll: { on: true, faceBg: true, cardShare: photoFirst ? 0.5 : 0.25 },
       stick: { maxScenes: photoFirst ? 0 : 3 },
     },
