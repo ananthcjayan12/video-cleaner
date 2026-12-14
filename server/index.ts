@@ -17,7 +17,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { autoReelRequest, clockLabel, DEFAULT_POST_TIME, nextStep, type AutopilotRecord } from './mentor-autopilot.js';
+import { autoReelRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextStep, postMoment, requeue, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
@@ -4313,6 +4313,11 @@ async function autopilotFollow(record: AutopilotRecord) {
     const job = autoJobs.get(project.id) ?? await readAutoJob(project);
     if (job?.state === 'failed') return fail(job.error || 'The reel could not be made.');
     if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
+    if (!(await loadAutopost()).on) { // paused while it was being made: it waits in the queue for its slot
+      await saveAutopilot({ ...record, state: 'held' });
+      void notify(record.account, { title: 'Made, not posted', body: `${record.title}: auto posting is paused, so it waits in the queue for the next slot.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
+      return;
+    }
     try { await sendToInstagram(project, { now: true, trial: 'manual', admin: true }); await saveAutopilot({ ...record, state: 'posting' }); }
     catch (error) { await fail(error instanceof Error ? error.message : String(error)); }
     return;
@@ -4323,15 +4328,104 @@ async function autopilotFollow(record: AutopilotRecord) {
     void notify(record.account, { title: 'Posted as a trial reel', body: `${record.title}: only non-followers see it until you share it in Instagram.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
   } else if (post?.status === 'failed') await fail(post.error || 'Instagram did not take it.');
 }
+// ---- Auto posting switch (owner, 2026-12-14, while Meta's Instagram publishing was failing): off = nothing is made or
+// posted by itself, and a planned reel that misses its time moves to the account's next posting slot, pushing the
+// later ones on (server/mentor-autopilot.ts requeue). Kept in stick-studio/autopost.json; no file = on.
+type Autopost = { on: boolean; changedAt?: string };
+const autopostFile = () => path.join(studioDir(), 'autopost.json');
+const loadAutopost = () => fs.readFile(autopostFile(), 'utf8').then((text) => ({ on: JSON.parse(text).on !== false, changedAt: JSON.parse(text).changedAt }) as Autopost, () => ({ on: true }) as Autopost);
+/** An account's posting times (India HH:MM) from the Reels Mentor's cadence for its Instagram handle; none = 7 pm. */
+async function postingTimes(account: string): Promise<string[]> {
+  const handle = (await workspaceFor(account).catch(() => undefined))?.instagram; if (!handle) return [];
+  const file = process.env.MENTOR_PROFILES || path.join(os.homedir(), 'phone-insights', 'mentor', 'profiles.json');
+  const profiles = await fs.readFile(file, 'utf8').then((text) => JSON.parse(text) as Record<string, { cadence?: { times?: unknown } }>, () => ({} as Record<string, never>));
+  const times = profiles[handle]?.cadence?.times;
+  return Array.isArray(times) ? times.filter((t): t is string => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t)) : [];
+}
+type QueueEntry = QueueItem & { account: string; title: string; held: boolean };
+async function loadReadyMentorScripts() {
+  const names = (await fs.readdir(readyScriptsDir()).catch(() => [] as string[])).filter((name) => /^mentor-[\w-]{1,56}\.json$/.test(name));
+  const items = await Promise.all(names.map((name) => fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null)));
+  return items.filter((item): item is ReadyScript & { mentor: MentorCard } => Boolean(item?.mentor && Array.isArray(item.lines)));
+}
+async function loadAutopilotRecords() {
+  const names = (await fs.readdir(autopilotDir()).catch(() => [] as string[])).filter((name) => name.endsWith('.json'));
+  const records = await Promise.all(names.map((name) => fs.readFile(path.join(autopilotDir(), name), 'utf8').then((text) => JSON.parse(text) as AutopilotRecord, () => null)));
+  return new Map(records.filter((r): r is AutopilotRecord => Boolean(r?.id && r.state)).map((r) => [r.id, r]));
+}
+/** Everything waiting to go out by itself: planned mentor scripts nobody made, and reels made while auto posting was paused. */
+async function postingQueue(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
+  const queue: QueueEntry[] = [];
+  for (const item of scripts) {
+    const account = item.account ?? PERSONAL_WORKSPACE.id; const record = records.get(item.id);
+    if (item.mentor.asked || reelTitled(account, item.title) || (record && record.state !== 'notified')) continue;
+    queue.push({ id: item.id, account, title: item.title, day: item.mentor.day, time: item.mentor.time, held: false });
+  }
+  for (const record of records.values()) {
+    if (record.state !== 'held') continue;
+    const post = record.projectId ? projects.get(record.projectId)?.instagramPost : undefined;
+    if (post && !['failed', 'draft', 'cancelled'].includes(post.status)) { await saveAutopilot({ ...record, state: 'posted' }); records.set(record.id, { ...record, state: 'posted' }); continue; } // the owner posted it
+    queue.push({ id: record.id, account: record.account, title: record.title, day: record.day, time: record.time, held: true });
+  }
+  return queue.sort((a, b) => (postMoment(a)?.getTime() ?? 0) - (postMoment(b)?.getTime() ?? 0));
+}
+/** Move queued reels to their slots; tell the account which missed reel went where. */
+async function requeueAll(queue: QueueEntry[], scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>, paused: boolean) {
+  const now = new Date();
+  for (const account of new Set(queue.map((entry) => entry.account))) {
+    const entries = queue.filter((entry) => entry.account === account);
+    const moves = requeue(entries, await postingTimes(account), now, paused); if (!moves.length) continue;
+    for (const move of moves) {
+      const entry = entries.find((e) => e.id === move.id)!;
+      if (entry.held) { const record = records.get(move.id)!; const next = { ...record, day: move.day, time: move.time }; await saveAutopilot(next); records.set(move.id, next); }
+      else {
+        const item = scripts.find((s) => s.id === move.id)!; const file = path.join(readyScriptsDir(), `${move.id}.json`);
+        if (!await fs.stat(file).then(() => true, () => false)) continue; // the mentor replaced it meanwhile
+        item.mentor = { ...item.mentor, movedFrom: item.mentor.movedFrom ?? `${item.mentor.day} ${item.mentor.time ?? DEFAULT_POST_TIME}`, day: move.day, time: move.time };
+        await fs.writeFile(file, JSON.stringify(item, null, 2));
+        if (records.get(move.id)?.state === 'notified') { await fs.rm(autopilotFile(move.id), { force: true }); records.delete(move.id); } // notified again at the new slot
+      }
+      Object.assign(entry, { day: move.day, time: move.time });
+      console.log(`[autopilot] queue ${account}: "${entry.title}" -> ${move.day} ${move.time}${move.missed ? ' (missed)' : ''}`);
+    }
+    const missed = moves.filter((m) => m.missed);
+    if (missed.length) {
+      const first = entries.find((e) => e.id === missed[0].id)!; const today = indiaSlot(now).day;
+      const tomorrow = indiaSlot(new Date(now.getTime() + 86400_000)).day;
+      const when = `${clockLabel(missed[0].time)} ${missed[0].day === today ? 'today' : missed[0].day === tomorrow ? 'tomorrow' : `on ${new Date(`${missed[0].day}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' })}`}`;
+      const others = moves.length - 1;
+      void notify(account, { title: 'Auto posting is paused', body: `${first.title}: moved to ${when}${others ? `; ${others} more reel${others === 1 ? '' : 's'} moved one slot on` : ''}.`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopost-queue-${account}` });
+    }
+  }
+}
+app.get('/api/autopost', route(async (_req, res) => {
+  requireAdmin(res); await hydrateProjects();
+  const autopost = await loadAutopost(); const scripts = await loadReadyMentorScripts(); const records = await loadAutopilotRecords();
+  const queue = await postingQueue(scripts, records);
+  res.json({ ...autopost, queue: queue.map(({ id, account, title, day, time, held }) => ({ id, account, title, day, time: time ?? DEFAULT_POST_TIME, held })) });
+}));
+app.put('/api/autopost', route(async (req, res) => {
+  requireAdmin(res); if (typeof req.body?.on !== 'boolean') return void res.status(400).json({ error: 'Send { on: true | false }.' });
+  const value: Autopost = { on: req.body.on, changedAt: new Date().toISOString() };
+  await fs.mkdir(studioDir(), { recursive: true }); await fs.writeFile(autopostFile(), JSON.stringify(value, null, 1));
+  console.log(`[autopilot] auto posting turned ${value.on ? 'on' : 'off'}`);
+  void autopilotTick(); res.json(value);
+}));
+
 let autopilotRunning = false;
 async function autopilotTick() {
   if (autopilotRunning) return; autopilotRunning = true;
   try {
     await hydrateProjects();
-    const names = (await fs.readdir(readyScriptsDir()).catch(() => [] as string[])).filter((name) => /^mentor-[\w-]{1,56}\.json$/.test(name));
-    for (const name of names) {
-      const item = await fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null);
-      if (!item?.mentor || !Array.isArray(item.lines)) continue;
+    const paused = !(await loadAutopost()).on;
+    const scripts = await loadReadyMentorScripts(); const records = await loadAutopilotRecords();
+    await requeueAll(await postingQueue(scripts, records), scripts, records, paused);
+    // On: a reel made while paused goes out at its (moved) slot.
+    if (!paused) for (const record of records.values()) {
+      const at = record.state === 'held' ? postMoment(record) : null;
+      if (at && at.getTime() <= Date.now()) await saveAutopilot({ ...record, state: 'making', startedAt: new Date().toISOString() });
+    }
+    for (const item of paused ? [] : scripts) { // paused: nothing is announced or made; the queue moved what was due
       const account = item.account ?? PERSONAL_WORKSPACE.id;
       if (reelTitled(account, item.title)) continue; // the owner made it
       const record = await loadAutopilot(item.id);

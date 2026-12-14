@@ -407,6 +407,7 @@ export function takeConnectResult() {
   return text;
 }
 
+export type Autopost = { on: boolean; changedAt?: string; queue: Array<{ id: string; account: string; title: string; day: string; time: string; held: boolean }> };
 export const api = {
   me: () => request<Me>('/api/me'),
   ideas: () => request<{ niche: Niche; label: string; week: Idea[]; all: Idea[] }>('/api/ideas'),
@@ -419,6 +420,9 @@ export const api = {
   postToYouTube: (id: string, body: ({ when: string } | { now: true }) & { title?: string; privacy?: YouTubePrivacy }) => request<{ post: YouTubePost }>(`/api/projects/${id}/youtube`, { method: 'POST', body: JSON.stringify(body) }),
   cancelYouTube: (id: string) => request<{ post: YouTubePost }>(`/api/projects/${id}/youtube/cancel`, { method: 'POST' }),
   connectYouTubeLink: (target: { workspaceId?: string; projectId?: string }) => request<{ url: string }>('/api/youtube/connect', { method: 'POST', body: JSON.stringify({ ...target, origin: window.location.origin, back: here() }) }),
+  /** Owner: the auto posting switch and the reels waiting to go out by themselves (oldest slot first). */
+  autopost: () => request<Autopost>('/api/autopost'),
+  setAutopost: (on: boolean) => request<{ on: boolean }>('/api/autopost', { method: 'PUT', body: JSON.stringify({ on }) }),
   social: (workspace?: string) => request<SocialDashboard>(`/api/social${workspace ? `?${new URLSearchParams({ workspace })}` : ''}`),
   cancelInstagram: (id: string) => request<{ post: InstagramPost }>(`/api/projects/${id}/instagram/cancel`, { method: 'POST' }),
   markPosted: (id: string, posted: boolean) => request<{ postedAt: string | null }>(`/api/projects/${id}/posted`, { method: 'POST', body: JSON.stringify({ posted }) }),

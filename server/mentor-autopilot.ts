@@ -18,7 +18,8 @@ export const TOO_LATE_MS = 6 * 3600_000;
 export type AutopilotRecord = {
   id: string; account: string; title: string; day: string; time: string;
   notifiedAt?: string; startedAt?: string; narrationId?: string; projectId?: string;
-  state: 'notified' | 'making' | 'posting' | 'posted' | 'failed' | 'skipped';
+  /** held: made, but auto posting was paused, so it waits in the queue for its (moved) slot. */
+  state: 'notified' | 'making' | 'posting' | 'posted' | 'failed' | 'skipped' | 'held';
   error?: string; updatedAt: string;
 };
 
@@ -67,4 +68,47 @@ export function autoReelRequest(title: string, photoFirst: boolean) {
     },
     guide: 'auto' as const, media: [] as never[],
   };
+}
+
+/**
+ * Auto posting can be paused (owner, 2026-12-14, while Meta's Instagram publishing was failing): then nothing is made
+ * or posted by itself, and a planned reel that misses its time moves to the account's next posting slot, pushing the
+ * reels after it one slot on, like a queue. Turned back on, each reel goes out at its (moved) slot.
+ */
+export type QueueItem = { id: string; day: string; time?: string };
+export type QueueMove = { id: string; day: string; time: string; missed: boolean };
+
+/** Day and time in India for a moment. */
+export function indiaSlot(at: Date) {
+  const ist = new Date(at.getTime() + 5.5 * 3600_000).toISOString();
+  return { day: ist.slice(0, 10), time: ist.slice(11, 16) };
+}
+/** The account's first posting slot strictly after `after` (times are India HH:MM; none means the evening slot). */
+export function nextSlot(after: Date, times: string[]): Date {
+  const clean = [...new Set(times.filter((t) => /^\d{2}:\d{2}$/.test(t)))].sort();
+  const slots = clean.length ? clean : [DEFAULT_POST_TIME];
+  const start = Date.parse(`${indiaSlot(after).day}T12:00:00Z`);
+  for (let i = 0; i < 400; i++) {
+    const day = new Date(start + i * 86400_000).toISOString().slice(0, 10);
+    for (const time of slots) { const at = new Date(`${day}T${time}:00+05:30`); if (at > after) return at; }
+  }
+  throw new Error('No posting slot found.');
+}
+/**
+ * Where one account's waiting reels should go, oldest planned first. Paused: a reel whose time has come moves to the
+ * next free slot after now. Always: two reels never share a time; the later one moves to the next slot after the
+ * earlier. A reel is never moved earlier. Returns only the reels that move.
+ */
+export function requeue(items: QueueItem[], times: string[], now: Date, paused: boolean): QueueMove[] {
+  const timed = items.map((item) => ({ item, at: postMoment(item) })).filter((x): x is { item: QueueItem; at: Date } => Boolean(x.at))
+    .sort((a, b) => a.at.getTime() - b.at.getTime() || a.item.id.localeCompare(b.item.id));
+  const moves: QueueMove[] = []; let previous = now;
+  for (const { item, at } of timed) {
+    const due = at.getTime() <= now.getTime();
+    if (due && !paused) continue; // on: the autopilot handles it at its time
+    if (at.getTime() > previous.getTime()) { previous = at; continue; }
+    const to = nextSlot(previous, times); previous = to;
+    moves.push({ id: item.id, ...indiaSlot(to), missed: due });
+  }
+  return moves;
 }

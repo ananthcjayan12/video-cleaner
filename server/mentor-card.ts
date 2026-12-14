@@ -9,6 +9,8 @@ export type MentorCard = {
   day: string; plan: string;
   /** Planned posting time on that day (HH:MM, India), when the mentor plans several reels a day. */
   time?: string;
+  /** Where it was planned before auto posting was paused and it moved along the queue ("YYYY-MM-DD HH:MM"). */
+  movedFrom?: string;
   /** Written from a reel the owner asked the mentor about (mentor-check.ts), not from the week plan. */
   asked?: boolean;
   topic?: string; format?: string; seconds?: number; trial?: boolean; series?: string;

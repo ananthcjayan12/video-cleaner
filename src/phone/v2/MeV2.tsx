@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { connectInstagram, connectYouTube, type Me, type Workspace } from '../../api';
+import { api, connectInstagram, connectYouTube, type Autopost, type Me, type Workspace } from '../../api';
+import { planDay, timeLabel } from '../../../server/mentor-card';
 import { LookPreview } from '../LookPreview';
 import { pushState, turnOffPush, turnOnPush, type PushState } from '../notify';
 import { Avatar, Button, IconTile, List, Pill, Ring, Row, Section, Sheet, Title, Toggle, TopBar } from '../ui/blocks';
@@ -25,6 +26,20 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
   const [lookOpen, setLookOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const canShare = owner || Boolean(me?.workspace?.stickReels);
+
+  const [autopost, setAutopost] = useState<Autopost | null>(null);
+  useEffect(() => { if (owner) void api.autopost().then(setAutopost).catch(() => undefined); }, [owner]);
+  async function toggleAutopost() {
+    if (!autopost) return;
+    try {
+      await api.setAutopost(!autopost.on); setAutopost(await api.autopost());
+      onToast(autopost.on ? 'Auto posting paused: missed reels move to the next slot' : 'Auto posting on');
+    } catch (error) { onToast(errorText(error)); }
+  }
+  const next = autopost?.queue[0];
+  const autopostSub = !autopost ? 'Checking…' : autopost.on
+    ? 'Planned reels nobody made are made and posted as trial reels at their time.'
+    : `Paused. Nothing is posted by itself; a reel that misses its time moves to the next slot.${autopost.queue.length ? ` ${autopost.queue.length} waiting · next: ${next!.title}, ${timeLabel(next!.time)} ${planDay(next!.day).when === 'today' ? 'today' : planDay(next!.day).label}` : ''}`;
 
   async function togglePush() {
     try {
@@ -79,6 +94,8 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
       </Section>
       {owner && <Section title="OWNER" action={<Pill status="owner" />}>
         <List className="ui-list-compact-controls">
+          <Row className="ui-row-wrap" lead={<IconTile name="send" />} title="Auto posting" sub={autopostSub}
+            trail={<Toggle label="Auto posting" checked={Boolean(autopost?.on)} disabled={!autopost} onChange={() => void toggleAutopost()} />} />
           <Row title="Owner console" setting={null} href="/?view=console#overview" />
           <Row title="Customer accounts" setting={null} href="#accounts" />
           <Row title="Engine settings & full editor" setting={null} href="/?advanced=1" />
