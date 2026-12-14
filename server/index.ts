@@ -22,7 +22,7 @@ import { mentorCard, type MentorCard } from './mentor-card.js';
 import { autoReelRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, postMoment, requeue, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
-import { accountFacePack, BUSINESS_AI_STYLE, isJithuStudio, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, moodLook, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
@@ -4096,6 +4096,9 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
   proofMissing?: string; sharedBy?: string; source?: { url: string; platform: string; uploader: string };
   /** The instruction sent with the share (owner, 2026-12-11): it goes on to the reel's director, not only the script writer. */
   notes?: string;
+  /** The script does not deliver what its first line promises (checked when the mentor's script is written): the card
+   * shows it and the autopilot never makes it by itself. */
+  promiseWarning?: string;
   /** Written by the Reels Mentor from its week plan (POST /api/mentor/script): shown in its own "From your mentor" list. */
   mentor?: MentorCard };
 async function readyScripts(res: express.Response) {
@@ -4431,18 +4434,45 @@ async function mentorProofMedia(input: unknown): Promise<NonNullable<ReadyScript
   }
   return out;
 }
+/**
+ * What the mentor planned to show (owner, 2026-12-14: the "9 bite types" chart never reached the reel): handed to the
+ * reel's director with the script, so a planned chart, list or diagram is made and kept on screen.
+ */
+function mentorVisualNotes(card?: MentorCard) {
+  if (!card) return '';
+  const parts = [card.firstFrame && `First frame: ${card.firstFrame}`, card.onScreenText && `On-screen text over it: ${card.onScreenText}`, card.structure && `Planned beats: ${card.structure}`].filter(Boolean);
+  if (!parts.length) return '';
+  const chart = /\b(chart|diagram|list|table|grid|infographic|labels?)\b/i.test(`${card.structure ?? ''} ${card.format ?? ''}`);
+  return [`The growth mentor planned these pictures for this reel. ${parts.join('. ')}.`,
+    chart ? 'It names a chart, list or diagram that shows the answer: make exactly that picture (labels in Malayalam where it says so) and keep it on screen while the voice talks about it.' : ''].filter(Boolean).join(' ').slice(0, 900);
+}
 async function writeMentorReady(ctx: StudioContext, options: { concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string; media?: ReadyScript['media']; proofMissing?: string }) {
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
   // A card planned as a stick skit stays a stick reel; every other planned reel is face + voice.
   const myFace = /\bstick\b/i.test(options.card?.format ?? '') ? undefined : faceAccountOf(ctx, studio);
   const rules = await loadMentorRules(ctx.workspace.id);
-  const script = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => writeStickScript({
-    concept: options.concept, accountRules: rules, seconds: options.seconds || studio.scriptSeconds || 45, sourceText: options.sourceText,
-    feedback: options.feedback, previous: options.previous && !options.previous.duo ? options.previous : undefined,
-    jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'),
+  const seconds = options.seconds || studio.scriptSeconds || 45; const choice = stepText(settings, 'script'); const workDir = path.join(ctx.dir, 'work');
+  const reelKind: ScriptReelKind = myFace ? 'face' : 'stick';
+  const write = (feedback?: string, previous?: StickScript) => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => writeStickScript({
+    concept: options.concept, accountRules: rules, seconds, sourceText: options.sourceText, reelKind,
+    feedback, previous, jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice, workDir,
   }));
+  let script = await write(options.feedback, options.previous && !options.previous.duo ? options.previous : undefined);
+  // Promise check (owner, 2026-12-14: "9 bite types" explained 1): the script must deliver all its first line promises.
+  // Rewritten once with the reason; if it still falls short, the card says so and the autopilot never makes it by itself.
+  const visual = mentorVisualNotes(options.card);
+  const check = () => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => checkScriptPromise({ script, seconds, plannedVisual: visual, settings: studio, textConfig: settings, choice, workDir }))
+    .catch((error) => { console.error('[mentor] promise check failed:', error instanceof Error ? error.message : error); return null; });
+  let verdict = await check();
+  if (verdict && (!verdict.delivered || !verdict.fits)) {
+    console.log(`[mentor] "${script.title}": promise "${verdict.promise}" ${verdict.delivered ? '' : `not delivered (${verdict.missing})`}${verdict.fits ? '' : ' and not the planned length'}: rewriting once`);
+    script = await write(`The first line promises "${verdict.promise}".${verdict.delivered ? '' : ` This is promised but not delivered: ${verdict.missing}.`}${verdict.fits ? '' : ` It is not about ${seconds} seconds long.`} Rewrite it so everything line 1 promises is delivered within about ${seconds} seconds; if it cannot fit, promise less.`, script);
+    verdict = await check();
+  }
+  const promiseWarning = verdict && !verdict.delivered ? `Promises ${verdict.promise}; missing ${verdict.missing}`.slice(0, 200) : undefined;
   if (options.replaces) await fs.rm(path.join(readyScriptsDir(), `${options.replaces}.json`), { force: true });
   const ready = { id: `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card,
+    ...(visual ? { notes: visual } : {}), ...(promiseWarning ? { promiseWarning } : {}),
     ...(options.media?.length ? { media: options.media } : {}), ...(options.proofMissing ? { proofMissing: options.proofMissing } : {}) };
   await fs.mkdir(readyScriptsDir(), { recursive: true }); await fs.writeFile(path.join(readyScriptsDir(), `${ready.id}.json`), JSON.stringify(ready, null, 2));
   return ready;
@@ -4807,7 +4837,7 @@ async function autopilotTick() {
       const step = nextStep(item.mentor, record, new Date());
       const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
       // Never by itself: a stick skit (not a face + voice reel) or a reel whose real proof the phone could not record.
-      const hold = !item.myFace ? 'it is a stick-figure skit' : item.proofMissing ? `it needs ${item.proofMissing}` : '';
+      const hold = !item.myFace ? 'it is a stick-figure skit' : item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises' : '';
       if (step === 'notify' && hold) {
         await saveAutopilot({ id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'skipped', notifiedAt: new Date().toISOString(), error: hold, updatedAt: '' });
         void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: ${hold}, so it won't be posted automatically. Make it now.`.slice(0, 180), url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` });

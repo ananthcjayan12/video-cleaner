@@ -224,7 +224,7 @@ const SCRIPT_SCHEMA = {
   required: ['title', 'lines'],
   properties: {
     title: { type: 'string' },
-    lines: { type: 'array', minItems: 3, maxItems: 30, items: { type: 'string' } },
+    lines: { type: 'array', minItems: 2, maxItems: 30, items: { type: 'string' } },
   },
 };
 
@@ -280,11 +280,45 @@ export function doctorAngle(settings: StickStudioSettings) {
   ].join('\n');
 }
 
-export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean; accountRules?: string[] }) {
+/** What the voice is laid over: a stick-figure skit (the default), the creator's face moments with pictures, or pictures only. */
+export type ScriptReelKind = 'stick' | 'face' | 'pictures';
+/** The shortest script the writer is asked for (owner, 2026-12-14: the mentor plans 8-s trial loops; it was 15). */
+export const SCRIPT_MIN_SECONDS = 7;
+/** At or under this, the tight short-reel shape applies (hook = promise, answer, send line). */
+export const SHORT_REEL_SECONDS = 20;
+
+const REEL_KIND_INTRO: Record<ScriptReelKind, string> = {
+  stick: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts). A stick-figure version of the creator acts it out with on-screen cards, so the words must carry the whole story.',
+  face: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts). The creator\'s own voice speaks it; the screen shows short moments of the creator talking and, most of the time, a picture of what each line says. Write lines that are easy to picture.',
+  pictures: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts) told with pictures only: the creator\'s own voice speaks over a picture for every line, no face on screen. Write for the pictures: each line is one picture, a new picture every 2-3 seconds, and the words point at what is on screen ("ഈ chart-ൽ…", "ഈ പല്ല് നോക്കൂ").',
+};
+
+/**
+ * The 5-step story method for health / clinic accounts (owner, 2026-12-14: Pooja's scripts got one sentence of
+ * guidance while Ananthu's got the full method), with the mentor app's rules for every PractiReel script
+ * (~/phone-insights/mentor/playbook.md: promise clear by ~6 s, a fresh beat midway, end when the promise is paid off,
+ * one send moment) and the health rules kept.
+ */
+const CLINIC_STORY_METHOD = [
+  'STORY METHOD (the same 5 steps as every account we run, inside the health rules):',
+  '1. STOP: line 1 stops the scroll with something specific: a fact the viewer can check in their own mouth or body, a patient\'s quoted words, or a number. No greeting, no "hello friends", no topic announcement.',
+  '2. STAY: line 1 makes a promise the viewer only gets by watching (an open loop). Make the promise clear by about 6 seconds, then deliver it; not too early, never not at all.',
+  '3. FEEL: every line paints something the viewer can see: a tooth, a mirror, a toothbrush, a moment at home, a number. If a line paints nothing, rewrite it.',
+  '4. FINISH: every line adds something new and grows out of the line before it (but / so, never and-then). Around the middle, one fresh beat: a new detail or a "this one surprises people" turn.',
+  '5. SEND: one line a Malayali viewer would forward to the family WhatsApp group. End the moment the promise is paid off: no recap, no outro.',
+  'One idea per reel.',
+].join('\n');
+
+/** Owner, 2026-12-14 ("9 bite types" promised 9 and explained 1): whatever line 1 promises must be fully delivered. */
+const PROMISE_RULE = 'PROMISE RULE: whatever line 1 promises must be fully delivered inside this reel. If it says "9 types", all 9 are named (or shown on a planned chart that the words point at); if it says "3 signs", all 3 are given. If the full answer cannot fit the length, promise less ("the 3 I see most often") instead of leaving it half done. A viewer who watches to the end must get everything the opening promised.';
+
+export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean; accountRules?: string[];
+  /** What the voice is laid over (default: a stick-figure skit). */
+  reelKind?: ScriptReelKind }) {
   const { settings } = input;
   const persona = input.jithu ? jithuPersona(settings) : '';
   const isBusiness = settings.niche === 'business-ai';
-  const seconds = Math.round(clamp(input.seconds, 15, 120, settings.scriptSeconds));
+  const seconds = Math.round(clamp(input.seconds, SCRIPT_MIN_SECONDS, 120, settings.scriptSeconds));
   const words = Math.round(seconds * wordsPerSecond(settings.scriptLanguage));
   const language = settings.scriptLanguage === 'english'
     ? 'Write in simple, spoken Indian English.'
@@ -304,7 +338,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
         'Numbers as digits.',
       ].join(' ');
   return [
-    'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts). A stick-figure version of the creator acts it out with on-screen cards, so the words must carry the whole story.',
+    REEL_KIND_INTRO[input.reelKind ?? 'stick'],
     persona,
     ...(input.sourceText
       ? [
@@ -336,7 +370,9 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
         'NAMES: picture details come from roles, times, objects and numbers ("the receptionist", "the owner\'s brother-in-law who does the accounts", "9:40 PM", "₹3,000 every month"), not invented proper names. Only use a business name, a person\'s name or a town if the concept or the earlier parts give one.',
         'Every number must be real, and give real value inside the reel itself, so a viewer learns something even without commenting. Be bold and playful, never preachy. End on a short, clever line that pays off the opening, not a lecture.',
       ].join('\n')
-      : 'SHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a question or a relatable moment that stops the scroll in under 3 seconds. Then the problem or common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.',
+      : `${CLINIC_STORY_METHOD}\nSHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a patient's words or a relatable moment that stops the scroll in under 3 seconds. Then the common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.`,
+    PROMISE_RULE,
+    seconds <= SHORT_REEL_SECONDS ? `SHORT REEL (about ${seconds} seconds): line 1 is the promise; the very next lines deliver it (the answer, the list, the check the viewer can do); the last line is the send line. No setup lines ("most people think…") unless that line is the twist itself. Every word earns its place.` : '',
     settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : (isBusiness ? `CALL TO ACTION: either the comment word ${FREEBIE_KEYWORD} for a real freebie (a PDF, template or prompt the viewer actually gets, e.g. "${FREEBIE_KEYWORD} എന്ന് comment ചെയ്താ മതി, PDF അയച്ചു തരാം"; always the word ${FREEBIE_KEYWORD}, never another word),`+' or a share line naming who to send it to ("business തുടങ്ങാൻ ആലോചിക്കുന്ന friend-ന് send ചെയ്യ്"). Never pure comment-bait: Malayalam viewers now mock "comment ചെയ്യ്" with nothing behind it. A share line plus one keyword is fine when there is a freebie.' : `End with a natural call to action (follow, save, or book; when there is a freebie: comment ${FREEBIE_KEYWORD}, never another word).`),
     isBusiness
       ? 'LINES: each line is one breath of the talk, 4-14 words: a sentence, or part of a longer sentence that the next line finishes. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.'
@@ -348,12 +384,12 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
     mentorRulesBlock(input.accountRules, input.concept),
     input.previous ? `PREVIOUS DRAFT:\nTitle: ${input.previous.title}\n${input.previous.lines.map((line, i) => `${i + 1}. ${line}`).join('\n')}` : '',
     input.feedback ? `CHANGES THE CREATOR ASKED FOR (apply them, keep what they did not mention):\n${input.feedback.trim()}` : '',
-    (isBusiness ? 'Before answering, quietly draft 3 different opening lines and keep the strongest. Then check the 5 steps: which familiar format, and where is the pattern break? Does line 1 open a question and say where we are, without the tool name? Can every line be pictured? Does the opening detail run through the middle and pay off at the end? Shuffle test: does every line depend on the one before it? Are beats joined by but/therefore, not and-then or a numbered list? Is there one line that makes people laugh or say "what?!"? Can it be retold in one sentence? Does it sound like a real Malayali talking natural Manglish, not a textbook? ' : '') + 'Before answering, check: does line 1 hook? Is it one story with a twist and a payoff? Is the length right? Are English words in English letters? Then return JSON: title (short English working title, max 8 words) and lines.',
+    (isBusiness ? 'Before answering, quietly draft 3 different opening lines and keep the strongest. Then check the 5 steps: which familiar format, and where is the pattern break? Does line 1 open a question and say where we are, without the tool name? Can every line be pictured? Does the opening detail run through the middle and pay off at the end? Shuffle test: does every line depend on the one before it? Are beats joined by but/therefore, not and-then or a numbered list? Is there one line that makes people laugh or say "what?!"? Can it be retold in one sentence? Does it sound like a real Malayali talking natural Manglish, not a textbook? ' : '') + 'Before answering, check: does line 1 hook? Is everything line 1 promises delivered by the end? Is it one story with a twist and a payoff? Is the length right? Are English words in English letters? Then return JSON: title (short English working title, max 8 words) and lines.',
   ].filter(Boolean).join('\n\n');
 }
 
 export async function writeStickScript(options: {
-  concept: string; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean;
+  concept: string; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean; reelKind?: ScriptReelKind;
   /** Rules approved in the Reels Mentor app for this account (server/mentor-rules.ts). */
   accountRules?: string[];
   settings: StickStudioSettings; textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal;
@@ -370,6 +406,29 @@ export async function writeStickScript(options: {
     signal: options.signal,
   }) as { title?: unknown; lines?: unknown };
   return cleanScript(raw);
+}
+
+export type PromiseCheck = { promise: string; delivered: boolean; fits: boolean; missing: string };
+const PROMISE_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['promise', 'delivered', 'fits', 'missing'],
+  properties: { promise: { type: 'string' }, delivered: { type: 'boolean' }, fits: { type: 'boolean' }, missing: { type: 'string' } },
+};
+export function buildPromiseCheckPrompt(script: StickScript, seconds: number, plannedVisual: string, language: StickStudioSettings['scriptLanguage']) {
+  const words = script.lines.join(' ').split(/\s+/).filter(Boolean).length;
+  return [
+    'You check a short reel script before it is voiced. Be strict and literal.',
+    `SCRIPT (planned length about ${seconds} seconds; it has ${words} words, about ${Math.round(words / wordsPerSecond(language))} seconds spoken):`,
+    script.lines.map((line, i) => `${i + 1}. ${line}`).join('\n'),
+    plannedVisual ? `PICTURES PLANNED FOR IT (they may deliver part of the promise if the words point at them):\n${plannedVisual}` : '',
+    'Answer in JSON: promise = what line 1 promises the viewer, in a few English words; delivered = true only if a viewer who watches to the end gets ALL of it (every item counted, in the words or on a planned picture the words point at); fits = true if the spoken length is within about 40% of the planned length; missing = what is promised but not delivered, in a few English words (empty when delivered).',
+  ].filter(Boolean).join('\n\n');
+}
+/** Does the script deliver what its first line promises? (owner, 2026-12-14) */
+export async function checkScriptPromise(options: { script: StickScript; seconds: number; plannedVisual?: string; settings: StickStudioSettings;
+  textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal }): Promise<PromiseCheck> {
+  const raw = await generateStructuredText({ config: options.textConfig, choice: options.choice, workDir: options.workDir, schema: PROMISE_SCHEMA, outputName: 'script-promise', signal: options.signal,
+    prompt: buildPromiseCheckPrompt(options.script, options.seconds, options.plannedVisual ?? '', options.settings.scriptLanguage) }) as Partial<PromiseCheck>;
+  return { promise: String(raw.promise ?? '').slice(0, 200), delivered: raw.delivered !== false, fits: raw.fits !== false, missing: String(raw.missing ?? '').slice(0, 200) };
 }
 
 export function cleanScript(raw: { title?: unknown; lines?: unknown }): StickScript {

@@ -87,7 +87,7 @@ test("a doctor's own account retells a reference reel as the doctor talking to p
   assert.equal(doctorAngle(normalizeStudioSettings({ niche: 'business-ai' })), '');
 });
 
-test('business scripts use the 5-step story method and natural Manglish; clinic scripts do not', () => {
+test('business scripts use the 5-step story method and natural Manglish; clinic scripts get the clinic method, not Manglish', () => {
   const business = buildScriptPrompt({ concept: 'Free CRM', settings: normalizeStudioSettings({ niche: 'business-ai' }) });
   assert.match(business, /STORY METHOD/);
   assert.match(business, /never "and then"/);
@@ -95,6 +95,8 @@ test('business scripts use the 5-step story method and natural Manglish; clinic 
   assert.match(business, /natural Manglish/);
   assert.match(business, /Shuffle test/);
   assert.doesNotMatch(business, /Numbered points .* are welcome/);
+  // Owner, 2026-12-14: clinic accounts get the same 5 steps, inside the health rules (they used to get one sentence).
   const clinic = buildScriptPrompt({ concept: 'Brushing', settings: DEFAULT_STUDIO_SETTINGS });
-  assert.doesNotMatch(clinic, /STORY METHOD|Manglish/);
+  assert.match(clinic, /STORY METHOD \(the same 5 steps as every account we run, inside the health rules\)/);
+  assert.doesNotMatch(clinic, /Manglish|Tuan Le/);
 });

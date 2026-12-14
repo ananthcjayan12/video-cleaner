@@ -16,12 +16,14 @@ export type MentorCard = {
   /** Written from a reel the owner asked the mentor about (mentor-check.ts), not from the week plan. */
   asked?: boolean;
   topic?: string; format?: string; seconds?: number; trial?: boolean; series?: string;
+  /** The mentor's beat plan and what is on screen (e.g. "a 3x3 bite chart stays on screen"): the reel's director makes it. */
+  structure?: string;
   why?: string; metric?: string; firstFrame?: string; onScreenText?: string;
   /** The niche reel it adapts: its creator, how many times their usual plays, and its link. */
   adapts?: { creator: string; times?: number; url?: string };
 };
 
-type Reel = { film?: unknown; time?: unknown; topic?: unknown; format?: unknown; seconds?: unknown; trial?: unknown; series?: unknown; why?: unknown; metric?: unknown;
+type Reel = { film?: unknown; time?: unknown; topic?: unknown; format?: unknown; structure?: unknown; seconds?: unknown; trial?: unknown; series?: unknown; why?: unknown; metric?: unknown;
   first_frame?: unknown; on_screen_text?: unknown; inspiration?: unknown; inspired_by?: unknown };
 
 const text = (value: unknown, max: number) => {
@@ -49,7 +51,7 @@ export function mentorCard(reel: Reel, day: unknown, plan: unknown): MentorCard 
   const seconds = Number(reel.seconds);
   const card: MentorCard = {
     day: isoDay(day), plan: isoDay(plan), time: clockTime(reel.time),
-    topic: text(reel.topic, 160), format: text(reel.format, 80), series: text(reel.series, 80),
+    topic: text(reel.topic, 160), format: text(reel.format, 80), series: text(reel.series, 80), structure: text(reel.structure, 400),
     seconds: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : undefined, trial: reel.trial === true ? true : undefined,
     film: reel.film === true || FILM_FORMAT.test(typeof reel.format === 'string' ? reel.format : '') ? true : undefined,
     why: text(reel.why, 400), metric: text(reel.metric, 80), firstFrame: text(reel.first_frame, 240), onScreenText: text(reel.on_screen_text, 160),
