@@ -8,7 +8,9 @@ export type ListedReelStatus = {
   step?: string; queuePosition?: number; finishedAt?: number; coverUrl?: string;
 };
 /** One row of the list: only what the row shows (the old /api/projects sent clips, media and edit state too). */
-export type ListedReel = { id: string; name: string; workspaceId: string; createdAt: string; updatedAt: string; postedAt?: string; reel: ListedReelStatus | null };
+export type ListedReel = { id: string; name: string; workspaceId: string; createdAt: string; updatedAt: string; postedAt?: string; reel: ListedReelStatus | null;
+  /** Media cleanup (server/media-store.ts): when the "not posted" notice went out, "Keep" was tapped, the videos were deleted here. */
+  cleanupNoticeAt?: string; keepMedia?: boolean; mediaCleanedAt?: string };
 
 export const REEL_GROUPS = ['needs', 'making', 'ready', 'drafts', 'posted', 'all'] as const;
 export type ReelGroup = (typeof REEL_GROUPS)[number];

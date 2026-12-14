@@ -21,7 +21,9 @@ export type Scene = { code: string; pack: ScenePack; name: string; how: string; 
   /** hands: a close shot of hands/objects (the sample picture and the check know it is not a face shot). */
   shot?: 'hands';
   /** voice: a signature line said to camera with real sound (kept for a later step; never used as a silent clip). */
-  voice?: boolean };
+  voice?: boolean;
+  /** empty: the scene has nobody in it (the sample photo shows the empty spot, not the doctor). */
+  empty?: boolean };
 
 const s = (code: string, pack: ScenePack, name: string, how: string, usedFor: string, extra: Partial<Scene> = {}): Scene => ({ code, pack, name, how, usedFor, ...extra });
 
@@ -54,7 +56,7 @@ export const SCENES: Scene[] = [
   s('C27', 'core', 'Turn around', 'Start with your back to the camera, turn and face it.', 'a reveal'),
   s('C28', 'core', 'Walk out', 'Nod, then walk out of the frame.', 'the last second'),
   s('C29', 'core', 'Low in frame', 'Sit lower so your head is in the bottom half, look up at the empty space and nod.', 'long on-screen text over you'),
-  s('C30', 'core', 'Empty spot', 'Your usual spot with nobody in it, 6 s.', 'title cards and the disclosure card'),
+  s('C30', 'core', 'Empty spot', 'Your usual spot with nobody in it, 6 s.', 'title cards and the disclosure card', { empty: true }),
   // Hands and desk: any doctor
   s('H1', 'hands', 'Writing notes', 'Pen on a plain notepad, a few words, no names.', '"write this down"', { shot: 'hands' }),
   s('H2', 'hands', 'Washing hands', 'At the sink, 5 s, soap visible.', 'hygiene, start of the day', { shot: 'hands' }),
@@ -75,7 +77,7 @@ export const SCENES: Scene[] = [
   s('D4', 'dental', "Kids' brush", "Hold a small kids' brush next to an adult one.", "children's teeth", { shot: 'hands' }),
   s('D5', 'dental', 'Pointing on the model', 'Point with a probe to the gum line, then a back tooth.', 'where a problem starts', { shot: 'hands' }),
   s('D6', 'dental', 'Material samples', 'Hold up crown or filling samples one by one.', 'ranking your choices: crowns, fillings', { shot: 'hands' }),
-  s('D7', 'dental', 'X-ray to the light', 'Hold an X-ray up to the window, no name visible, and look at it.', 'what the X-ray shows'),
+  s('D7', 'dental', 'X-ray to the light', 'Hold a dental X-ray (a panoramic X-ray of the teeth and jaw) up to the window, no name visible, and look at it.', 'what the X-ray shows'),
   s('D8', 'dental', 'Mirror and probe', 'Hold the mirror and probe up to the lens.', 'a check-up'),
   s('D9', 'dental', 'Empty chair', 'The empty dental chair, the light switching on.', 'a visit to the dentist'),
   s('D10', 'dental', 'Brush change', 'Hold an old splayed brush next to a new one, drop the old one in the bin.', 'when to change your brush', { shot: 'hands' }),
@@ -327,6 +329,12 @@ export function referencePrompt() {
   ].join('\n');
 }
 export function samplePrompt(scene: Scene) {
+  if (scene.empty) return [
+    'A vertical 9:16 photo for a doctors\' filming guide: the doctor\'s usual filming spot with NOBODY in it.',
+    'The same clinic room as in the attached photo (same wall, window and chair), the phone camera on a stand pointing at it, the chair empty.',
+    PHOTO,
+    'No people at all. No text, no letters, no numbers, no logos.',
+  ].join('\n');
   return [
     'A vertical 9:16 photo for a doctors\' filming guide that shows ONE pose to copy.',
     'The doctor is the SAME woman as in the attached photo: same face, hair, coat and saree.',

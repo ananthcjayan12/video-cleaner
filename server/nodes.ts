@@ -21,15 +21,23 @@ export type NodeInfo = { platform: string; arch: string; cpus: number; cpuModel:
   /** Has Chrome and the Claude/Codex CLI, so it can make ChatGPT pictures for reels sent to it (undefined: an older app). */
   chatgpt?: boolean;
   /** Which CLIs can drive its Chrome ('claude', 'codex'): a picture job goes only where the hub's chosen one is. */
-  chatgptEngines?: string[] };
+  chatgptEngines?: string[];
+  /** Runs several render steps in one trip and keeps big working files (owner, 2026-12-14); undefined: an older app. */
+  oneTrip?: boolean };
 export type NodeRecord = { id: string; name: string; tokenHash: string; createdAt: string; enabled: boolean };
 type Registry = { nodes: NodeRecord[]; defaultRenderOn: string; hubRenders: boolean };
 export type Roots = { data: string; config: string; repo: string; home: string };
-export type TaskSpec = { kind: string; projectId: string; payload: unknown; include: string[]; writable: string[] };
+export type TaskSpec = { kind: string; projectId: string; payload: unknown; include: string[]; writable: string[];
+  /** Files under include NOT sent down: the step makes them again (regex source, see remadeBy). */
+  skipDown?: string;
+  /** The node keeps big working files (heldUp) and sends them later, in a 'send-held' task (owner, 2026-12-14). */
+  holdUp?: boolean };
+/** How long each part of a node task took (seconds): copying down, the work, sending back. */
+export type TaskTiming = { copy: number; work: number; send: number; copiedMb: number; sentMb: number; held: number };
 type Task = TaskSpec & {
   id: string; nodeId: string; createdAt: number; state: 'queued' | 'sent' | 'done' | 'failed';
   cancel?: boolean; detail?: string; progress?: number;
-  resolve: (value: { result: unknown }) => void; reject: (error: Error) => void; onUpdate?: (detail?: string, progress?: number) => void;
+  resolve: (value: { result: unknown; timing?: TaskTiming }) => void; reject: (error: Error) => void; onUpdate?: (detail?: string, progress?: number) => void;
 };
 export type ManifestEntry = { path: string; size: number; mtime: number };
 
@@ -42,6 +50,24 @@ export const SKIP_UP = /(^|\/)(render-checkpoints|codex-work|\.git|node_modules)
 /** Hub-owned files a node never sends back (the hub keeps its own copy of the reel's state). */
 const NO_UPLOAD = /^data\/projects\/[^/]+\/(project\.json|auto\/job\.json)$/;
 const TEXT = /\.(json|jsonl|txt|ndjson)$/i;
+
+// ---- One trip per reel (owner, 2026-12-14): a render computer was sending every working file back after each step
+// and getting it again for the next one (13 Dec: 1.1 GB down + 2 x 135 MB up for one reel, about 6 min of copying).
+/** Files at least this big under a reel's auto/ folder stay on the node until the reel is done (sent in the background). */
+export const HOLD_MIN = 1024 * 1024;
+/** What the hub needs right away from a render step: small files, the finished reel (exports), the cut picture
+ *  (auto/video.mp4: the cover frames) and the mastered voice (auto/speech-master.wav: the reel's speed and sound mix).
+ *  Everything else big in auto/ is held: shots, other voice tracks, caption and motion frames, base.mp4, clip parts. */
+export const heldUp = (entry: ManifestEntry) => /^data\/projects\/[^/]+\/auto\//.test(entry.path) && entry.size >= HOLD_MIN && !/\/auto\/(video\.mp4|speech-master\.wav)$/.test(entry.path);
+/** Working files a group of steps makes again from scratch, so a node never needs the hub's old copies of them.
+ *  cutHere: the cutting step ran on this same node for this reel, so its copies of the cut files are the ones to use. */
+export function remadeBy(stages: string[], cutHere = false) {
+  const parts: string[] = [];
+  if (stages.includes('edit') || cutHere) parts.push('shots/', 'base\\.mp4$', 'video\\.mp4$', 'speech-(raw|deepfilter|master|master-plain)\\.wav$', 'sound-mix[^/]*\\.m4a$');
+  if (stages.includes('edit') || stages.includes('captions')) parts.push('captions-glass-frames/');
+  if (stages.includes('edit') || stages.includes('compose')) parts.push('motion-layer-frames/');
+  return parts.length ? `^data/projects/[^/]+/auto/(${parts.join('|')})` : undefined;
+}
 
 let registryFile = path.join(os.homedir(), '.video-cleaner', 'nodes.json');
 let hubRoots: () => Roots = () => ({ data: path.join(os.homedir(), 'VideoCleaner'), config: path.join(os.homedir(), '.video-cleaner'), repo: process.cwd(), home: os.homedir() });
@@ -174,7 +200,7 @@ export const pool = new RenderPool();
 export class NodeLostError extends Error {}
 /** Run one step on a node; resolves after the node has uploaded its files. */
 export function runOnNode(nodeId: string, spec: TaskSpec, hooks: { onUpdate?: (detail?: string, progress?: number) => void; signal?: AbortSignal } = {}) {
-  return new Promise<{ result: unknown }>((resolve, reject) => {
+  return new Promise<{ result: unknown; timing?: TaskTiming }>((resolve, reject) => {
     const task: Task = { ...spec, id: randomUUID(), nodeId, createdAt: Date.now(), state: 'queued', resolve, reject, onUpdate: hooks.onUpdate };
     tasks.set(task.id, task);
     const finish = () => { clearInterval(watch); setTimeout(() => tasks.delete(task.id), 60_000); };
@@ -255,7 +281,8 @@ export function nodeRoutes(app: { get: Function; post: Function; put: Function }
   }));
   app.get('/api/node/tasks/:taskId/manifest', guard(async (req, res, node) => {
     const task = taskFor(req, node.id); const roots = hubRoots();
-    res.json({ roots, files: await buildManifest(roots, task.include), mirror: task.writable });
+    const files = await buildManifest(roots, task.include); const skip = task.skipDown ? new RegExp(task.skipDown) : null;
+    res.json({ roots, files: skip ? files.filter((file) => !skip.test(file.path)) : files, mirror: task.writable, holdUp: Boolean(task.holdUp), skipDown: task.skipDown });
   }));
   app.get('/api/node/tasks/:taskId/file', guard(async (req, res, node) => {
     const task = taskFor(req, node.id); const virtual = String(req.query.path ?? '');
@@ -308,7 +335,7 @@ export function nodeRoutes(app: { get: Function; post: Function; put: Function }
   }));
   app.post('/api/node/tasks/:taskId/finish', guard(async (req, res, node) => {
     const task = taskFor(req, node.id); if (task.state === 'done' || task.state === 'failed') return void res.json({ ok: true });
-    if (req.body?.ok) { task.state = 'done'; task.resolve({ result: req.body.result }); }
+    if (req.body?.ok) { task.state = 'done'; task.resolve({ result: req.body.result, timing: req.body.timing as TaskTiming | undefined }); }
     else { task.state = 'failed'; task.reject(new Error(String(req.body?.error || 'The render computer failed.'))); }
     res.json({ ok: true });
   }));
@@ -338,6 +365,6 @@ export async function machineInfo(ffmpegBin: string, repoDir: string): Promise<N
   }
   const version = (await exec('git', ['-C', repoDir, 'rev-parse', '--short', 'HEAD'])).stdout.trim() || 'unknown';
   const cpus = os.cpus();
-  infoCache = { platform: process.platform, arch: process.arch, cpus: cpus.length, cpuModel: cpus[0]?.model?.trim() ?? '', memoryGb: Math.round(os.totalmem() / 1073741824), hostname: os.hostname(), encoder, version };
+  infoCache = { platform: process.platform, arch: process.arch, cpus: cpus.length, cpuModel: cpus[0]?.model?.trim() ?? '', memoryGb: Math.round(os.totalmem() / 1073741824), hostname: os.hostname(), encoder, version, oneTrip: true };
   return infoCache;
 }

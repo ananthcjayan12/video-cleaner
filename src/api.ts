@@ -395,10 +395,12 @@ export type SocialDashboard = {
   days: Array<{ day: string; instagram: number | null; youtube: number | null }>;
   reels: SocialReel[];
 };
-export type InstagramPost = { postId?: string; account: string; status: 'uploading' | 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled'; scheduledFor?: string; url?: string; error?: string; trial?: InstagramTrial; updatedAt: string };
+export type InstagramPost = { postId?: string; account: string; status: 'uploading' | 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled'; scheduledFor?: string; url?: string; error?: string; trial?: InstagramTrial; ai?: boolean; updatedAt: string };
 /** A trial reel is shown to non-followers first: 'manual' you share it later from the app, 'performance' Instagram does when it does well. */
 export type InstagramTrial = 'manual' | 'performance';
-export type InstagramState = { channel: string | null; configured: boolean; post: InstagramPost | null };
+export type InstagramState = { channel: string | null; configured: boolean; post: InstagramPost | null;
+  /** The reel was made with AI, so it gets Instagram's AI label unless changed on the post screen. */
+  aiDefault?: boolean };
 
 const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
 /** Open Instagram Login (run by PostPilot) for an account; it comes back to this page linked. */
@@ -421,7 +423,7 @@ export const api = {
   ideas: () => request<{ niche: Niche; label: string; week: Idea[]; all: Idea[] }>('/api/ideas'),
   setReelSpeed: (id: string, speed: number) => request<AutoJob>(`/api/projects/${id}/auto/speed`, { method: 'POST', body: JSON.stringify({ speed }) }),
   instagram: (id: string) => request<InstagramState>(`/api/projects/${id}/instagram`),
-  postToInstagram: (id: string, body: ({ when: string } | { now: true }) & { trial?: InstagramTrial }) => request<{ channel: string; post: InstagramPost }>(`/api/projects/${id}/instagram`, { method: 'POST', body: JSON.stringify(body) }),
+  postToInstagram: (id: string, body: ({ when: string } | { now: true }) & { trial?: InstagramTrial; ai?: boolean }) => request<{ channel: string; post: InstagramPost }>(`/api/projects/${id}/instagram`, { method: 'POST', body: JSON.stringify(body) }),
   pairPostPilot: (url: string) => request<{ url: string }>('/api/postpilot/pair', { method: 'POST', body: JSON.stringify({ url, origin: window.location.origin, back: here() }) }),
   connectInstagramLink: (target: { workspaceId?: string; projectId?: string }) => request<{ url: string }>('/api/instagram/connect', { method: 'POST', body: JSON.stringify({ ...target, origin: window.location.origin, back: here() }) }),
   youtube: (id: string) => request<YouTubeState>(`/api/projects/${id}/youtube`),
@@ -524,7 +526,7 @@ export const api = {
   clipsPage: (as?: string) => request<ClipsPage>(`/api/stick/clips${asQuery(as)}`),
   addClip: (code: string, uploadId: string, as?: string) => request<{ added: Array<{ id: string; status: 'ok' | 'retake'; reason?: string; take?: number }>; page: ClipsPage }>(`/api/stick/clips/${encodeURIComponent(code)}${asQuery(as)}`, { method: 'POST', body: JSON.stringify({ uploadId }) }),
   removeClip: (id: string, as?: string) => request<ClipsPage>(`/api/stick/clip-remove/${encodeURIComponent(id)}${asQuery(as)}`, { method: 'POST' }),
-  makeClipSamples: (as?: string) => request<{ started: boolean; missing?: number; running?: boolean }>(`/api/stick/clip-samples${asQuery(as)}`, { method: 'POST' }),
+  makeClipSamples: (as?: string, redo?: string[]) => request<{ started: boolean; missing?: number; running?: boolean }>(`/api/stick/clip-samples${asQuery(as)}`, { method: 'POST', body: JSON.stringify(redo ? { redo } : {}) }),
   stickReels: () => request<{ reels: Array<{ id: string; name: string; updatedAt: string; duration: number; state: 'planning' | 'pictures' | 'rendering' | 'ready' | 'failed' | 'draft'; url?: string; kind?: 'stick' | 'hybrid'; postedAt?: string }> }>('/api/stick/reels'),
   /** Read a reference reel from its link, or from an uploaded copy of it (uploadId) when the link can't be read. */
   fetchSource: (url: string, uploadId?: string) => request<{ job: SourceJob }>('/api/stick/source', { method: 'POST', body: JSON.stringify(uploadId ? { uploadId } : { url }) }),
@@ -575,6 +577,7 @@ export const api = {
   /** The phone's reel list in pages: one account (the owner picks it), one group, 20 at a time, with counts (server/reel-list.ts). */
   /** One reel's row, as in the reel list: name, account and posted state. */
   reelRow: (id: string) => request<ListedReel>(`/api/projects/${encodeURIComponent(id)}/row`),
+  keepMedia: (id: string, keep: boolean) => request<{ keepMedia: boolean }>(`/api/projects/${encodeURIComponent(id)}/keep-media`, { method: 'POST', body: JSON.stringify({ keep }) }),
   reels: (query: { account?: string; group: ReelGroup; cursor?: string; limit?: number }) => request<ReelPage>(`/api/reels?${new URLSearchParams({
     group: query.group, ...(query.account ? { account: query.account } : {}), ...(query.cursor ? { cursor: query.cursor } : {}), ...(query.limit ? { limit: String(query.limit) } : {}) })}`),
   /** Owner: how many reels each account has and how many need the owner (the account switch). */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { confirmTrial, hashtagLine, normalizeInstagramHandle, PostPilotClient, postPilotOrigin, postView, reelTitle, scheduleTimeValue, type InstagramPost } from './postpilot.js';
+import { confirmTrial, hashtagLine, normalizeInstagramHandle, PostPilotClient, postPilotOrigin, postView, reelTitle, scheduleTimeValue, type InstagramPost, confirmAiLabel, reelMadeWithAi } from './postpilot.js';
 import { createWorkspace, memberRoute, updateWorkspace, type WorkspaceFile } from './workspaces.js';
 
 test('instagram handles come from @names and the profile links people share', () => {
@@ -112,4 +112,23 @@ test('a trial reel stops unless PostPilot kept the trial choice', () => {
   assert.throws(() => confirmTrial({ ...remote, instagramTrial: 'performance' }, 'manual'), /did not keep/);
   assert.doesNotThrow(() => confirmTrial({ ...remote, instagramTrial: 'manual' }, 'manual'));
   assert.doesNotThrow(() => confirmTrial(remote, undefined));
+});
+
+test('AI label (owner, 2026-12-14): AI face, voice, pictures, Pixar or stick reels are labelled; a plain camera reel is not', () => {
+  const hybrid = (talking: { on: boolean; real?: unknown }, broll = false, stick = false) => ({ talking, broll: { on: broll }, stick: { on: stick } });
+  assert.equal(reelMadeWithAi(undefined, true), true); // stick reel
+  assert.equal(reelMadeWithAi({ hybrid: hybrid({ on: true }) }, false), true); // narration reel with the AI face
+  assert.equal(reelMadeWithAi({ hybrid: hybrid({ on: false }), cameraFace: false }, false), true); // narration (AI or cloned voice)
+  assert.equal(reelMadeWithAi({ hybrid: hybrid({ on: true, real: {} }), cameraFace: true }, false), false); // her camera face, her own clips only
+  assert.equal(reelMadeWithAi({ hybrid: hybrid({ on: true, real: {} }, true), cameraFace: true }, false), true); // + AI pictures
+  assert.equal(reelMadeWithAi({ broll: true }, false), true);
+  assert.equal(reelMadeWithAi({ broll: false, cutaways: { pixar: true } }, false), true);
+  assert.equal(reelMadeWithAi({ broll: false }, false), false);
+});
+
+test('an AI reel is never posted if PostPilot drops the AI label', () => {
+  assert.throws(() => confirmAiLabel({ id: 'p', status: 'draft' }, true), /did not keep the AI label/);
+  assert.throws(() => confirmAiLabel({ id: 'p', status: 'draft', aiGenerated: false }, true), /AI label/);
+  confirmAiLabel({ id: 'p', status: 'draft', aiGenerated: true }, true);
+  confirmAiLabel({ id: 'p', status: 'draft' }, false);
 });

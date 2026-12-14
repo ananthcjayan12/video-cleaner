@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, connectInstagram, connectYouTube, type AutoJob, type InstagramState, type InstagramTrial, type ReelPackage, type SocialReel, type YouTubePrivacy, type YouTubeState } from '../../api';
 import { compact, localInput } from '../SharePanel';
-import { Button, Chips, IconTile, List, Notice, Pill, Row, Section, Seg, Sheet, Spinner, cx } from '../ui/blocks';
+import { Button, Chips, IconTile, List, Notice, Pill, Row, Section, Seg, Sheet, Spinner, Toggle, cx } from '../ui/blocks';
 import { Icon, IgGlyph, YtGlyph } from '../ui/icons';
 import { errorText, go, Loading } from './shared';
 
@@ -74,8 +74,8 @@ export function usePosting(id: string, workspaceId: string | undefined, onToast:
     void (platform === 'instagram' ? connectInstagram({ projectId: id }) : connectYouTube({ projectId: id })).catch((error) => { setBusy(''); tell.current.onToast(errorText(error)); });
   };
   /** Post or schedule on each platform asked for. True when every one went through. */
-  async function send({ now, at, platforms, trial, title, privacy, before }: {
-    now: boolean; at?: Date; platforms: Platform[]; trial?: InstagramTrial | ''; title?: string; privacy?: YouTubePrivacy; before?: () => Promise<unknown>;
+  async function send({ now, at, platforms, trial, ai, title, privacy, before }: {
+    now: boolean; at?: Date; platforms: Platform[]; trial?: InstagramTrial | ''; ai?: boolean; title?: string; privacy?: YouTubePrivacy; before?: () => Promise<unknown>;
   }) {
     if (!platforms.length || (!now && !at)) return false;
     const body = now ? { now: true as const } : { when: at!.toISOString() };
@@ -83,7 +83,7 @@ export function usePosting(id: string, workspaceId: string | undefined, onToast:
     await before?.().catch(() => undefined);
     const done: string[] = []; const failed: string[] = [];
     if (platforms.includes('instagram')) {
-      try { const result = await api.postToInstagram(id, { ...body, ...(trial ? { trial } : {}) }); setIg((s) => s && { ...s, post: result.post }); done.push('Instagram'); }
+      try { const result = await api.postToInstagram(id, { ...body, ...(trial ? { trial } : {}), ...(ai !== undefined ? { ai } : {}) }); setIg((s) => s && { ...s, post: result.post }); done.push('Instagram'); }
       catch (error) { failed.push(`Instagram: ${errorText(error)}`); }
     }
     if (platforms.includes('youtube')) {
@@ -173,6 +173,7 @@ function PostChoices({ id, posting, cover, cap, onClose, onToast }: PostSheetPro
   const [timing, setTiming] = useState<'now' | 'best' | 'pick'>('best');
   const [slot, setSlot] = useState(() => localInput(best));
   const [trial, setTrial] = useState<InstagramTrial | ''>(ig.post?.trial ?? '');
+  const [ai, setAi] = useState<boolean>(ig.post?.ai ?? ig.aiDefault ?? false);
   const [title, setTitle] = useState(yt.post?.title || yt.defaultTitle || '');
   const [privacy, setPrivacy] = useState<YouTubePrivacy>(yt.post?.privacy ?? 'public');
   const [editing, setEditing] = useState(false);
@@ -185,7 +186,7 @@ function PostChoices({ id, posting, cover, cap, onClose, onToast }: PostSheetPro
   const close = () => { if (!sending) { void cap.save().catch(() => undefined); onClose(); } };
 
   async function post(now: boolean) {
-    const ok = await posting.send({ now, at, platforms, trial, title, privacy, before: cap.save });
+    const ok = await posting.send({ now, at, platforms, trial, ai, title, privacy, before: cap.save });
     if (ok) onClose();
   }
 
@@ -206,6 +207,10 @@ function PostChoices({ id, posting, cover, cap, onClose, onToast }: PostSheetPro
           </button>
         ))}
       </div>
+    </Section>}
+    {pickIg && <Section title="AI LABEL">
+      <List><Row title="Label as made with AI" sub={ig.aiDefault ? 'This reel was made with AI, so Instagram shows "AI info" on it. Needed for AI reels.' : 'Instagram shows "AI info" on the reel.'}
+        trail={<Toggle checked={ai} onChange={setAi} label="Label as made with AI" />} chevron={false} /></List>
     </Section>}
     {pickYt && <>
       <div className="ui-field"><label htmlFor={`${ids}-title`}>YouTube title</label>
@@ -267,7 +272,7 @@ function PostChoices({ id, posting, cover, cap, onClose, onToast }: PostSheetPro
         {tooSoon && slot && <small>Pick a time at least 5 minutes from now, or tap Now.</small>}</div>}
     </Section>
     {(pickIg || pickYt) && <List>
-      <Row setting="" title="More options" sub={[pickIg && TRIAL[trial], pickYt && `YouTube: ${PRIVACY[privacy]}`].filter(Boolean).join(' · ')} onClick={() => setView('more')} />
+      <Row setting="" title="More options" sub={[pickIg && TRIAL[trial], pickIg && ai && 'AI label', pickYt && `YouTube: ${PRIVACY[privacy]}`].filter(Boolean).join(' · ')} onClick={() => setView('more')} />
     </List>}
     {pickYt && yt.quota && !yt.quota.uploadsLeft && <Quota yt={yt} />}
   </Sheet>;
@@ -287,7 +292,7 @@ export function PostStatus({ posting }: { posting: Posting }) {
   const [retry, setRetry] = useState<Platform | null>(null);
   const { ig, yt, numbers } = posting;
   if (!posting.posts.length || !ig || !yt) return null;
-  const again = (platform: Platform) => posting.send({ now: true, platforms: [platform], trial: ig.post?.trial ?? '', title: yt.post?.title, privacy: yt.post?.privacy });
+  const again = (platform: Platform) => posting.send({ now: true, platforms: [platform], trial: ig.post?.trial ?? '', ai: ig.post?.ai, title: yt.post?.title, privacy: yt.post?.privacy });
   return <Section title="WHERE IT GOES">
     <List>{posting.posts.map((platform) => {
       const isIg = platform === 'instagram';
@@ -333,7 +338,7 @@ function MoveSheet({ posting, platform, onClose }: { posting: Posting; platform:
   const ok = Boolean(at && !Number.isNaN(at.getTime()) && at.getTime() > Date.now() + 4 * 60_000);
   const busy = Boolean(posting.busy);
   async function save() {
-    const done = await posting.send({ now: false, at, platforms: [platform], trial: posting.ig?.post?.trial ?? '', title: posting.yt?.post?.title, privacy: posting.yt?.post?.privacy });
+    const done = await posting.send({ now: false, at, platforms: [platform], trial: posting.ig?.post?.trial ?? '', ai: posting.ig?.post?.ai, title: posting.yt?.post?.title, privacy: posting.yt?.post?.privacy });
     if (done) onClose();
   }
   return <Sheet title={platform === 'instagram' ? 'Instagram post' : 'YouTube Short'} onClose={() => { if (!busy) onClose(); }} footer={<>

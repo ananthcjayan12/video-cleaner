@@ -18,6 +18,8 @@ export type InstagramTrial = 'manual' | 'performance';
 export const instagramTrialValue = (raw: unknown): InstagramTrial | undefined => (raw === 'manual' || raw === 'performance' ? raw : undefined);
 export type InstagramPost = {
   postId?: string; account: string; status: InstagramPostStatus; scheduledFor?: string; url?: string; error?: string; trial?: InstagramTrial;
+  /** Instagram's "AI info" label was asked for (owner, 2026-12-14). */
+  ai?: boolean;
   /** Instagram's id of the published reel (matches PostPilot's Instagram stats). */
   mediaId?: string;
   videoMediaId?: string; coverMediaId?: string; updatedAt: string;
@@ -60,10 +62,13 @@ export type PostPilotPost = {
   targetStatuses?: Record<string, string>;
   /** What PostPilot stored; older PostPilot versions leave it out because they do not know trial reels. */
   instagramTrial?: InstagramTrial | null;
+  /** Instagram's AI info label as PostPilot stored it; older PostPilot versions leave it out. */
+  aiGenerated?: boolean;
 };
 export type PostInput = {
   title: string; caption: string; hashtags: string; mediaId: string; thumbnailMediaId: string | null;
   platforms: ['instagram']; instagramAccount: string; action: 'draft' | 'schedule' | 'publish'; scheduledFor?: string; instagramTrial?: InstagramTrial | null;
+  aiGenerated?: boolean;
 };
 /** A YouTube Short of a finished reel (its own PostPilot post, so the Instagram and YouTube posts never hold each other up). */
 export type YouTubePostInput = {
@@ -112,6 +117,20 @@ export const hashtagLine = (tags: string[] = []) => tags.map((tag) => tag.trim()
  */
 export function confirmTrial(remote: PostPilotPost, trial: InstagramTrial | undefined) {
   if (trial && remote.instagramTrial !== trial) throw new Error('PostPilot did not keep the trial reel choice, so nothing was posted. PostPilot needs updating before trial reels can be posted; you can post it as a normal reel instead.');
+}
+
+/** An AI reel must carry Instagram's AI label (NMC; Instagram stops recommending unlabelled realistic AI): if PostPilot
+ *  did not keep it, stop before anything is scheduled or published. */
+export function confirmAiLabel(remote: PostPilotPost, ai: boolean | undefined) {
+  if (ai && remote.aiGenerated !== true) throw new Error('PostPilot did not keep the AI label, so nothing was posted. PostPilot needs updating before AI reels can be posted.');
+}
+/** Every reel made with AI is labelled: an AI face, an AI voice, AI pictures, Pixar clips or stick scenes. A camera reel
+ *  with only cuts, captions and her own clips is not. */
+export function reelMadeWithAi(options: { hybrid?: { talking: { on: boolean; real?: unknown }; broll: { on: boolean }; stick: { on: boolean } }; cameraFace?: boolean; broll?: boolean; cutaways?: unknown } | undefined, isStickReel: boolean) {
+  if (isStickReel) return true;
+  if (!options) return false;
+  if (options.hybrid) return !options.cameraFace || options.hybrid.broll.on || options.hybrid.stick.on || (options.hybrid.talking.on && !options.hybrid.talking.real);
+  return Boolean(options.broll || options.cutaways);
 }
 
 /** YouTube refuses < and > in titles and descriptions. */

@@ -51,9 +51,17 @@ export type AutoJob = {
   profile?: import('./usage.js').EngineProfile; cost?: import('./usage.js').UsageSummary;
   /** The computer the last render step ran on ('hub' or a node id), so the next one goes where the files already are. */
   renderNode?: string;
-  /** Only on a render computer: the one step the hub asked it to run. */
-  only?: AutoStageId;
+  /** Only on a render computer: the steps the hub asked it to run in one trip (owner, 2026-12-14: captions + compose together). */
+  only?: AutoStageId | AutoStageId[];
+  /** A render computer kept this reel's big working files (shots, voice tracks, frames) and sends them later: its id. */
+  heldOn?: string;
 };
+
+/** The render steps that go to a render computer in one trip: captions and the final step together (no hub step between them). */
+export function renderTrip(job: Pick<AutoJob, 'stages'>, id: AutoStageId): AutoStageId[] {
+  const pending = (stage: AutoStageId) => { const item = job.stages.find((s) => s.id === stage); return Boolean(item && item.state !== 'done' && item.state !== 'skipped'); };
+  return id === 'captions' && pending('compose') ? ['captions', 'compose'] : [id];
+}
 export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' | 'chatgpt'; broll: boolean; captions: boolean; review: boolean; thumbnail?: boolean; postCaption?: boolean;
   /** Where the render steps run: 'auto' (any free computer), 'hub' or a render computer's id; unset = the owner's default. */
   renderOn?: string;

@@ -23,7 +23,7 @@ const STEP_LABEL: Record<string, string> = {
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 /** What the reel page needs to know about the reel itself (one row of the reel list, not the whole list). */
-export type ReelInfo = Pick<ListedReel, 'name' | 'postedAt' | 'workspaceId'> & Partial<Pick<ListedReel, 'reel'>>;
+export type ReelInfo = Pick<ListedReel, 'name' | 'postedAt' | 'workspaceId'> & Partial<Pick<ListedReel, 'reel' | 'cleanupNoticeAt' | 'keepMedia' | 'mediaCleanedAt'>>;
 export type ReelState = ReturnType<typeof useReel>;
 /**
  * The reel's job, checked every few seconds while it is being made, waits for the user, or the cover or a faster copy

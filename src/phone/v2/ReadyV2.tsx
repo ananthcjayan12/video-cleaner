@@ -109,6 +109,11 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
         <li className={done ? 'is-done' : 'is-current'} aria-current={done ? undefined : 'step'}><span aria-hidden="true">{done ? <Icon name="check" /> : 4}</span>Post</li>
       </ol>
       <Title title={title} help={help} />
+      {project?.mediaCleanedAt && <Notice>{project.postedAt ? 'Posted, so its working files were cleared to save space. The reel itself is kept for 14 days after that.' : 'Not posted, so its videos were cleared to save space.'}</Notice>}
+      {project?.cleanupNoticeAt && !project.keepMedia && !project.postedAt && !project.mediaCleanedAt && <Notice tone="warning"
+        action={<Button small kind="secondary" onClick={() => void api.keepMedia(id, true).then(() => { reel.setProject({ ...project, keepMedia: true }); onToast('Kept. Its videos will not be deleted.'); }, (err) => onToast(errorText(err)))}>Keep</Button>}>
+        Not posted in 14 days, so its videos will be deleted in 2 days to save space. Tap Keep to keep them.
+      </Notice>}
       <ReelVideo src={job.previewUrl} poster={poster} seconds={job.finalSeconds} />
       {job.speeding && <Notice><p><Spinner /> Making the {job.speeding}x version… about a minute.</p></Notice>}
       {pkg?.state === 'failed' && <Notice tone="error" action={<Button small kind="secondary" onClick={remakePackage}>Try again</Button>}>The cover and caption could not be made.</Notice>}

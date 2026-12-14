@@ -2,6 +2,7 @@ import { stoppable } from './child-stop.js'; // first: ties the programs a reel 
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
 import { LONG_CLIP, askGemini, prepareOwnMedia } from './own-media-prep.js';
+import { cleanupStep, hasObject, linkFor, loadR2, nightlyBackup, putFile, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS } from './media-store.js';
 import { PACK_NAMES, SCENES, addClip, asOwnMedia, checkPrompt, cleanCheck, faceCountWithClips, filmNext, loadIndex, packsFor, pickCandidates, recordUses, referenceFile, referencePrompt, removeClip, sampleFile, samplePrompt, saveIndex, sceneByCode, type Scene } from './clip-library.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
@@ -33,7 +34,7 @@ import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
 import { archivePlanPictures, libraryForDirector, pictureLibrary, reuseLibraryPictures } from './picture-library.js';
-import { addNode, computersView, configureHub, loadRegistry, machineInfo, NodeLostError, nodeInfo, nodeName, nodeRoutes, pool as renderPool, renderChoices, runOnNode, toReal, toVirtual, updateRegistry, type Roots } from './nodes.js';
+import { addNode, computersView, configureHub, loadRegistry, machineInfo, NodeLostError, nodeInfo, nodeName, nodeRoutes, pool as renderPool, remadeBy, renderChoices, runOnNode, toReal, toVirtual, updateRegistry, type Roots } from './nodes.js';
 import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -116,7 +117,7 @@ const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, loadSubscribers, notify, notifyShare, removeSubscriber, vapidKeys } from './push.js';
-import { confirmTrial, hashtagLine, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats, type InstagramTrial } from './postpilot.js';
+import { confirmAiLabel, confirmTrial, hashtagLine, reelMadeWithAi, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats, type InstagramTrial } from './postpilot.js';
 import { socialDashboard } from './social-dashboard.js';
 import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
@@ -136,7 +137,7 @@ import { guideContent, originalGuidePdf, publishReelGuide, publishedGuide, readO
 import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedbackNote } from './reel-feedback.js';
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
-import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage } from './auto-reel.js';
+import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage } from './auto-reel.js';
 import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, extractCandidateFrames, FRAME_COUNT, framePaths, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
 import { buildCaptionPhrases, type CaptionWordIn } from './captions.js';
 import { buildCleanPrompt, cleanIntensityValue, keptDuration, targetDurationValue, targetFeedback, type CleanNotes } from './clean.js';
@@ -1118,7 +1119,11 @@ app.put('/api/uploads/:uploadId', (req, res) => {
 app.get('/api/projects/:id/exports/:file', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const name = path.basename(routeParam(req.params.file));
   const file = path.join(exportsDir(project), name); const stat = await fs.stat(file).catch(() => null);
-  if (!stat?.isFile()) return void res.status(404).json({ error: 'Export not found' });
+  if (!stat?.isFile()) { // posted and cleaned up here: the finished reel is in R2 for 14 days
+    const key = project.r2Videos?.[name]; const r2 = key ? await loadR2(CONFIG_DIR) : null;
+    if (key && r2) return void res.redirect(302, linkFor(r2, key, 3600));
+    return void res.status(404).json({ error: project.mediaCleanedAt ? 'This reel was posted more than 14 days ago; its video is no longer kept.' : 'Export not found' });
+  }
   // Always check with the server (ETag/Last-Modified make that a cheap 304). It was cached for 7 days, but some steps
   // remake a file under the same name, and a stale or half-cached copy came out as a corrupted save (owner, 2026-12-06).
   res.setHeader('Cache-Control', 'private, no-cache');
@@ -1442,6 +1447,7 @@ app.get('/api/projects', route(async (_req, res) => {
 const listedReel = async (project: Project): Promise<ListedReel> => {
   const reel = await reelStatus(project);
   return { id: project.id, name: project.name, workspaceId: projectWorkspaceId(project), createdAt: project.createdAt, updatedAt: project.updatedAt, postedAt: project.postedAt,
+    cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, mediaCleanedAt: project.mediaCleanedAt,
     reel: reel ? { kind: 'kind' in reel ? reel.kind : undefined, state: reel.state, step: reel.step, queuePosition: 'queuePosition' in reel ? reel.queuePosition : undefined, finishedAt: 'finishedAt' in reel ? reel.finishedAt : undefined, coverUrl: reel.coverUrl } : null };
 };
 app.get('/api/reels', route(async (req, res) => {
@@ -2470,6 +2476,11 @@ app.post('/api/push/subscribe', route(async (req, res) => {
   const user = userOf(res); await addSubscriber({ username: user.username, role: user.role, workspaceId: user.workspaceId, subscription: req.body?.subscription }); res.json({ ok: true });
 }));
 app.post('/api/push/unsubscribe', route(async (req, res) => { await removeSubscriber(String(req.body?.endpoint ?? '')); res.json({ ok: true }); }));
+// "Keep" on the not-posted notice: this reel's videos are never deleted by the cleanup (body { keep: false } undoes it).
+app.post('/api/projects/:id/keep-media', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); project.keepMedia = req.body?.keep === false ? undefined : true;
+  await saveProject(project, false); res.json({ keepMedia: Boolean(project.keepMedia) });
+}));
 app.post('/api/projects/:id/posted', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); project.postedAt = req.body?.posted === false ? undefined : new Date().toISOString();
   await saveProject(project, false); res.json({ postedAt: project.postedAt ?? null });
@@ -2506,7 +2517,7 @@ async function refreshInstagramPost(project: Project) {
 }
 app.get('/api/projects/:id/instagram', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project)); const settings = await resolvedSettings();
-  res.json({ channel: workspace.instagram ?? null, configured: Boolean(settings.postpilotUrl && settings.postpilotApiKey), post: await refreshInstagramPost(project) ?? null });
+  res.json({ channel: workspace.instagram ?? null, configured: Boolean(settings.postpilotUrl && settings.postpilotApiKey), post: await refreshInstagramPost(project) ?? null, aiDefault: await aiLabelDefault(project, await readAutoJob(project)) });
 }));
 // ---- Connecting without opening PostPilot: pair PractiReel with PostPilot (one Allow click), and
 // "Connect Instagram" for an account (PostPilot runs the Instagram login and sends the person back here).
@@ -2576,7 +2587,12 @@ const refuse = (message: string) => Object.assign(new Error(message), { status: 
  * it as a trial reel. Returns once the upload has started (it carries on in the background; GET .../instagram polls).
  * Used by POST /api/projects/:id/instagram and by the mentor autopilot.
  */
-async function sendToInstagram(project: Project, options: { now: boolean; scheduledFor?: string; trial?: InstagramTrial; admin: boolean }) {
+/** Whether the reel gets Instagram's AI label unless someone changes it on the post screen. */
+async function aiLabelDefault(project: Project, job?: AutoJob | null) {
+  const stick = await fs.access(path.join(project.workDir, 'stick-draft.json')).then(() => true, () => false);
+  return reelMadeWithAi(job?.options, stick);
+}
+async function sendToInstagram(project: Project, options: { now: boolean; scheduledFor?: string; trial?: InstagramTrial; ai?: boolean; admin: boolean }) {
   const workspace = await workspaceFor(projectWorkspaceId(project));
   if (!workspace.instagram) throw refuse(options.admin ? `Set the Instagram handle for ${workspace.name} in Accounts first.` : 'Your Instagram account is not linked yet. Ask us to link it.');
   const client = await postPilot();
@@ -2587,8 +2603,9 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
   const job = await readAutoJob(project);
   if (job?.state !== 'completed' || !job.outputPath) throw refuse('The reel is not finished yet.');
   if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) throw refuse('The finished video file is missing. Make the reel again.');
+  const ai = options.ai ?? previous?.ai ?? await aiLabelDefault(project, job);
   const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
-  const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, trial, error: undefined, url: undefined, updatedAt: new Date().toISOString() };
+  const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, trial, ai, error: undefined, url: undefined, updatedAt: new Date().toISOString() };
   instagramUploads.add(project.id); await setInstagramPost(project, post);
   // The upload can take minutes, so it runs after the reply; the phone polls GET .../instagram.
   void (async () => {
@@ -2599,14 +2616,15 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
       const cover = await reelCoverFile(project);
       const coverMediaId = post.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
       Object.assign(post, { videoMediaId, coverMediaId });
-      const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null };
-      // Draft first, then publish once: a timeout can never make two posts. A trial reel is always saved as a draft
-      // first and checked, so it is only scheduled or published once PostPilot has kept the trial choice.
-      const first: PostInput = trial ? { ...input, action: 'draft', scheduledFor: undefined } : input;
+      const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null, aiGenerated: ai };
+      // Draft first, then publish once: a timeout can never make two posts. A trial reel or an AI-labelled reel is always
+      // saved as a draft first and checked, so it is only scheduled or published once PostPilot has kept the choice.
+      const careful = Boolean(trial || ai);
+      const first: PostInput = careful ? { ...input, action: 'draft', scheduledFor: undefined } : input;
       let remote = post.postId ? await client.updatePost(post.postId, first) : await client.createPost(first);
       post.postId = remote.id;
-      confirmTrial(remote, trial);
-      if (trial && !now) { remote = await client.updatePost(remote.id, input); confirmTrial(remote, trial); }
+      confirmTrial(remote, trial); confirmAiLabel(remote, ai);
+      if (careful && !now) { remote = await client.updatePost(remote.id, input); confirmTrial(remote, trial); confirmAiLabel(remote, ai); }
       if (now) remote = await client.publish(remote.id);
       instagramUploads.delete(project.id); await setInstagramPost(project, postView(remote, post));
     } catch (error) {
@@ -2620,7 +2638,8 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
 // Body { trial: 'manual' | 'performance' } posts it as a trial reel (non-followers first); anything else is a normal post.
 app.post('/api/projects/:id/instagram', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const now = req.body?.now === true;
-  res.status(202).json(await sendToInstagram(project, { now, scheduledFor: now ? undefined : scheduleTimeValue(req.body?.when), trial: instagramTrialValue(req.body?.trial), admin: isAdmin(res) }));
+  const ai = typeof req.body?.ai === 'boolean' ? req.body.ai as boolean : undefined; // unset: the reel's own choice (AI made → labelled)
+  res.status(202).json(await sendToInstagram(project, { now, scheduledFor: now ? undefined : scheduleTimeValue(req.body?.when), trial: instagramTrialValue(req.body?.trial), ai, admin: isAdmin(res) }));
 }));
 app.post('/api/projects/:id/instagram/cancel', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const current = await refreshInstagramPost(project);
@@ -3572,9 +3591,33 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
 async function muxBase(ffmpegBin: string, dir: string, force = false) {
   const [video, voice, base] = await Promise.all(['video.mp4', 'speech-master.wav', 'base.mp4'].map((name) => fs.stat(path.join(dir, name)).catch(() => null)));
   if (!force && base && video && voice && base.mtimeMs >= video.mtimeMs && base.mtimeMs >= voice.mtimeMs) return;
+  if (!force && (!video || !voice)) return; // a render computer keeps them (job.heldOn) and made base.mp4 there
   await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', path.join(dir, 'video.mp4'), '-i', path.join(dir, 'speech-master.wav'), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', path.join(dir, 'base.mp4')]);
 }
-/** Thrown on a render computer after the one step the hub asked for (carries that step's result back). */
+/**
+ * The big working files a render computer kept for a reel (shots, voice tracks, frames) are sent here: after the reel
+ * is made (in the background), or first when the hub or another computer needs them (a music change, trimming, a redo).
+ * One send at a time per reel. Fails when that computer is off; the files stay there until it is back.
+ */
+const heldSends = new Map<string, Promise<void>>();
+function heldFilesBack(project: Project, job: AutoJob): Promise<void> {
+  const nodeId = job.heldOn; if (!nodeId) return Promise.resolve();
+  const running = heldSends.get(project.id); if (running) return running;
+  const send = (async () => {
+    try {
+      const { result } = await runOnNode(nodeId, { kind: 'send-held', projectId: project.id, payload: { folders: [projectVirtual(project)] }, include: [], writable: [projectVirtual(project)] });
+      if (job.heldOn === nodeId) job.heldOn = undefined;
+      const saved = await readAutoJob(project); if (saved?.heldOn === nodeId) await persistAutoJob(project, { ...saved, heldOn: undefined });
+      const sent = result as { sent?: number; mb?: number } | undefined;
+      console.log(`Reel ${project.id}: ${sent?.sent ?? 0} kept working files (${sent?.mb ?? 0} MB) back from ${await nodeName(nodeId)}`);
+    } catch (error) {
+      if (error instanceof NodeLostError) throw new Error(`${await nodeName(nodeId)} made this reel and still has its working files, but it is not answering. Turn it on and try again, or redo the reel from "Cutting".`);
+      throw error;
+    } finally { heldSends.delete(project.id); }
+  })();
+  heldSends.set(project.id, send); return send;
+}
+/** Thrown on a render computer after the step(s) the hub asked for (carries the results back). */
 class StageHandoff { constructor(public result: unknown, public detail?: string) {} }
 const projectVirtual = (project: Project) => `data/projects/${project.id}`;
 /** What a render computer needs for a reel: its folder, its source clips, the account's brand files, stick faces/fonts. */
@@ -3600,6 +3643,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
   const pack = await projectPack(project);
   const studioMic = Boolean((await workspaceFor(projectWorkspaceId(project))).studioMic); // good mic: only level the voice
   // restore: how to get a finished stage's result back when a reel resumes after a restart.
+  const tripResults = new Map<AutoStageId, { result: unknown; detail?: string; seconds?: number }>();
   const stage = async <T>(id: AutoStageId, work: (note: (detail: string) => void) => Promise<T>, restore?: () => Promise<T>): Promise<T | undefined> => {
     let item = job.stages.find((s) => s.id === id);
     if (!item) { // a reel saved before this step existed: add it before the next step
@@ -3620,8 +3664,14 @@ async function runAutoReel(project: Project, job: AutoJob) {
       }
       catch (error) { item.state = 'failed'; item.detail = error instanceof Error ? error.message : String(error); void persistAutoJob(project, job); throw error; }
     };
-    // On a render computer: run only the step the hub sent, then hand the result back (StageHandoff).
-    if (IS_NODE && job.only) { if (id !== job.only) return undefined; throw new StageHandoff(await runHere(() => undefined), item.detail); }
+    // On a render computer: run only the steps the hub sent, then hand their results back (StageHandoff) after the last.
+    if (IS_NODE && job.only) {
+      const only = Array.isArray(job.only) ? job.only : [job.only]; if (!only.includes(id)) return undefined;
+      const result = await runHere(() => undefined);
+      tripResults.set(id, { result, detail: item.detail, seconds: item.seconds });
+      if (id === only[only.length - 1]) throw new StageHandoff({ trip: Object.fromEntries(tripResults) }, item.detail);
+      return result;
+    }
     if (!IS_NODE) await reelTurn(project, job, item);
     if (!RENDER_STAGES.has(id)) return runHere(() => undefined);
     // Render steps: one at a time per computer, on this laptop or a render computer (owner console → Computers).
@@ -3633,19 +3683,43 @@ async function runAutoReel(project: Project, job: AutoJob) {
       void persistAutoJob(project, job);
     } });
     job.queuePosition = undefined;
+    // One trip for captions + the final step, and big files kept there, only on a render computer that knows how
+    // (an older app there, during an update, gets one step and sends everything back as before).
+    const newNode = lease.slot !== 'hub' && Boolean(nodeInfo(lease.slot)?.oneTrip);
+    const trip = newNode ? renderTrip(job, id) : [id];
+    // Working files another computer still holds must be here first (not for the cutting step: it makes them again).
+    if (job.heldOn && lease.slot !== job.heldOn) {
+      if (trip.includes('edit')) job.heldOn = undefined;
+      else await heldFilesBack(project, job).catch((error) => { lease.release(); throw error; });
+    }
     if (lease.slot === 'hub') { job.renderNode = 'hub'; return runHere(lease.release); }
     const name = await nodeName(lease.slot); job.renderNode = lease.slot;
     item.state = 'running'; item.detail = `On ${name}…`; const started = Date.now(); void persistAutoJob(project, job);
     const abort = new AbortController(); const stopWatch = setInterval(() => { if (job.stopRequested) abort.abort(); }, 1000);
     try {
-      const sent = { ...job, review: undefined, cost: undefined, only: id };
-      const { result } = await runOnNode(lease.slot, { kind: 'auto-stage', projectId: project.id, payload: { job: sent, workspace: await workspaceFor(projectWorkspaceId(project)) }, include: await nodeFilesFor(project), writable: [projectVirtual(project)] },
+      const sent = { ...job, review: undefined, cost: undefined, only: newNode ? trip : id }; // an older app reads one step id
+      for (const other of trip) { const step = job.stages.find((s) => s.id === other); if (step && step !== item) { step.state = 'running'; step.detail = `On ${name}…`; } }
+      const { result, timing } = await runOnNode(lease.slot, { kind: 'auto-stage', projectId: project.id, payload: { job: sent, workspace: await workspaceFor(projectWorkspaceId(project)) }, include: await nodeFilesFor(project), writable: [projectVirtual(project)], skipDown: newNode ? remadeBy(trip, job.heldOn === lease.slot) : undefined, holdUp: newNode },
         { signal: abort.signal, onUpdate: (detail) => { if (detail) item.detail = `${name}: ${detail}`; } }).finally(() => { clearInterval(stopWatch); lease.release(); });
-      const back = result as { result: T; patch: Partial<AutoJob>; detail?: string };
+      const back = result as { result: unknown; patch: Partial<AutoJob>; detail?: string };
       Object.assign(job, back.patch ?? {});
-      item.state = 'done'; item.seconds = Math.round((Date.now() - started) / 1000); item.detail = back.detail ? `${back.detail} · on ${name}` : `Made on ${name}`;
-      void persistAutoJob(project, job); return back.result;
+      // Several steps in one trip: each gets its own result, time and note; the copying shows on the first one.
+      const parts = (back.result as { trip?: Record<string, { result: unknown; detail?: string; seconds?: number }> } | undefined)?.trip;
+      const files = timing ? ` · files ${timing.copy + timing.send} s${timing.held ? ', rest sent later' : ''}` : '';
+      if (parts) for (const other of trip) {
+        const step = job.stages.find((s) => s.id === other); const part = parts[other]; if (!step || !part) continue;
+        step.state = 'done'; step.seconds = part.seconds; step.detail = `${part.detail ? `${part.detail} · ` : ''}on ${name}`;
+      }
+      item.state = 'done'; item.seconds = Math.round((Date.now() - started) / 1000);
+      item.detail = `${parts?.[id]?.detail ?? back.detail ?? 'Made'} · on ${name}${files}`;
+      if (timing?.held) job.heldOn = lease.slot;
+      if (timing) console.log(`Reel ${project.id}: ${trip.join('+')} on ${name}: copy ${timing.copy} s (${timing.copiedMb} MB), work ${timing.work} s, send ${timing.send} s (${timing.sentMb} MB), ${timing.held} files kept there`);
+      void persistAutoJob(project, job);
+      // The reel is made: the kept working files come here in the background (music changes, trimming, redo need them).
+      if (trip.includes('compose') && job.heldOn) void heldFilesBack(project, job).catch((error) => console.error(`Reel ${project.id}: working files not back yet:`, error instanceof Error ? error.message : error));
+      return (parts ? parts[id]?.result : back.result) as T;
     } catch (error) {
+      for (const other of trip) { const step = job.stages.find((s) => s.id === other); if (step && step !== item && step.state === 'running') { step.state = 'pending'; step.detail = undefined; } }
       if (error instanceof NodeLostError && !job.stopRequested && (want === 'auto')) { // the render computer went away: do it here instead
         console.error(`Reel ${project.id}: ${error.message} Rendering ${id} on this laptop.`); job.renderNode = 'hub';
         const local = await renderPool.acquire('hub', { label: `${project.name} · ${item.label}`, stopped: () => Boolean(job.stopRequested) });
@@ -3842,8 +3916,23 @@ async function runAutoReel(project: Project, job: AutoJob) {
     }));
     brollPlans.set(project.id, plan);
   });
+  // Cleaner, louder voice (DeepFilterNet, local) for a real recording only (owner, 2026-12-14: part of the cutting step,
+  // so a render computer does it in the same trip instead of the hub's slow processor after the files came back): camera talking videos and face + pictures.
+  // AI voices (face + voice reels) are already clean and are left as they are; "Good mic" accounts only get levelled.
+  // The plain voice stays if cleaning fails, and the reel's cutting step says so (it only went to the log before, 2026-12-12).
+  const cleanVoice = async () => {
+  if (settings.voiceIsolation && !studioMic && !voiceHybrid) {
+    const editItem = job.stages.find((s) => s.id === 'edit');
+    const say = (text: string) => { if (editItem) { editItem.detail = `${(editItem.detail ?? '').replace(/ · voice (cleaned|not cleaned).*$/, '')} · ${text}`; void persistAutoJob(project, job); } };
+    await withTask('voice', () => isolateReelVoice({ ffmpegBin: settings.ffmpegBin!, autoDir: dir, log: (line) => console.log(`[voice ${project.id}] ${line}`) }))
+      .then(() => say('voice cleaned'), (error) => {
+        console.error(`Voice isolation for ${project.id} failed (reel keeps the plain voice):`, error);
+        say(`voice not cleaned (${(error instanceof Error ? error.message : String(error)).slice(0, 80)})`);
+      });
+  }
+  };
   const edited = await stage('edit', async (note) => {
-    if (job.options.hybrid) { const result = await buildHybridBase(project, dir, python, settings.ffmpegBin!, W, H, note, job.options.hybrid, talk ?? (job.options.cameraFace ? await cameraTalk(project, python, W, H, studioMic, note) : undefined)); job.finalSeconds = result.duration; return result; }
+    if (job.options.hybrid) { const result = await buildHybridBase(project, dir, python, settings.ffmpegBin!, W, H, note, job.options.hybrid, talk ?? (job.options.cameraFace ? await cameraTalk(project, python, W, H, studioMic, note) : undefined)); job.finalSeconds = result.duration; await cleanVoice(); await muxBase(settings.ffmpegBin!, dir); return result; }
     // ElevenLabs-timed words are exact: the cutter cuts on them instead of hunting for quiet (see server/stt.ts).
     const aligned = await fs.readFile(path.join(project.workDir, 'transcript.json'), 'utf8').then((text) => JSON.parse(text).aligned === 'elevenlabs', () => false);
     await fs.writeFile(path.join(dir, 'words.json'), JSON.stringify({ words, aligned }));
@@ -3858,22 +3947,11 @@ async function runAutoReel(project: Project, job: AutoJob) {
     const result = await runPython(python, AUTO_EDIT_SCRIPT, [path.join(dir, 'clips.json'), path.join(dir, 'words.json'), path.join(dir, 'keep.json'), dir, String(W), String(H), '-', '1.07', studioMic ? 'studio' : 'full']);
     await muxBase(settings.ffmpegBin!, dir, true); // picture + mastered voice, the input of the later steps (made here so a render computer sends it back)
     job.finalSeconds = result.duration; note(`${result.clips > 1 ? `${result.clips} clips · ` : ''}${result.cuts} cuts · ${result.shots} shots · ${Math.round(result.duration)} s`);
+    await cleanVoice(); await muxBase(settings.ffmpegBin!, dir); // the cleaned voice into base.mp4
     return result as { duration: number };
   }, async () => ({ duration: job.finalSeconds! }));
   const duration = edited!.duration;
-  // Cleaner, louder voice (DeepFilterNet, local) for a real recording only: camera talking videos and face + pictures.
-  // AI voices (face + voice reels) are already clean and are left as they are; "Good mic" accounts only get levelled.
-  // The plain voice stays if cleaning fails, and the reel's cutting step says so (it only went to the log before, 2026-12-12).
-  if (settings.voiceIsolation && !studioMic && !voiceHybrid) {
-    const editItem = job.stages.find((s) => s.id === 'edit');
-    const say = (text: string) => { if (editItem) { editItem.detail = `${(editItem.detail ?? '').replace(/ · voice (cleaned|not cleaned).*$/, '')} · ${text}`; void persistAutoJob(project, job); } };
-    await withTask('voice', () => isolateReelVoice({ ffmpegBin: settings.ffmpegBin!, autoDir: dir, log: (line) => console.log(`[voice ${project.id}] ${line}`) }))
-      .then(() => say('voice cleaned'), (error) => {
-        console.error(`Voice isolation for ${project.id} failed (reel keeps the plain voice):`, error);
-        say(`voice not cleaned (${(error instanceof Error ? error.message : String(error)).slice(0, 80)})`);
-      });
-  }
-  await muxBase(settings.ffmpegBin, dir); // made in the edit step; again only for reels cut before that (and after voice isolation)
+  if (!job.heldOn) await muxBase(settings.ffmpegBin, dir); // made in the edit step; again only for reels cut before that (and after voice isolation)
   if (job.options.cutaways && !job.options.hybrid) {
     await stage('cutaways', async (note) => { note(await finishCutaways(project, job, duration, W, H, note)); })
       .catch((error) => { if (job.stopRequested) throw error; console.error(`Cut-aways for ${project.id} failed (reel made without them):`, error); });
@@ -4071,11 +4149,14 @@ app.get('/api/stick/clip-sample/:code', studioRoute(async (req, res) => {
   if (!file || !(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'No sample picture yet.' });
   res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
 }));
-/** Owner: makes the missing sample photos (one shared realistic doctor, every account), 2 at a time, in the background. */
+/** Owner: makes the missing sample photos (one shared realistic doctor, every account), 2 at a time, in the background.
+ *  Body { redo: ['C17', …] }: those photos are made again (a wrong or odd one). */
 let samplesRunning = false;
-app.post('/api/stick/clip-samples', studioRoute(async (_req, res) => {
+app.post('/api/stick/clip-samples', studioRoute(async (req, res) => {
   requireAdmin(res);
   if (samplesRunning) return void res.json({ started: false, running: true });
+  const redo = (Array.isArray(req.body?.redo) ? req.body.redo as unknown[] : []).map(String).filter((code) => sceneByCode(code));
+  for (const code of redo) await fs.rm(sampleFile(CONFIG_DIR, code), { force: true });
   const todo: Scene[] = [];
   for (const scene of SCENES) if (!(await fs.stat(sampleFile(CONFIG_DIR, scene.code)).catch(() => null))) todo.push(scene);
   if (!todo.length) return void res.json({ started: false, missing: 0 });
@@ -6222,6 +6303,7 @@ app.post('/api/projects/:id/auto/effects', route(async (req, res) => {
   void runWithUsage(await projectUsageContext(project), async () => {
     const started = Date.now(); const log = (detail: string) => console.log(`[effects ${project.id}] ${detail}`);
     try {
+      await heldFilesBack(project, job); // base.mp4 and the voice tracks, if a render computer still has them
       const scenes = brollScenesIn(await loadBrollPlan(project.workDir));
       const autoDir = path.join(project.workDir, 'auto');
       if (voice === 'isolate') await withTask('voice', () => isolateReelVoice({ ffmpegBin: settings.ffmpegBin!, autoDir, log }));
@@ -6455,6 +6537,7 @@ async function fixReelEnding(project: Project, job: AutoJob, log: (line: string)
  * sound is mixed again with the saved line. Edit files are updated so a later "redo the effects" gives the same reel.
  */
 async function applySavedEnding(project: Project, job: AutoJob, log: (line: string) => void) {
+  await heldFilesBack(project, job); // the shots and voice tracks, if a render computer still has them
   const settings = await resolvedSettings(); const ffmpegBin = settings.ffmpegBin!;
   const outro = await loadBrandOutro(projectWorkspaceId(project));
   if (!outro) throw new Error('This clinic has no saved ending yet (brands/<id>/outro).');
@@ -6681,7 +6764,8 @@ const nodeHandlers: Record<string, TaskHandler> = {
     if (workspace?.id) nodeWorkspaces.set(workspace.id, workspace);
     const project = await reloadProject(task.projectId);
     const onAbort = () => { job.stopRequested = true; }; ctx.signal.addEventListener('abort', onAbort);
-    const progress = setInterval(() => { const item = job.stages.find((stage) => stage.id === job.only); if (item?.detail) ctx.update(item.detail); }, 1000);
+    const only = Array.isArray(job.only) ? job.only : [job.only];
+    const progress = setInterval(() => { const item = job.stages.find((stage) => only.includes(stage.id) && stage.state === 'running'); if (item?.detail) ctx.update(item.detail); }, 1000);
     try {
       await runWithUsage(await projectUsageContext(project), () => stoppable(ctx.signal, () => runAutoReel(project, job)));
       throw new Error(`The step "${job.only}" did not run here.`);
@@ -6702,6 +6786,72 @@ const nodeHandlers: Record<string, TaskHandler> = {
     return { ...job };
   },
 };
+
+// ---- Media cleanup and nightly backup (server/media-store.ts, owner 2026-12-14): hub only, checked every hour.
+let lastBackupDay = ''; let noR2Said = false;
+async function mediaUpkeep() {
+  if (IS_NODE) return;
+  const r2 = await loadR2(CONFIG_DIR); const uploads = await uploadsDir();
+  const notices = new Map<string, string[]>(); // account → reels that just got the "not posted" notice
+  // The R2 key is the switch: without it nothing is deleted or backed up (the laptop's own app on 3001 never cleans up).
+  if (!r2) { if (!noR2Said) { noR2Said = true; console.log('[media] no R2 key (~/.video-cleaner/r2.json): no cleanup and no backup on this server'); } return; }
+  for (const project of [...projects.values()]) {
+    try {
+      const job = autoJobs.get(project.id) ?? await readAutoJob(project);
+      const posting = [project.instagramPost?.status, project.youtubePost?.status].some((status) => status === 'uploading' || status === 'scheduled' || status === 'publishing');
+      const busy = job?.state === 'running' || job?.state === 'review' || posting || instagramUploads.has(project.id) || youtubeUploads.has(project.id) || effectsRuns.has(project.id);
+      const step = cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, busy });
+      if (step === 'none') continue;
+      if (step === 'notice') {
+        project.cleanupNoticeAt = new Date().toISOString(); await saveProject(project, false);
+        notices.set(projectWorkspaceId(project), [...(notices.get(projectWorkspaceId(project)) ?? []), project.name]); continue;
+      }
+      // Source uploads outside the reel folder go too, unless another reel uses the same file.
+      const sources = [project.sourcePath, ...(project.clips ?? []).map((clip) => clip.sourcePath)].filter((file): file is string => Boolean(file) && path.dirname(file) === uploads
+        && ![...projects.values()].some((other) => other.id !== project.id && [other.sourcePath, ...(other.clips ?? []).map((clip) => clip.sourcePath)].includes(file)));
+      if (step === 'posted') {
+        const finals = await postedFinals(project, job);
+        const kept: Record<string, string> = { ...(project.r2Videos ?? {}) };
+        for (const file of finals) {
+          const key = `reels/${projectWorkspaceId(project)}/${project.id}/${path.basename(file)}`; const { size } = await fs.stat(file);
+          if (!await hasObject(r2, key, size)) await putFile(r2, key, file);
+          if (!await hasObject(r2, key, size)) throw new Error(`R2 does not have ${key} after the upload`);
+          kept[path.basename(file)] = key;
+        }
+        project.r2Videos = kept;
+      }
+      const freed = await removeReelMedia(project.workDir, sources);
+      project.mediaCleanedAt = new Date().toISOString(); await saveProject(project, false);
+      console.log(`[media] ${project.id} (${project.name}): ${step === 'posted' ? 'posted' : 'not posted'}; ${Math.round(freed / 1048576)} MB of videos deleted here${step === 'posted' ? `, reel kept in R2 for 14 days` : ''}`);
+    } catch (error) { console.error(`[media] ${project.id}:`, error instanceof Error ? error.message : error); }
+  }
+  // One notice per account, to the owner (who posts the reels), not one per reel.
+  const on = new Date(Date.now() + NOTICE_DAYS * 86_400_000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  for (const [account, names] of notices) {
+    const who = (await workspaceFor(account).catch(() => undefined))?.name ?? account;
+    const body = names.length === 1 ? `${who}: "${names[0]}" was not posted in ${UNPOSTED_DAYS} days. Its videos are deleted on ${on} unless you open it and tap Keep.`
+      : `${who}: ${names.length} reels were not posted in ${UNPOSTED_DAYS} days. Their videos are deleted on ${on} unless you open them and tap Keep.`;
+    void notify(PERSONAL_WORKSPACE.id, { title: 'Reels not posted', body: body.slice(0, 220), url: '/#reels', tag: `cleanup-${account}` }, true);
+  }
+  // Every night after 02:00 in India (20:30 UTC): settings to backup/<date>/, brand files and the clip library to library/.
+  const now = new Date(); const day = now.toISOString().slice(0, 10);
+  if (r2 && day !== lastBackupDay && now.getUTCHours() * 60 + now.getUTCMinutes() >= 20 * 60 + 30) {
+    lastBackupDay = day;
+    await nightlyBackup(r2, { configDir: CONFIG_DIR, day, log: (line) => console.log(`[media] ${line}`) }).catch((error) => { lastBackupDay = ''; console.error('[media] backup failed:', error instanceof Error ? error.message : error); });
+  }
+}
+/** The finished reel to keep after posting: the reel as it is now, its phone copy, and its 1x version if sped up. */
+async function postedFinals(project: Project, job: AutoJob | null | undefined) {
+  const files = new Set<string>();
+  for (const file of [job?.outputPath, job?.outputPath && previewPathFor(job.outputPath), job?.speedBase?.output]) if (file) files.add(file);
+  if (!job?.outputPath) { // a stick reel: its newest video in exports
+    const dir = exportsDir(project); const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((name) => /\.mp4$/i.test(name) && !/-preview\.mp4$/i.test(name));
+    const newest = (await Promise.all(names.map(async (name) => ({ name, at: (await fs.stat(path.join(dir, name))).mtimeMs })))).sort((a, b) => b.at - a.at)[0];
+    if (newest) files.add(path.join(dir, newest.name));
+  }
+  const out: string[] = []; for (const file of files) if (await fs.stat(file).then((stat) => stat.isFile(), () => false)) out.push(file);
+  return out;
+}
 
 const PORT = Number(process.env.PORT || 3001); await loadSettings(); await hydrateProjects(true);
 // Generation runs inside this process, so anything still marked "generating" at startup was orphaned by a restart (e.g. the dev server reloading) and would spin forever.
@@ -6735,3 +6885,9 @@ if (process.env.NODE_ENV === 'production') {
   app.use((_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(distDir, 'index.html')); });
 }
 app.listen(PORT, '127.0.0.1', () => { console.log(`Video Cleaner local server: http://127.0.0.1:${PORT} · ${projects.size} local project${projects.size === 1 ? '' : 's'} restored`); });
+// Media cleanup and nightly backup: first check 10 minutes after start, then every hour (one at a time).
+if (!IS_NODE && process.env.VIDEO_CLEANER_NO_MEDIA_UPKEEP !== '1') {
+  let upkeep = false;
+  const tick = () => { if (upkeep) return; upkeep = true; void mediaUpkeep().catch((error) => console.error('[media]', error)).finally(() => { upkeep = false; }); };
+  setTimeout(tick, 10 * 60_000).unref(); setInterval(tick, 3_600_000).unref();
+}

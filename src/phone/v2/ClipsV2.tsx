@@ -63,7 +63,7 @@ export function ClipsV2({ account, owner, onToast }: { account?: string; owner: 
         </Section>)}
       </>}
     </div>
-    {scene && <SceneSheet scene={scene} as={as} media={media} onClose={() => setOpen('')} onPage={setPage} onToast={onToast} />}
+    {scene && <SceneSheet scene={scene} as={as} owner={owner} media={media} onClose={() => setOpen('')} onPage={setPage} onToast={onToast} />}
   </>;
 }
 
@@ -75,8 +75,8 @@ function SceneRow({ scene, sub, media, onOpen }: { scene: ClipScene; sub: string
     trail={st === 'filmed' ? <Pill status="posted" label="Filmed"><Icon name="check" /></Pill> : st === 'retake' ? <Pill status="problem">Retake</Pill> : undefined} />;
 }
 
-function SceneSheet({ scene, as, media, onClose, onPage, onToast }: {
-  scene: ClipScene; as?: string; media: (url: string) => string; onClose: () => void; onPage: (page: ClipsPage) => void; onToast: (text: string) => void;
+function SceneSheet({ scene, as, owner, media, onClose, onPage, onToast }: {
+  scene: ClipScene; as?: string; owner: boolean; media: (url: string) => string; onClose: () => void; onPage: (page: ClipsPage) => void; onToast: (text: string) => void;
 }) {
   const [busy, setBusy] = useState('');
   const [result, setResult] = useState<string>('');
@@ -109,6 +109,7 @@ function SceneSheet({ scene, as, media, onClose, onPage, onToast }: {
       <Button kind="secondary" icon="upload" disabled={Boolean(busy)} onClick={() => film(false)}>From gallery</Button>
     </div>}>
     {scene.sample ? <img className="clip-sample" src={media(scene.sample)} alt={`Sample pose: ${scene.name}`} /> : <p className="ui-page-note">The sample photo is being made.</p>}
+    {owner && <Button small kind="quiet" icon="sparkle" onClick={() => void api.makeClipSamples(as, [scene.code]).then((r) => onToast(r.running ? 'Sample photos are being made; try again when they are done.' : 'Making this sample photo again. It shows here in a few minutes.'), (err) => onToast(errorText(err)))}>Redo sample photo</Button>}
     <p><b>Do this:</b> {scene.how}</p>
     <p className="ui-page-note">Used for {scene.usedFor}.</p>
     <p className="ui-page-note">{scene.voice ? 'Say the line into the lens, 3 times, with a 1-second pause before and after.' : 'Stay silent. Hold still for 1 second, do it once, hold still again. 3 to 6 seconds, phone upright on a stand.'}{scene.hands ? ' Film your hands up close.' : ''}</p>
