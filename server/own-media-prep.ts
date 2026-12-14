@@ -63,7 +63,7 @@ export function cleanPieces(raw: unknown, seconds: number): Piece[] {
   return out.slice(0, MAX_PIECES);
 }
 
-async function askGemini(parts: unknown[], options: { geminiApiKey: string; model: string; task: string }) {
+export async function askGemini(parts: unknown[], options: { geminiApiKey: string; model: string; task: string }) {
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': options.geminiApiKey }, signal: AbortSignal.timeout(240_000),
     body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } }),

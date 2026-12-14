@@ -7,6 +7,7 @@ import { MeV2 } from './MeV2';
 import { PostsV2 } from './PostsV2';
 import { ReelsV2 } from './ReelsV2';
 import { PlanV2 } from './PlanV2';
+import { ClipsV2 } from './ClipsV2';
 import { ReadyV2 } from './ReadyV2';
 import { ReelScreen, useReel } from '../ReelScreen';
 import { cached, remember } from './cache';
@@ -17,7 +18,7 @@ import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo,
  * owner's account switch. Routes come from PhoneApp, so every old screen (reel, cover, plan, new, accounts) still opens,
  * inside the new tab bar. Reels load a page at a time (server/reel-list.ts), never the whole list.
  */
-export type V2Route = 'home' | 'ideas' | 'reels' | 'posts' | 'profile' | 'accounts' | 'new' | 'reel' | 'cover' | 'plan';
+export type V2Route = 'home' | 'ideas' | 'reels' | 'posts' | 'profile' | 'accounts' | 'new' | 'reel' | 'cover' | 'plan' | 'clips';
 type Props = {
   me: Me | null; route: V2Route; ideas: { label: string; week: Idea[]; all: Idea[] } | null;
   /** Goes up when something changed (a reel started, was deleted or moved on): the lists on screen reload. */
@@ -114,9 +115,10 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
     <TopBar className="is-back"><Button href="#reels" icon="back">Reels</Button></TopBar>
     <div className="ui-content">{reel.error ? <Notice tone="error">{reel.error}</Notice> : <Loading />}</div>
   </>;
+  else if (route === 'clips') page = <ClipsV2 account={owner ? planAccount : undefined} owner={owner} onToast={onToast} />;
   else if (route === 'profile') page = <MeV2 me={me} account={account} workspace={workspace} plan={plan} onToast={onToast} />;
 
-  const tab = route === 'reel' || route === 'cover' ? 'reels' : route === 'accounts' ? 'profile' : route === 'new' || route === 'plan' || route === 'ideas' ? 'home' : route;
+  const tab = route === 'reel' || route === 'cover' ? 'reels' : route === 'accounts' || route === 'clips' ? 'profile' : route === 'new' || route === 'plan' || route === 'ideas' ? 'home' : route;
   const sheetOpen = makeOpen || accountOpen;
   const chrome = <>
     {!stepPage && <TabBar tabs={[

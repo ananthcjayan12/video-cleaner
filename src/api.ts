@@ -270,6 +270,14 @@ function putSlice(url: string, slice: Blob, onBytes: (loaded: number) => void, s
  * Upload a file in slices; resumes after dropped connections by asking the server how much it already has.
  * Returns the upload id to pass as uploadIds to project/clip/image routes.
  */
+/** The clip library page (GET /api/stick/clips). */
+export type ClipScene = { code: string; name: string; how: string; usedFor: string; voice: boolean; hands: boolean; sample: string | null;
+  clips: Array<{ id: string; status: 'ok' | 'retake'; reason?: string; seconds: number; take?: number; url: string }> };
+export type ClipsPage = { account: string; packs: Array<{ id: string; name: string; filmed: number; total: number; scenes: ClipScene[] }>;
+  next: Array<{ code: string; why: string }>; samplesMissing: number; usedThisWeek: number };
+/** ?as=<account> for the owner working in another account's studio. */
+export const asQuery = (as?: string, more = '') => (as ? `?as=${encodeURIComponent(as)}${more ? `&${more}` : ''}` : more ? `?${more}` : '');
+
 export async function uploadFile(file: File, onProgress?: (progress: UploadProgress) => void, signal?: AbortSignal): Promise<string> {
   const created = await request<{ id: string }>('/api/uploads', { method: 'POST', body: JSON.stringify({ name: file.name, size: file.size }), signal });
   let sent = 0; let failures = 0;
@@ -335,7 +343,7 @@ export type ShareSetup = {
   account: { id: string; name: string }; key: { createdAt: string; lastUsedAt?: string } | null; shortcut: string | null;
   recent: Array<{ id: string; state: 'waiting' | 'reading' | 'writing' | 'done' | 'failed'; stage?: string; title?: string; error?: string; readyId?: string; createdAt: string }>;
 };
-export type Workspace = { instagram?: string; youtube?: { channelId: string; title: string; handle?: string }; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; facePictures?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
+export type Workspace = { instagram?: string; youtube?: { channelId: string; title: string; handle?: string }; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; facePictures?: boolean; clipLibrary?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
 export type ConsoleData = { packs: ConsolePack[]; now: number; workspaces: AdminWorkspace[]; reels: ConsoleReel[]; allowedProfiles: EngineProfile[] };
@@ -465,7 +473,7 @@ export const api = {
   testEngines: () => request<{ anthropic: KeyCheck; gemini: KeyCheck }>('/api/admin/engines/test', { method: 'POST' }),
   adminWorkspaces: () => request<{ allowedProfiles: EngineProfile[]; workspaces: AdminWorkspace[] }>('/api/admin/workspaces'),
   createWorkspace: (body: { name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number }) => request<Workspace>('/api/admin/workspaces', { method: 'POST', body: JSON.stringify(body) }),
-  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; facePictures?: boolean; cutaways?: CutawaySwitches | null; instagram?: string }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; facePictures?: boolean; clipLibrary?: boolean; cutaways?: CutawaySwitches | null; instagram?: string }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   addMember: (workspaceId: string, username: string, password: string) => request<{ username: string }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/members`, { method: 'POST', body: JSON.stringify({ username, password }) }),
   removeMember: (username: string) => request<{ ok: true }>(`/api/admin/members/${encodeURIComponent(username)}`, { method: 'DELETE' }),
   createStick: (uploadId: string) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds: [uploadId], stick: true }) }),
@@ -512,6 +520,11 @@ export const api = {
   cancelStudioJob: (kind: 'source' | 'script' | 'narrate', jobId: string) => request<{ stopped: boolean }>(`/api/stick/${kind}/${jobId}/cancel`, { method: 'POST' }),
   continueStick: (projectId: string) => request<{ continuing: boolean }>(`/api/projects/${projectId}/stick/continue`, { method: 'POST' }),
   cancelStick: (projectId: string) => request<{ stopped: boolean }>(`/api/projects/${projectId}/stick/cancel`, { method: 'POST' }),
+  // "My clips" (server/clip-library.ts): the doctor's clip library; `as` = the account (owner only; a member gets their own).
+  clipsPage: (as?: string) => request<ClipsPage>(`/api/stick/clips${asQuery(as)}`),
+  addClip: (code: string, uploadId: string, as?: string) => request<{ added: Array<{ id: string; status: 'ok' | 'retake'; reason?: string; take?: number }>; page: ClipsPage }>(`/api/stick/clips/${encodeURIComponent(code)}${asQuery(as)}`, { method: 'POST', body: JSON.stringify({ uploadId }) }),
+  removeClip: (id: string, as?: string) => request<ClipsPage>(`/api/stick/clip-remove/${encodeURIComponent(id)}${asQuery(as)}`, { method: 'POST' }),
+  makeClipSamples: (as?: string) => request<{ started: boolean; missing?: number; running?: boolean }>(`/api/stick/clip-samples${asQuery(as)}`, { method: 'POST' }),
   stickReels: () => request<{ reels: Array<{ id: string; name: string; updatedAt: string; duration: number; state: 'planning' | 'pictures' | 'rendering' | 'ready' | 'failed' | 'draft'; url?: string; kind?: 'stick' | 'hybrid'; postedAt?: string }> }>('/api/stick/reels'),
   /** Read a reference reel from its link, or from an uploaded copy of it (uploadId) when the link can't be read. */
   fetchSource: (url: string, uploadId?: string) => request<{ job: SourceJob }>('/api/stick/source', { method: 'POST', body: JSON.stringify(uploadId ? { uploadId } : { url }) }),

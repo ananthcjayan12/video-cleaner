@@ -974,3 +974,15 @@ body:has(.prx) { background: #F5F7F6; }
 .prx .ui-check-list.is-changes b { font-size: var(--caption); letter-spacing: .06em; text-transform: uppercase; color: var(--indigo); }
 .prx .ui-check-version { display: grid; gap: var(--s8); }
 .prx .ui-check-version b { display: block; font-size: var(--caption); color: var(--muted); }
+
+/* My clips (ClipsV2): the doctor's clip library */
+.prx .clip-thumb { flex: none; width: 38px; aspect-ratio: 9 / 16; border-radius: 7px; object-fit: cover; background: var(--surface-2, #eef0f3); }
+.prx .clip-code { display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--muted, #667085); }
+.prx .clip-sample { display: block; width: min(220px, 60vw); aspect-ratio: 9 / 16; object-fit: cover; margin: 0 auto 12px; border-radius: var(--radius, 12px); background: var(--surface-2, #eef0f3); }
+.prx .clip-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.prx .clip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.prx .clip-tile { margin: 0; }
+.prx .clip-tile video { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: #000; }
+.prx .clip-tile.retake video { opacity: 0.55; }
+.prx .clip-tile figcaption { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; line-height: 1.3; }
+.prx .clip-remove { flex: none; width: 28px; height: 28px; padding: 4px; border: 0; background: none; color: inherit; }

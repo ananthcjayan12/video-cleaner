@@ -2,7 +2,7 @@
  * Mentor autopilot (owner, 2026-12-13): a mentor script nobody has made by its posting time is made and posted by
  * itself. At the planned time (India) the account gets a notification; 10 minutes later, if the script is still
  * waiting, PractiReel approves it, records the voice, makes the reel (3 AI face moments of 1.2-3 s, the account's
- * other defaults) and posts it to Instagram as a trial reel that stays a trial until the owner shares it.
+ * other defaults) and posts it to Instagram as an auto-share trial reel: Instagram shares it with followers if it does well.
  * Pure: the timer and the work live in server/index.ts.
  */
 import type { MentorCard } from './mentor-card.js';

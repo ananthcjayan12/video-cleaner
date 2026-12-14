@@ -31,7 +31,9 @@ export type HybridSwitches = {
 };
 /** One of the owner's own clips/photos. note = where to use it ("" = the director decides). File lives in the reel's folder.
  *  shows: what Gemini saw in it (server/own-media-prep.ts); parent: the long clip a short piece was cut from. */
-export type OwnMedia = { id: string; kind: 'video' | 'image'; file: string; name: string; note: string; seconds?: number; width?: number; height?: number; shows?: string; parent?: string };
+export type OwnMedia = { id: string; kind: 'video' | 'image'; file: string; name: string; note: string; seconds?: number; width?: number; height?: number; shows?: string; parent?: string;
+  /** From the doctor's clip library (server/clip-library.ts): optional, at most once per reel, used in place of AI. */
+  library?: boolean };
 
 /** The owner's defaults: the face only 4 short times, never at the very start (so viewers don't spot the AI). */
 export const DEFAULT_HYBRID: HybridSwitches = {
@@ -97,7 +99,7 @@ export type HybridPlan = { beats: HybridBeat[]; segments: HybridSegment[]; stick
  */
 export type CreatorRules = { names: string[] };
 /** The creator's own item that shows this person or institution (by its file name, note or what Gemini saw in it). */
-export const ownAbout = (who: string, own: OwnMedia[] = []) => who ? own.find((item) => mentionsAny(`${item.name} ${item.note} ${item.shows ?? ''}`, [who])) : undefined;
+export const ownAbout = (who: string, own: OwnMedia[] = []) => who ? own.find((item) => !item.library && mentionsAny(`${item.name} ${item.note} ${item.shows ?? ''}`, [who])) : undefined;
 
 const S = { type: 'string' } as const;
 const SCHEMA = {
@@ -120,8 +122,9 @@ function cardRule(sw: HybridSwitches) {
 
 function buildDirectorPrompt(options: { words: Word[]; duration: number; switches: HybridSwitches; artDirection: string; field: string; notes?: string; ready?: string; rules: CreatorRules }) {
   const { switches: sw, rules } = options;
-  const own = sw.own ?? [];
-  const allowed = [sw.talking.on && 'talking', sw.broll.on && 'broll', sw.stick.on && 'stick', own.length && 'own'].filter(Boolean).join(', ');
+  const own = (sw.own ?? []).filter((m) => !m.library);
+  const library = (sw.own ?? []).filter((m) => m.library);
+  const allowed = [sw.talking.on && 'talking', sw.broll.on && 'broll', sw.stick.on && 'stick', (own.length || library.length) && 'own'].filter(Boolean).join(', ');
   // "||" marks a pause of 0.6 s or more before a word (talking beats must not span one: the AI face looks frozen there).
   const lines = options.words.map((word, i) => `${i && word.start - options.words[i - 1].end >= PAUSE ? '|| ' : ''}${word.id}@${word.start.toFixed(2)}:${word.text}`).join(' ');
   return [
@@ -141,6 +144,11 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
       `- own: the creator's OWN real clips and photos (real footage beats any AI picture, so use them as much as the story allows; owner, 2026-12-12). Every photo at least once${own.some((m) => m.parent) ? '; long clips were cut into short PIECES (ids like M2-1, M2-2) by watching them against this voice-over: use at least one piece of every clip, and every piece that fits a line' : own.some((m) => m.kind === 'video') ? '; every clip at least once' : ''}. Any item may be shown again in later beats, and MUST be shown again each time the voice-over comes back to the person, clinic or page it shows (a screenshot of a doctor's profile: on every line about that doctor). SHOWS says what is in each item: match items to lines by it. Set "ownId" to the item id. When an item has a NOTE, place it exactly where the note says (on the words it names); without a note, put it on the line it shows best.`,
       '  A photo beat: 1.5-3.5 s, mode full | card | blur like a broll picture. A video beat: 1.5-6 s and never longer than the clip from clipStart; mode "full" (the layout is automatic; its sound is muted under the voice-over). "clipStart" = seconds into the clip to start from (0 unless the note names a moment). For own beats prompt "" and look "none".',
       ...own.map((m) => `  ${m.id}: ${m.kind}${m.kind === 'video' && m.seconds ? `, ${m.seconds.toFixed(1)} s long` : ''}${m.width && m.height ? `, ${m.width > m.height * 1.1 ? 'landscape' : m.height > m.width * 1.1 ? 'portrait' : 'square'}` : ''}, file "${m.name}".${m.shows ? ` SHOWS: ${m.shows}.` : ''} NOTE: ${m.note.trim() || '(none: you decide where)'}`),
+    ].join('\n') : '',
+    // The doctor's clip library (owner, 2026-12-14): short real clips of her filmed once and reused, in place of AI.
+    library.length ? [
+      `- own (her CLIP LIBRARY): short, silent, REAL clips of the creator herself doing one action (a reaction, a gesture, counting on her fingers, her hands with an object). Real footage of her beats an AI picture or the AI face, so put them on every line one of them fits${sw.talking.on && !sw.talking.real ? ', especially the personal, reacting and pointing moments the AI face would otherwise take' : ''}: a list item on the matching counting clip, a myth on the phone-frown clip, the call to action on the point-down clip. They are OPTIONAL (skip any that fits no line) and each is used AT MOST ONCE. A library beat: kind "own", ownId = the item id, mode "full", clipStart 0, 1.5 s up to the clip's length (max 6 s), prompt "" and look "none". Her lips do not match the voice-over, so never put a library clip where the viewer would expect to see her saying the words for more than a moment.`,
+      ...library.map((m) => `  ${m.id}: ${(m.seconds ?? 0).toFixed(1)} s. SHOWS: ${m.shows ?? m.name}`),
     ].join('\n') : '',
     'RULES:',
     `- REAL PEOPLE AND INSTITUTIONS (always, owner 2026-12-11/12): a real, named person or institution (a doctor the reel features, a clinic, a hospital, a company, their Instagram page or reel) is never SHOWN by an AI picture: no AI photo or screenshot of them, their face, their building or name board, or their profile. A made-up doctor, clinic name or profile in their place is a lie. Places (a town, a district, a street) are fine. On every line that names or is about them: when an own item shows them (see SHOWS / NOTE), show THAT item, again every time they come up; otherwise the broll or split picture on that line shows no people and no names (objects, hands, a generic phone screen, the place) or use a stick beat. Every other picture in the reel stays as usual. Put the person or institution in that beat's "realPerson" ("" on every other beat), and list every real person and institution named in the voice-over (not places) in "realNames", written as in the transcript and also in English letters.${rules.names.length ? ` Real names the creator named: ${rules.names.join(', ')}.` : ''} All AI pictures show anonymous people only, with no names, @handles, profiles, clinic names or sign boards.`,
@@ -230,6 +238,7 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
   }
   for (const item of ownItems.values()) {
     const uses = segments.filter((seg) => seg.kind === 'own' && seg.ownId === item.id).length;
+    if (item.library) { if (uses > 1) errors.push(`${item.id} (a library clip) is used ${uses} times: use it at most once`); continue; }
     // Photos and clips may come back as often as they fit (owner, 2026-12-11/12): "show the screenshot every time her
     // name comes" was refused as "used too many times", and AI pictures of a made-up doctor filled those lines.
     // Pieces of a long clip: at least one piece of each clip (checked below), not every piece.

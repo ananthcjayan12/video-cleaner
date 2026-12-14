@@ -1,7 +1,8 @@
 import { stoppable } from './child-stop.js'; // first: ties the programs a reel starts to its Stop button
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
-import { LONG_CLIP, prepareOwnMedia } from './own-media-prep.js';
+import { LONG_CLIP, askGemini, prepareOwnMedia } from './own-media-prep.js';
+import { PACK_NAMES, SCENES, addClip, asOwnMedia, checkPrompt, cleanCheck, faceCountWithClips, filmNext, loadIndex, packsFor, pickCandidates, recordUses, referenceFile, referencePrompt, removeClip, sampleFile, samplePrompt, saveIndex, sceneByCode, type Scene } from './clip-library.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
 import { ensureTalkPhoto, talkPhotoPath, talkPhotoPersona } from './talk-photo.js';
@@ -2899,6 +2900,25 @@ async function cutCameraFaces(video: string, talking: HybridSegment[], outDir: s
   return made;
 }
 
+/** The clip library of the reel's account, when the owner switched it on: the clips the director may use in this reel. */
+async function clipLibraryFor(project: Project): Promise<Array<{ clipId: string; media: OwnMedia }>> {
+  const id = projectWorkspaceId(project); if (id === PERSONAL_WORKSPACE.id) return [];
+  const workspace = await workspaceFor(id).catch(() => undefined); if (!workspace?.clipLibrary) return [];
+  const index = await loadIndex(clipDir(id));
+  // This reel's own earlier uses (a redo) do not count against it.
+  const others = { ...index, uses: index.uses.filter((use) => use.projectId !== project.id) };
+  return pickCandidates(others, Date.now(), packsFor(workspace.niche)).map((clip) => ({ clipId: clip.id, media: asOwnMedia(clip) }));
+}
+/** Remembers which library clips the plan used (a clip is used at most once a week, never in two reels in a row). */
+async function noteClipUses(project: Project, plan: HybridPlan, library: Array<{ clipId: string; media: OwnMedia }>) {
+  const byOwn = new Map(library.map((item) => [item.media.id, item.clipId]));
+  const used = plan.segments.filter((seg) => seg.kind === 'own' && byOwn.has(seg.ownId ?? '')).map((seg) => byOwn.get(seg.ownId!)!);
+  const dir = clipDir(projectWorkspaceId(project)); const index = await loadIndex(dir);
+  await saveIndex(dir, recordUses(index, project.id, used));
+  console.log(`[clip-library] ${project.id}: ${used.length} of ${library.length} real clips used`);
+}
+const clipDir = (accountId: string) => path.join(brandDir(accountId), 'clip-library');
+
 /**
  * Hybrid AI reel (owner, 2026-12-02): the director decides which visual shows when (AI face, B-roll, stick scenes),
  * then only the visuals it used are made: talking-head slices on Modal (all at once), B-roll pictures in ChatGPT,
@@ -2915,17 +2935,24 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     const geminiModel = settings.geminiSttModel || 'gemini-3.8-flash';
     if (switches.own?.length) note('Gemini is reading the script and watching your photos and clips…');
     const own = switches.own?.length ? await prepareOwnMedia({ own: switches.own, words, ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: geminiModel, dir, onLine: note }) : undefined;
-    const planned = own ? { ...switches, own } : switches;
+    // Her clip library (owner, 2026-12-14): real clips of the doctor the director may use in place of AI; with enough
+    // of them the AI face moments drop to the call to action. No clips yet: the reel is made by AI as before.
+    const library = await clipLibraryFor(project);
+    if (library.length) note(`${library.length} of her real clips offered to the director`);
+    const fewerFaces = library.length && switches.talking.on && !switches.talking.real ? faceCountWithClips(switches.talking.count, library.length) : switches.talking.count;
+    const planned: HybridSwitches = { ...switches, ...(own || library.length ? { own: [...(own ?? switches.own ?? []), ...library.map((item) => item.media)] } : {}),
+      ...(fewerFaces !== switches.talking.count ? { talking: { ...switches.talking, count: fewerFaces } } : {}) };
     // Pictures already made for this reel (its B-roll, earlier plans' pictures) are reused, not drawn again
     // (owner, 2026-12-12; server/picture-library.ts). The old plan's pictures go into the library first.
     const archived = await archivePlanPictures(project.workDir, dir, words);
-    const library = switches.broll.on ? await pictureLibrary(project.workDir) : [];
-    if (archived || library.length) note(`${library.length} picture${library.length === 1 ? '' : 's'} already made for this reel${archived ? ` (${archived} from the last plan)` : ''}`);
+    const pictures = switches.broll.on ? await pictureLibrary(project.workDir) : [];
+    if (archived || pictures.length) note(`${pictures.length} picture${pictures.length === 1 ? '' : 's'} already made for this reel${archived ? ` (${archived} from the last plan)` : ''}`);
     note('The director is choosing face, pictures and stick scenes…');
     plan = await planHybridReel({ textConfig: settings, choice: stepText(settings, 'hybrid-plan'), workDir: dir, words, duration, switches: planned, artDirection: pack.artDirection, field: pack.label, onLine: note,
-      notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined, ready: libraryForDirector(library, words, project.transcript!.words) || undefined });
-    const reused = reuseLibraryPictures(plan.segments, words, library, project.transcript!.words);
+      notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined, ready: libraryForDirector(pictures, words, project.transcript!.words) || undefined });
+    const reused = reuseLibraryPictures(plan.segments, words, pictures, project.transcript!.words);
     await saveHybridPlan(dir, plan);
+    if (library.length) await noteClipUses(project, plan, library).catch((error) => console.error(`[clip-library] ${project.id}:`, error));
     if (reused) console.log(`[reel ${project.id}] ${reused} pictures reused from the reel's library`);
     const longClips = (own ?? []).filter((m) => m.kind === 'video' && (m.seconds ?? 0) > LONG_CLIP);
     if (longClips.length) {
@@ -3993,6 +4020,85 @@ async function readyScripts(res: express.Response) {
     .filter((item) => { const made = [...projects.values()].some((project) => project.name.trim() === item.title.trim()); if (made) void fs.rm(path.join(readyScriptsDir(), `${item.id}.json`), { force: true }).catch(() => undefined); return !made; });
   return all.filter((item) => user.role === 'admin' || (item.account ?? item.myFace) === user.workspaceId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+// ---- "My clips" (owner, 2026-12-14; Pooja first): the doctor films short scenes once from a shot list (server/clip-library.ts),
+// each with a shared sample photo of the pose; her AI reels use them in place of AI face moments and pictures.
+// A member sees only their own account, and only when the owner switched the clip library on for it.
+const clipCtx = (ctx: StudioContext) => {
+  if (!ctx.workspace.clipLibrary) throw Object.assign(new Error('The clip library is not switched on for this account.'), { status: 403 });
+  return { dir: clipDir(ctx.workspace.id), packs: packsFor(ctx.workspace.niche) };
+};
+const sceneView = (scene: Scene, clips: Awaited<ReturnType<typeof loadIndex>>['clips'], sampleReady: Set<string>) => ({
+  code: scene.code, name: scene.name, how: scene.how, usedFor: scene.usedFor, voice: Boolean(scene.voice), hands: scene.shot === 'hands',
+  sample: sampleReady.has(scene.code) ? `/api/stick/clip-sample/${scene.code}` : null,
+  clips: clips.filter((clip) => clip.code === scene.code).map((clip) => ({ id: clip.id, status: clip.status, reason: clip.reason, seconds: clip.seconds, take: clip.take, url: `/api/stick/clip-file/${encodeURIComponent(clip.id)}` })),
+});
+async function clipsPage(ctx: StudioContext) {
+  const { dir, packs } = clipCtx(ctx); const index = await loadIndex(dir);
+  const ready = new Set((await Promise.all(SCENES.map(async (scene) => (await fs.stat(sampleFile(CONFIG_DIR, scene.code)).catch(() => null)) ? scene.code : ''))).filter(Boolean));
+  const good = new Set(index.clips.filter((clip) => clip.status === 'ok').map((clip) => clip.code));
+  return {
+    account: ctx.workspace.id,
+    packs: packs.map((pack) => { const scenes = SCENES.filter((scene) => scene.pack === pack); return { id: pack, name: PACK_NAMES[pack], filmed: scenes.filter((scene) => good.has(scene.code)).length, total: scenes.length, scenes: scenes.map((scene) => sceneView(scene, index.clips, ready)) }; }),
+    next: filmNext(index, packs),
+    samplesMissing: SCENES.filter((scene) => packs.includes(scene.pack) && !ready.has(scene.code)).length,
+    usedThisWeek: new Set(index.uses.filter((use) => Date.now() - Date.parse(use.at) < 7 * 86_400_000).map((use) => use.clipId)).size,
+  };
+}
+app.get('/api/stick/clips', studioRoute(async (_req, res, ctx) => { res.json(await clipsPage(ctx)); }));
+app.post('/api/stick/clips/:code', studioRoute(async (req, res, ctx) => {
+  const { dir } = clipCtx(ctx); const scene = sceneByCode(routeParam(req.params.code));
+  if (!scene) return void res.status(400).json({ error: 'Unknown scene.' });
+  const uploadId = String(req.body?.uploadId ?? ''); if (!/^[\w-]{1,80}$/.test(uploadId)) return void res.status(400).json({ error: 'No video was uploaded.' });
+  const settings = await resolvedSettings(); const source = await completedUploadPath(await uploadsDir(), uploadId, 'video');
+  const model = settings.geminiSttModel || 'gemini-3.8-flash';
+  const added = await addClip({ dir, code: scene.code, source, uploadId, ffmpeg: settings.ffmpegBin!, ffprobe: settings.ffprobeBin!,
+    check: settings.geminiApiKey ? async (sc, video, seconds) => cleanCheck(await askGemini([{ inlineData: { mimeType: 'video/mp4', data: video.toString('base64') } }, { text: checkPrompt(sc, seconds) }],
+      { geminiApiKey: settings.geminiApiKey!, model, task: 'clip library check' }), seconds) : undefined });
+  res.json({ added: added.map((clip) => ({ id: clip.id, status: clip.status, reason: clip.reason, take: clip.take })), page: await clipsPage(ctx) });
+}));
+app.post('/api/stick/clip-remove/:id', studioRoute(async (req, res, ctx) => {
+  const { dir } = clipCtx(ctx);
+  if (!await removeClip(dir, routeParam(req.params.id))) return void res.status(404).json({ error: 'No such clip.' });
+  res.json(await clipsPage(ctx));
+}));
+app.get('/api/stick/clip-file/:id', studioRoute(async (req, res, ctx) => {
+  const { dir } = clipCtx(ctx); const clip = (await loadIndex(dir)).clips.find((item) => item.id === routeParam(req.params.id));
+  if (!clip) return void res.status(404).json({ error: 'No such clip.' });
+  res.sendFile(clip.file);
+}));
+app.get('/api/stick/clip-sample/:code', studioRoute(async (req, res) => {
+  const scene = sceneByCode(routeParam(req.params.code)); const file = scene && sampleFile(CONFIG_DIR, scene.code);
+  if (!file || !(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'No sample picture yet.' });
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
+}));
+/** Owner: makes the missing sample photos (one shared realistic doctor, every account), 2 at a time, in the background. */
+let samplesRunning = false;
+app.post('/api/stick/clip-samples', studioRoute(async (_req, res) => {
+  requireAdmin(res);
+  if (samplesRunning) return void res.json({ started: false, running: true });
+  const todo: Scene[] = [];
+  for (const scene of SCENES) if (!(await fs.stat(sampleFile(CONFIG_DIR, scene.code)).catch(() => null))) todo.push(scene);
+  if (!todo.length) return void res.json({ started: false, missing: 0 });
+  samplesRunning = true; res.json({ started: true, missing: todo.length });
+  const settings = await resolvedSettings(); const work = path.join(CONFIG_DIR, 'clip-scenes', 'work'); await fs.mkdir(work, { recursive: true });
+  const config = { codexBin: settings.codexBin, codexModel: settings.codexModel, claudeBin: settings.claudeBin, ffmpegBin: settings.ffmpegBin };
+  let next = 0;
+  const reference = referenceFile(CONFIG_DIR);
+  const worker = async () => {
+    while (next < todo.length) {
+      const scene = todo[next++];
+      try {
+        await generateWithAgentCli('codex-cli', samplePrompt(scene), config, work, sampleFile(CONFIG_DIR, scene.code), [reference]);
+        await recordUsage({ kind: 'image', provider: 'codex-imagegen', images: 1, task: 'clip library samples' });
+      } catch (error) { console.error(`[clip-library] sample ${scene.code}:`, error instanceof Error ? error.message.slice(0, 200) : error); }
+    }
+  };
+  // The shared doctor first: every sample shows the same person.
+  void (async () => {
+    if (!(await fs.stat(reference).catch(() => null))) await generateWithAgentCli('codex-cli', referencePrompt(), config, work, reference);
+    await Promise.all([worker(), worker()]);
+  })().catch((error) => console.error('[clip-library] samples:', error instanceof Error ? error.message.slice(0, 200) : error)).finally(() => { samplesRunning = false; console.log('[clip-library] sample pictures done'); });
+}));
 // Content plan of an account (e.g. Ananthu's 50 reels): topics with corrections, video type and "Write script".
 // The owner passes ?as=<account>; a member always gets their own account (studioContext).
 app.get('/api/content-plan', studioRoute(async (_req, res, ctx) => {
@@ -4264,9 +4370,19 @@ app.post('/api/mentor/script', route(async (req, res) => {
 app.post('/api/mentor/ready-remove', route(async (req, res) => {
   const id = String(req.body?.id ?? ''); if (!/^mentor-[\w-]{1,56}$/.test(id)) return void res.status(400).json({ error: 'Not a mentor script.' });
   await fs.rm(path.join(readyScriptsDir(), `${id}.json`), { force: true }); res.json({ removed: true });
+}));
+// The insights morning run (Oracle ~/phone-insights/daily.py) tells the owner when it could not read an account
+// (phone off, Instagram not answering, bad data) and when a retry fixed it. Owner only; the mentor token is the check.
+app.post('/api/mentor/notify', route(async (req, res) => {
+  const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+  const title = text(req.body?.title, 80); const body = text(req.body?.body, 300);
+  if (!title || !body) return void res.status(400).json({ error: 'A title and a body are needed.' });
+  const tag = text(req.body?.tag, 60).replace(/[^\w-]/g, '') || 'insights-run';
+  const sent = await notify(PERSONAL_WORKSPACE.id, { title, body, url: 'https://mentor.srshti.co.in/', tag }, true);
+  res.json({ sent });
 }));// ---- Mentor autopilot (server/mentor-autopilot.ts, owner 2026-12-13): a planned mentor script nobody made by its
 // posting time gets a notification, and 10 minutes later is made (voice + reel) and posted to Instagram as a trial
-// reel that stays a trial until the owner shares it. One record per script in stick-studio/autopilot/.
+// reel. Since 2026-12-14 (owner) it is an auto-share trial: Instagram shares it with followers by itself if it does well. One record per script in stick-studio/autopilot/.
 const autopilotDir = () => path.join(studioDir(), 'autopilot');
 const autopilotFile = (id: string) => path.join(autopilotDir(), `${id.replace(/[^\w-]/g, '')}.json`);
 const loadAutopilot = (id: string) => fs.readFile(autopilotFile(id), 'utf8').then((text) => JSON.parse(text) as AutopilotRecord, () => undefined);
@@ -4318,14 +4434,14 @@ async function autopilotFollow(record: AutopilotRecord) {
       void notify(record.account, { title: 'Made, not posted', body: `${record.title}: auto posting is paused, so it waits in the queue for the next slot.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
       return;
     }
-    try { await sendToInstagram(project, { now: true, trial: 'manual', admin: true }); await saveAutopilot({ ...record, state: 'posting' }); }
+    try { await sendToInstagram(project, { now: true, trial: 'performance', admin: true }); await saveAutopilot({ ...record, state: 'posting' }); }
     catch (error) { await fail(error instanceof Error ? error.message : String(error)); }
     return;
   }
   const post = await refreshInstagramPost(project);
   if (post?.status === 'published') {
     await saveAutopilot({ ...record, state: 'posted' });
-    void notify(record.account, { title: 'Posted as a trial reel', body: `${record.title}: only non-followers see it until you share it in Instagram.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
+    void notify(record.account, { title: 'Posted as a trial reel', body: `${record.title}: non-followers see it first; Instagram shares it with your followers if it does well.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
   } else if (post?.status === 'failed') await fail(post.error || 'Instagram did not take it.');
 }
 // ---- Auto posting switch (owner, 2026-12-14, while Meta's Instagram publishing was failing): off = nothing is made or

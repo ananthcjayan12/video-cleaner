@@ -77,11 +77,12 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
             : <Row lead={<Ring percent={100}>{money.used}</Ring>} title={`${money.used} reel${money.used === 1 ? '' : 's'} this month`} sub="No monthly limit" />}
         </List>
       </Section>
-      {(workspace?.look || plan || canShare) && <Section title="YOUR REELS">
+      {(workspace?.look || plan || canShare || workspace?.clipLibrary) && <Section title="YOUR REELS">
         <List className="ui-list-compact-controls">
           {canShare && <Row lead={<IgGlyph />} title="Share from Instagram" sub="Share a reel, get your own script" className="ui-row-wrap" onClick={() => setShareOpen(true)} />}
           {workspace?.look && <Row title="Your look" setting={<span className="ui-color-samples" aria-label={`${workspace.look.label}, ${workspace.look.font}`}><i style={{ background: workspace.look.accent }} /><i style={{ background: workspace.look.highlight }} /><i style={{ background: workspace.look.coverHighlight }} />Aa</span>} onClick={() => setLookOpen(true)} />}
           {plan && <Row title="Your plan" setting={`${plan.done} of ${plan.total} posted`} href={`#plan-${encodeURIComponent(plan.account)}`} />}
+          {workspace?.clipLibrary && <Row lead={<IconTile name="camera" />} title="My clips" sub="Film short scenes once; your reels reuse them" className="ui-row-wrap" href={`#clips-${encodeURIComponent(workspace.id)}`} />}
         </List>
       </Section>}
       <Section title="APP">

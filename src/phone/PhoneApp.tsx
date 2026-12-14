@@ -18,11 +18,12 @@ import { wantsV2 } from './v2/shared';
  * PractiReel phone app: Home (what to say this week), Ideas, My reels, Posts (Instagram + YouTube), Profile. Routes live in the URL hash so a
  * notification can open a reel directly (#reel-<id>) and the back button works.
  */
-type Route = { name: 'home' | 'ideas' | 'reels' | 'posts' | 'profile' | 'accounts' | 'new' } | { name: 'record'; ideaId?: string } | { name: 'reel' | 'cover'; id: string } | { name: 'plan'; account: string };
+type Route = { name: 'home' | 'ideas' | 'reels' | 'posts' | 'profile' | 'accounts' | 'new' } | { name: 'record'; ideaId?: string } | { name: 'reel' | 'cover'; id: string } | { name: 'plan'; account: string } | { name: 'clips'; account?: string };
 function parseRoute(hash: string): Route {
   const value = hash.replace(/^#/, '');
   const reel = value.match(/^(reel|cover)-(.+)$/); if (reel) return { name: reel[1] as 'reel' | 'cover', id: decodeURIComponent(reel[2]) };
   const plan = value.match(/^plan-([\w-]{1,64})$/); if (plan) return { name: 'plan', account: plan[1] };
+  const clips = value.match(/^clips(?:-([\w-]{1,64}))?$/); if (clips) return { name: 'clips', account: clips[1] };
   const record = value.match(/^record(?:-(.+))?$/); if (record) return { name: 'record', ideaId: record[1] ? decodeURIComponent(record[1]) : undefined };
   return ['ideas', 'reels', 'posts', 'profile', 'accounts', 'new'].includes(value) ? { name: value as 'ideas' } : { name: 'home' };
 }
@@ -84,7 +85,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
   else page = <HomePage me={me} workspaceName={workspace?.name} credits={workspace} ideas={ideas} projects={projects} onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} />;
 
   if (v2) {
-    return <ShellV2 me={me} route={route.name} planAccount={route.name === 'plan' ? route.account : undefined} reelId={route.name === 'reel' ? route.id : undefined} version={listVersion} ideas={ideas} toast={toast} onToast={setToast} onChanged={() => void refresh()}
+    return <ShellV2 me={me} route={route.name} planAccount={route.name === 'plan' || route.name === 'clips' ? route.account : undefined} reelId={route.name === 'reel' ? route.id : undefined} version={listVersion} ideas={ideas} toast={toast} onToast={setToast} onChanged={() => void refresh()}
       onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} oldPage={page} />;
   }
   const tab = route.name === 'reel' || route.name === 'cover' ? 'reels' : route.name === 'accounts' || route.name === 'new' ? (route.name === 'new' ? 'home' : 'profile') : route.name === 'plan' ? 'home' : route.name;
