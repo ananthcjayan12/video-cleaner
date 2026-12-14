@@ -19,7 +19,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { autoReelRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, postMoment, requeue, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
+import { autoReelRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, postMoment, queueOrder, requeue, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
@@ -4618,15 +4618,15 @@ async function postingQueue(scripts: Awaited<ReturnType<typeof loadReadyMentorSc
     const film = waitingForFilm(item, record);
     if (record && record.state !== 'notified' && !film) continue;
     if (film && filmOverdue(item.mentor, new Date())) continue; // not filmed 2 days after its time: waits in "Needs you"
-    queue.push({ id: item.id, account, title: item.title, day: item.mentor.day, time: item.mentor.time, held: false, ...(film ? { film } : {}) });
+    queue.push({ id: item.id, account, title: item.title, day: item.mentor.day, time: item.mentor.time, held: false, ...(film ? { film } : {}), placedAt: item.mentor.placedAt, movedFrom: item.mentor.movedFrom });
   }
   for (const record of records.values()) {
     if (record.state !== 'held' || record.kept) continue; // kept: "Don't post it by itself", it does not move
     const post = record.projectId ? projects.get(record.projectId)?.instagramPost : undefined;
     if (post && !['failed', 'draft', 'cancelled'].includes(post.status)) { await saveAutopilot({ ...record, state: 'posted' }); records.set(record.id, { ...record, state: 'posted' }); continue; } // the owner posted it
-    queue.push({ id: record.id, account: record.account, title: record.title, day: record.day, time: record.time, held: true });
+    queue.push({ id: record.id, account: record.account, title: record.title, day: record.day, time: record.time, held: true, placedAt: record.placedAt, movedFrom: record.movedFrom });
   }
-  return queue.sort((a, b) => (postMoment(a)?.getTime() ?? 0) - (postMoment(b)?.getTime() ?? 0));
+  return queue.sort((a, b) => (postMoment(a)?.getTime() ?? 0) - (postMoment(b)?.getTime() ?? 0) || queueOrder(a, b));
 }
 /** Move queued reels to their slots; tell the account which missed reel went where. */
 async function requeueAll(queue: QueueEntry[], scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>, paused: boolean) {
@@ -4636,7 +4636,7 @@ async function requeueAll(queue: QueueEntry[], scripts: Awaited<ReturnType<typeo
     const moves = requeue(entries, await postingTimes(account), now, paused); if (!moves.length) continue;
     for (const move of moves) {
       const entry = entries.find((e) => e.id === move.id)!;
-      if (entry.held) { const record = records.get(move.id)!; const next = { ...record, day: move.day, time: move.time }; await saveAutopilot(next); records.set(move.id, next); }
+      if (entry.held) { const record = records.get(move.id)!; const next = { ...record, movedFrom: record.movedFrom ?? `${record.day} ${record.time}`, day: move.day, time: move.time }; await saveAutopilot(next); records.set(move.id, next); }
       else {
         const item = scripts.find((s) => s.id === move.id)!; const file = path.join(readyScriptsDir(), `${move.id}.json`);
         if (!await fs.stat(file).then(() => true, () => false)) continue; // the mentor replaced it meanwhile
@@ -4767,15 +4767,38 @@ app.post('/api/mentor-queue/:id/move', route(async (req, res) => {
   const id = mentorId(req.params.id); const day = String(req.body?.day ?? ''); const time = String(req.body?.time ?? '');
   const at = /^\d{4}-\d{2}-\d{2}$/.test(day) && /^\d{2}:\d{2}$/.test(time) ? postMoment({ day, time }) : null;
   if (!id || !at || at.getTime() < Date.now() + 5 * 60_000) return void res.status(400).json({ error: 'Pick a time that is still to come.' });
-  const record = await loadAutopilot(id);
-  if (record?.state === 'held') await saveAutopilot({ ...record, day, time });
+  const record = await loadAutopilot(id); const placedAt = new Date().toISOString(); // the owner's pick keeps the slot; a reel there moves on
+  if (record?.state === 'held') await saveAutopilot({ ...record, day, time, placedAt });
   else {
     const item = await readMentorScript(id); if (!item) return void res.status(404).json({ error: 'That reel is no longer waiting.' });
-    item.mentor = { ...item.mentor, movedFrom: item.mentor.movedFrom ?? `${item.mentor.day} ${item.mentor.time ?? DEFAULT_POST_TIME}`, day, time };
+    item.mentor = { ...item.mentor, movedFrom: item.mentor.movedFrom ?? `${item.mentor.day} ${item.mentor.time ?? DEFAULT_POST_TIME}`, day, time, placedAt };
     await fs.writeFile(scriptFile(id), JSON.stringify(item, null, 2));
     if (record?.state === 'notified') await fs.rm(autopilotFile(id), { force: true }); // told again at the new time
   }
   void autopilotTick(); res.json({ ok: true, day, time });
+}));
+/**
+ * Owner: a finished reel they made themselves joins the posting queue (owner, 2026-12-14: "add this reel to the queue
+ * instead of the next reel and push all one step back"). It takes the slot asked for (default: the account's next
+ * slot) and the reel already there, and the ones after it, move one slot on. It goes out like an automatic reel: as a trial.
+ */
+app.post('/api/mentor-queue/add-reel', route(async (req, res) => {
+  requireAdmin(res); await hydrateProjects();
+  const project = projects.get(String(req.body?.projectId ?? ''));
+  if (!project) return void res.status(404).json({ error: 'No such reel.' });
+  if (project.instagramPost && !['failed', 'draft', 'cancelled'].includes(project.instagramPost.status)) return void res.status(400).json({ error: 'This reel is already posted or scheduled.' });
+  const job = autoJobs.get(project.id) ?? await readAutoJob(project);
+  if (job?.state !== 'completed') return void res.status(400).json({ error: 'Wait until the reel is finished.' });
+  const account = projectWorkspaceId(project); const id = `mentor-reel-${project.id.slice(0, 12)}`;
+  if ((await loadAutopilot(id))?.state === 'held') return void res.status(400).json({ error: 'This reel is already in the queue.' });
+  const day = String(req.body?.day ?? ''); const time = String(req.body?.time ?? '');
+  const asked = /^\d{4}-\d{2}-\d{2}$/.test(day) && /^\d{2}:\d{2}$/.test(time) ? postMoment({ day, time }) : null;
+  if (asked && asked.getTime() < Date.now() + 5 * 60_000) return void res.status(400).json({ error: 'Pick a time that is still to come.' });
+  const slot = asked ? { day, time } : indiaSlot(nextSlot(new Date(Date.now() + 5 * 60_000), await postingTimes(account)));
+  const now = new Date().toISOString();
+  await saveAutopilot({ id, account, title: project.name, ...slot, state: 'held', projectId: project.id, placedAt: now, startedAt: now, updatedAt: '' });
+  console.log(`[autopilot] queue ${account}: added "${project.name}" (${project.id}) at ${slot.day} ${slot.time}`);
+  void autopilotTick(); res.json({ ok: true, id, ...slot });
 }));
 /** Owner: "Don't post it by itself" (keep: true) or let it go out at its slot again (keep: false). */
 app.post('/api/mentor-queue/:id/keep', route(async (req, res) => {

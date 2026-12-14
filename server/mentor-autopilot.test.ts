@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clockLabel, indiaSlot, nextSlot, nextStep, postMoment, requeue, type AutopilotRecord } from './mentor-autopilot.js';
+import { clockLabel, indiaSlot, nextSlot, nextStep, postMoment, queueOrder, requeue, type AutopilotRecord } from './mentor-autopilot.js';
 
 const card = { day: '2026-12-14', plan: '2026-12-14', time: '09:00' };
 const at = (iso: string) => new Date(iso);
@@ -53,6 +53,29 @@ test('queue: on, missed reels are left to the autopilot, but two reels never sha
   const now = at('2026-12-14T07:45:00Z');
   const items = [{ id: 'a', day: '2026-12-14', time: '09:00' }, { id: 'b', day: '2026-12-15', time: '09:00' }, { id: 'c', day: '2026-12-15', time: '09:00' }];
   assert.deepEqual(requeue(items, times, now, false), [{ id: 'c', day: '2026-12-15', time: '13:00', missed: false }]);
+});
+
+test('queue: a reel the owner placed keeps its slot; the reel there and the ones after it move one slot on', () => {
+  const times = ['09:00', '13:00', '19:00'];
+  const now = at('2026-12-14T17:00:00Z'); // 10:30 pm India
+  const items = [
+    { id: 'mentor-a', day: '2026-12-15', time: '09:00', movedFrom: '2026-12-14 19:00' }, // moved here earlier
+    { id: 'mentor-b', day: '2026-12-15', time: '09:00' }, { id: 'mentor-c', day: '2026-12-15', time: '13:00' },
+    { id: 'mentor-reel-x', day: '2026-12-15', time: '09:00', placedAt: '2026-12-14T16:55:00Z' }, // the owner squeezed it in
+  ];
+  assert.deepEqual(requeue(items, times, now, false), [
+    { id: 'mentor-a', day: '2026-12-15', time: '13:00', missed: false },
+    { id: 'mentor-b', day: '2026-12-15', time: '19:00', missed: false },
+    { id: 'mentor-c', day: '2026-12-16', time: '09:00', missed: false },
+  ]);
+});
+
+test('queue: same slot, the latest owner pick first, then the reel planned first, then by id', () => {
+  const slot = { day: '2026-12-15', time: '09:00' };
+  assert.ok(queueOrder({ id: 'z', ...slot, placedAt: '2026-12-14T10:00:00Z' }, { id: 'a', ...slot }) < 0);
+  assert.ok(queueOrder({ id: 'z', ...slot, placedAt: '2026-12-14T12:00:00Z' }, { id: 'a', ...slot, placedAt: '2026-12-14T10:00:00Z' }) < 0);
+  assert.ok(queueOrder({ id: 'z', ...slot, movedFrom: '2026-12-14 19:00' }, { id: 'a', ...slot }) < 0);
+  assert.ok(queueOrder({ id: 'a', ...slot }, { id: 'b', ...slot }) < 0);
 });
 
 test('queue: no posting times means one evening slot a day; slots roll over to the next day', () => {

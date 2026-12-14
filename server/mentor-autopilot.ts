@@ -27,6 +27,10 @@ export type AutopilotRecord = {
   /** "Don't post it by itself" (owner): made, it waits in Ready to publish until someone posts it. */
   kept?: boolean;
   alerts?: string[];
+  /** The owner put it at this slot (added a reel they made, or moved one): it keeps the slot and a reel already there moves on. */
+  placedAt?: string;
+  /** "YYYY-MM-DD HH:MM" it was first planned for, before the queue moved it (the queue keeps first-planned reels first). */
+  movedFrom?: string;
 };
 
 /** The planned posting moment in India time, or null when the card has no usable day. */
@@ -82,7 +86,7 @@ export function autoReelRequest(title: string, photoFirst: boolean) {
  * reels after it one slot on, like a queue. Turned back on, each reel goes out at its (moved) slot.
  */
 /** film: a reel she films herself; when its time comes unfilmed it moves on even while auto posting is on. */
-export type QueueItem = { id: string; day: string; time?: string; film?: boolean };
+export type QueueItem = { id: string; day: string; time?: string; film?: boolean; placedAt?: string; movedFrom?: string };
 export type QueueMove = { id: string; day: string; time: string; missed: boolean };
 
 /** Day and time in India for a moment. */
@@ -102,13 +106,24 @@ export function nextSlot(after: Date, times: string[]): Date {
   throw new Error('No posting slot found.');
 }
 /**
+ * Two reels planned for the same slot (owner, 2026-12-14: "add this reel to the queue and push all one step back"):
+ * the one the owner placed there last keeps it; then the one planned first (moved here from an earlier slot); then by id.
+ */
+export function queueOrder(a: QueueItem, b: QueueItem) {
+  const first = (item: QueueItem) => {
+    const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(item.movedFrom ?? '');
+    return (m ? postMoment({ day: m[1], time: m[2] }) : postMoment(item))?.getTime() ?? 0;
+  };
+  return (b.placedAt ?? '').localeCompare(a.placedAt ?? '') || first(a) - first(b) || a.id.localeCompare(b.id);
+}
+/**
  * Where one account's waiting reels should go, oldest planned first. Paused: a reel whose time has come moves to the
  * next free slot after now; so does a reel she films herself that is not filmed by its time, paused or not. Always: two reels never share a time; the later one moves to the next slot after the
  * earlier. A reel is never moved earlier. Returns only the reels that move.
  */
 export function requeue(items: QueueItem[], times: string[], now: Date, paused: boolean): QueueMove[] {
   const timed = items.map((item) => ({ item, at: postMoment(item) })).filter((x): x is { item: QueueItem; at: Date } => Boolean(x.at))
-    .sort((a, b) => a.at.getTime() - b.at.getTime() || a.item.id.localeCompare(b.item.id));
+    .sort((a, b) => a.at.getTime() - b.at.getTime() || queueOrder(a.item, b.item));
   const moves: QueueMove[] = []; let previous = now;
   for (const { item, at } of timed) {
     const due = at.getTime() <= now.getTime();

@@ -11,6 +11,8 @@ export type MentorCard = {
   time?: string;
   /** Where it was planned before auto posting was paused and it moved along the queue ("YYYY-MM-DD HH:MM"). */
   movedFrom?: string;
+  /** The owner put it at this slot: it keeps it and a reel already there moves on (mentor-autopilot.ts queueOrder). */
+  placedAt?: string;
   /** She films it herself on her phone (mentor-week.ts): never made by the autopilot; she uploads her video. */
   film?: boolean;
   /** Written from a reel the owner asked the mentor about (mentor-check.ts), not from the week plan. */
