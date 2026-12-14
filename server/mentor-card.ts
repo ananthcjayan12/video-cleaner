@@ -11,6 +11,8 @@ export type MentorCard = {
   time?: string;
   /** Where it was planned before auto posting was paused and it moved along the queue ("YYYY-MM-DD HH:MM"). */
   movedFrom?: string;
+  /** She films it herself on her phone (mentor-week.ts): never made by the autopilot; she uploads her video. */
+  film?: boolean;
   /** Written from a reel the owner asked the mentor about (mentor-check.ts), not from the week plan. */
   asked?: boolean;
   topic?: string; format?: string; seconds?: number; trial?: boolean; series?: string;
@@ -19,7 +21,7 @@ export type MentorCard = {
   adapts?: { creator: string; times?: number; url?: string };
 };
 
-type Reel = { time?: unknown; topic?: unknown; format?: unknown; seconds?: unknown; trial?: unknown; series?: unknown; why?: unknown; metric?: unknown;
+type Reel = { film?: unknown; time?: unknown; topic?: unknown; format?: unknown; seconds?: unknown; trial?: unknown; series?: unknown; why?: unknown; metric?: unknown;
   first_frame?: unknown; on_screen_text?: unknown; inspiration?: unknown; inspired_by?: unknown };
 
 const text = (value: unknown, max: number) => {
@@ -37,6 +39,11 @@ export const timeLabel = (time?: string) => {
 };
 const isoDay = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.slice(0, 10)) ? value.slice(0, 10) : '');
 
+/** Format words that mean "she films it on her phone" when the mentor did not send `film: true`. */
+const FILM_FORMAT = /\b(real[- ]?camera|phone (video|camera)|own (phone|camera)|camera session|filmed by (her|him|the doctor)|(she|he|you) films?\b|selfie video)/i;
+/** A reel the doctor films herself (her real phone video), from the mentor's flag or its format. */
+export const filmsIt = (card?: Pick<MentorCard, 'film' | 'format'>) => Boolean(card && (card.film === true || FILM_FORMAT.test(card.format ?? '')));
+
 /** The card saved with a mentor script, from the plan item the mentor app sends (POST /api/mentor/script). */
 export function mentorCard(reel: Reel, day: unknown, plan: unknown): MentorCard {
   const seconds = Number(reel.seconds);
@@ -44,6 +51,7 @@ export function mentorCard(reel: Reel, day: unknown, plan: unknown): MentorCard 
     day: isoDay(day), plan: isoDay(plan), time: clockTime(reel.time),
     topic: text(reel.topic, 160), format: text(reel.format, 80), series: text(reel.series, 80),
     seconds: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : undefined, trial: reel.trial === true ? true : undefined,
+    film: reel.film === true || FILM_FORMAT.test(typeof reel.format === 'string' ? reel.format : '') ? true : undefined,
     why: text(reel.why, 400), metric: text(reel.metric, 80), firstFrame: text(reel.first_frame, 240), onScreenText: text(reel.on_screen_text, 160),
   };
   // the mentor app describes the adapted reel as "@creator's reel, 5.2x their usual plays, 31 s. Hook: ..."

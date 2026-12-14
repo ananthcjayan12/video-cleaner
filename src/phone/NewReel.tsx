@@ -15,7 +15,8 @@ const mb = (bytes: number) => `${Math.max(0.1, bytes / 1024 / 1024).toFixed(byte
 
 export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; pending: PendingReel | null; onStarted: (projectId: string) => void; onCancel: () => void }) {
   const [length, setLength] = useState<number | undefined>(pending?.idea && pending.idea.seconds <= 40 ? 45 : undefined);
-  const [workspaceId, setWorkspaceId] = useState('personal');
+  // A reel to film belongs to the mentor plan's account (the owner may be looking at another one).
+  const [workspaceId, setWorkspaceId] = useState(pending?.mentor?.account ?? 'personal');
   const [progress, setProgress] = useState<{ sent: number; size: number; eta?: number } | null>(null);
   const [phase, setPhase] = useState<'idle' | 'uploading' | 'starting'>('idle');
   const [error, setError] = useState('');
@@ -79,6 +80,9 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
       await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}), ...(guide ? { guide: true } : {}), ...(brollShare !== null && !pending?.narrated ? { brollShare } : {}),
         ...(faceStyle && !pending?.narrated ? { faceStyle: faceStyleBody(faceStyle) } : {}),
         ...(!faceStyle && allowed && (pixar > 0 || stick) ? { cutaways: { pixar: { on: pixar > 0 && allowed.pixar.on, share: pixar || 0.4 }, stick: { on: stick && allowed.stick.on, maxScenes: allowed.stick.maxScenes } } } : {}) });
+      // Her video for a reel of the mentor's week: it takes the script's slot and leaves "To film". The reel is already
+      // named after the script, so even if this call fails nothing makes an AI version of it.
+      if (pending?.mentor) await api.mentorFilmed(pending.mentor.account, pending.mentor.id, project.id).catch((err) => console.warn('mentor film link', err));
       onStarted(project.id);
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); setPhase('idle'); }
   }

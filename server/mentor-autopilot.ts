@@ -5,7 +5,7 @@
  * other defaults) and posts it to Instagram as an auto-share trial reel: Instagram shares it with followers if it does well.
  * Pure: the timer and the work live in server/index.ts.
  */
-import type { MentorCard } from './mentor-card.js';
+import { filmsIt, type MentorCard } from './mentor-card.js';
 
 /** A planned reel with no time (plans made before times were planned) goes out in the evening slot. */
 export const DEFAULT_POST_TIME = '19:00';
@@ -18,9 +18,15 @@ export const TOO_LATE_MS = 6 * 3600_000;
 export type AutopilotRecord = {
   id: string; account: string; title: string; day: string; time: string;
   notifiedAt?: string; startedAt?: string; narrationId?: string; projectId?: string;
-  /** held: made, but auto posting was paused, so it waits in the queue for its (moved) slot. */
-  state: 'notified' | 'making' | 'posting' | 'posted' | 'failed' | 'skipped' | 'held';
+  /** held: made, but auto posting was paused (or she filmed it early), so it waits in the queue for its (moved) slot.
+   *  filming: a reel she films herself (mentor-week.ts), waiting for her video; `alerts` are the reminders sent. */
+  state: 'notified' | 'making' | 'posting' | 'posted' | 'failed' | 'skipped' | 'held' | 'filming';
   error?: string; updatedAt: string;
+  /** Her own video (a reel she filmed for the mentor's plan): posted as the plan says, as a trial reel or not. */
+  film?: boolean; trial?: boolean;
+  /** "Don't post it by itself" (owner): made, it waits in Ready to publish until someone posts it. */
+  kept?: boolean;
+  alerts?: string[];
 };
 
 /** The planned posting moment in India time, or null when the card has no usable day. */
@@ -37,7 +43,7 @@ export function postMoment(card: Pick<MentorCard, 'day' | 'time'>): Date | null 
  * or none (not a planned mentor script, already handled, or its time is long gone).
  */
 export function nextStep(card: MentorCard | undefined, record: AutopilotRecord | undefined, now: Date): 'wait' | 'notify' | 'make' | 'none' {
-  if (!card || card.asked) return 'none';
+  if (!card || card.asked || filmsIt(card)) return 'none'; // a reel she films herself is never made by itself
   if (record && record.state !== 'notified') return 'none';
   const at = postMoment(card);
   if (!at) return 'none';
@@ -75,7 +81,8 @@ export function autoReelRequest(title: string, photoFirst: boolean) {
  * or posted by itself, and a planned reel that misses its time moves to the account's next posting slot, pushing the
  * reels after it one slot on, like a queue. Turned back on, each reel goes out at its (moved) slot.
  */
-export type QueueItem = { id: string; day: string; time?: string };
+/** film: a reel she films herself; when its time comes unfilmed it moves on even while auto posting is on. */
+export type QueueItem = { id: string; day: string; time?: string; film?: boolean };
 export type QueueMove = { id: string; day: string; time: string; missed: boolean };
 
 /** Day and time in India for a moment. */
@@ -96,7 +103,7 @@ export function nextSlot(after: Date, times: string[]): Date {
 }
 /**
  * Where one account's waiting reels should go, oldest planned first. Paused: a reel whose time has come moves to the
- * next free slot after now. Always: two reels never share a time; the later one moves to the next slot after the
+ * next free slot after now; so does a reel she films herself that is not filmed by its time, paused or not. Always: two reels never share a time; the later one moves to the next slot after the
  * earlier. A reel is never moved earlier. Returns only the reels that move.
  */
 export function requeue(items: QueueItem[], times: string[], now: Date, paused: boolean): QueueMove[] {
@@ -105,7 +112,7 @@ export function requeue(items: QueueItem[], times: string[], now: Date, paused: 
   const moves: QueueMove[] = []; let previous = now;
   for (const { item, at } of timed) {
     const due = at.getTime() <= now.getTime();
-    if (due && !paused) continue; // on: the autopilot handles it at its time
+    if (due && !paused && !item.film) continue; // on: the autopilot handles it at its time
     if (at.getTime() > previous.getTime()) { previous = at; continue; }
     const to = nextSlot(previous, times); previous = to;
     moves.push({ id: item.id, ...indiaSlot(to), missed: due });

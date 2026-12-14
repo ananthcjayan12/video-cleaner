@@ -92,10 +92,11 @@ export function IconTile({ name, spinner, children }: Children & { name?: IconNa
 }
 
 /* 9. Status pill: the 8 reel statuses plus tag and owner. */
-export type PillStatus = 'draft' | 'script' | 'turn' | 'making' | 'ready' | 'scheduled' | 'posted' | 'problem' | 'tag' | 'owner';
+/** soon: amber without a spinner (a reel to film whose time is close). */
+export type PillStatus = 'draft' | 'script' | 'turn' | 'making' | 'ready' | 'scheduled' | 'posted' | 'problem' | 'tag' | 'owner' | 'soon';
 const PILL_TEXT: Record<PillStatus, string> = {
   draft: 'Draft', script: 'Script to check', turn: 'Your turn', making: 'Making', ready: 'Ready to post',
-  scheduled: 'Scheduled', posted: 'Posted', problem: 'Stopped', tag: '', owner: 'Owner',
+  scheduled: 'Scheduled', posted: 'Posted', problem: 'Stopped', tag: '', owner: 'Owner', soon: 'Soon',
 };
 export function Pill({ status, children, label }: Children & { status: PillStatus; label?: string }) {
   return <span className={cx('ui-pill', status)} aria-label={label}>{status === 'making' && <Spinner />}{children ?? PILL_TEXT[status]}</span>;

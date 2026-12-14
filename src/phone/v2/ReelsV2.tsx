@@ -3,6 +3,9 @@ import { api } from '../../api';
 import type { ListedReel, ReelCounts, ReelGroup } from '../../../server/reel-list';
 import { Button, Chips, Confirm, Empty, IconTile, List, LoadMore, Notice, Pill, Row, Title } from '../ui/blocks';
 import { MentorAsk } from './MentorAskV2';
+import { MentorWeekView, WeekSection } from './MentorWeekV2';
+import type { MentorWeek } from '../../api';
+import type { WeekItem } from '../../../server/mentor-week';
 import { errorText, isMentor, Loading, MENTOR_FILTER_KEY, MentorSection, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval } from './shared';
 
 /**
@@ -11,13 +14,15 @@ import { errorText, isMentor, Loading, MENTOR_FILTER_KEY, MentorSection, reelGro
  */
 /** 'mentor': only the scripts of the Reels Mentor's week plan, in posting order. */
 type Filter = Exclude<ReelGroup, 'posted'> | 'mentor';
-type Props = { top: React.ReactNode; account: string; version: number; counts: ReelCounts | null; scripts: ReadyScript[]; onMake: () => void; onChanged: () => void; onScriptsChanged: () => void; onToast: (text: string) => void };
+type Props = { top: React.ReactNode; account: string; version: number; counts: ReelCounts | null; scripts: ReadyScript[]; onMake: () => void; onChanged: () => void; onScriptsChanged: () => void; onToast: (text: string) => void;
+  /** The mentor's week (MentorWeekV2): the Mentor chip shows it whole; once loaded it replaces the script-only list. */
+  week: MentorWeek | null; now: Date; owner: boolean; onFilm: (item: WeekItem) => void; onOpen: (item: WeekItem) => void; onWeekChanged: () => void };
 const LABEL: Record<Filter, string> = { mentor: 'Mentor', needs: 'Needs you', making: 'Making', ready: 'Ready', drafts: 'Drafts', all: 'All' };
 
-export function ReelsV2({ top, account, version, counts: shared, scripts, onMake, onChanged, onScriptsChanged, onToast }: Props) {
+export function ReelsV2({ top, account, version, counts: shared, scripts, onMake, onChanged, onScriptsChanged, onToast, week, now, owner, onFilm, onOpen, onWeekChanged }: Props) {
   // Home's "See all" on "From your mentor" opens this page on the Mentor chip (once).
   const [picked, setPicked] = useState<Filter | null>(() => { try { const asked = window.sessionStorage.getItem(MENTOR_FILTER_KEY); window.sessionStorage.removeItem(MENTOR_FILTER_KEY); return asked === 'mentor' ? 'mentor' : null; } catch { return null; } });
-  const mentorCount = scripts.filter(isMentor).length;
+  const mentorCount = week ? week.items.filter((item) => item.stage !== 'posted').length : scripts.filter(isMentor).length;
   const otherScripts = scripts.filter((s) => !isMentor(s));
   // The frame already knows the counts, so the default chip is "Needs you" only when something needs you.
   const needsCount = (shared?.needs ?? 0) + scriptsNeeding(scripts);
@@ -55,7 +60,8 @@ export function ReelsV2({ top, account, version, counts: shared, scripts, onMake
   const mentorTrail = editing ? (s: ReadyScript) => deleteButton(`Delete ${s.title}`, () => removal.ask(s)) : undefined;
   if (filter === 'mentor') {
     body = <>
-      {mentorCount ? <MentorSection scripts={scripts} trail={mentorTrail} />
+      {week && week.items.length ? <MentorWeekView week={week} now={now} owner={owner} onFilm={onFilm} onOpen={onOpen} onChanged={onWeekChanged} onToast={onToast} />
+        : mentorCount ? <MentorSection scripts={scripts} trail={mentorTrail} />
         : <p className="ui-page-note">No scripts from your mentor right now. They come here when you approve the week plan in the mentor app, or make your version of a reel you asked about.</p>}
       <MentorAsk account={account} onScriptsChanged={onScriptsChanged} onToast={onToast} />
     </>;
@@ -67,7 +73,8 @@ export function ReelsV2({ top, account, version, counts: shared, scripts, onMake
   } else {
     const rows = [...scriptRows, ...(list.items ?? []).map(row)];
     body = <>
-      {mentorCount > 0 && <MentorSection scripts={scripts} limit={filter === 'needs' ? 3 : undefined} trail={mentorTrail}
+      {week ? <WeekSection week={week} now={now} owner={owner} limit={3} onFilm={onFilm} onOpen={onOpen} onSeeAll={() => setPicked('mentor')} />
+        : mentorCount > 0 && <MentorSection scripts={scripts} limit={filter === 'needs' ? 3 : undefined} trail={mentorTrail}
         action={filter === 'needs' && mentorCount > 3 ? <Button onClick={() => setPicked('mentor')} iconAfter="chevron">{`See all ${mentorCount}`}</Button> : undefined} />}
       {mentorCount > 0 && rows.length > 0 && <h2 className="ui-list-heading">Other reels and scripts</h2>}
       {list.error && <Notice tone="error" action={<Button kind="secondary" small onClick={() => void list.reload()}>Try again</Button>}>{list.error}</Notice>}

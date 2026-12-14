@@ -12,6 +12,7 @@ import { pushState, registerWorker, turnOffPush, turnOnPush, type PushState } fr
 import { chooseFiles, VIDEO_ACCEPT } from '../device-files';
 import './phone.css';
 import { ShellV2 } from './v2/ShellV2';
+import type { FilmTarget } from './v2/MentorWeekV2';
 import { wantsV2 } from './v2/shared';
 
 /**
@@ -28,8 +29,13 @@ function parseRoute(hash: string): Route {
   return ['ideas', 'reels', 'posts', 'profile', 'accounts', 'new'].includes(value) ? { name: value as 'ideas' } : { name: 'home' };
 }
 export const go = (hash: string) => { window.location.hash = hash; };
+const FILM_KEY = 'pr-film';
+/** The teleprompter card of a reel to film: its first line as the hook, the rest one at a time. */
+const ideaOf = (target: FilmTarget): Idea => ({ id: `film-${target.id}`, kind: 'mentor', title: target.title, hook: target.lines[0] ?? target.title, points: target.lines.slice(1), seconds: target.seconds ?? 45 });
 
-export type PendingReel = { files: File[]; idea?: Idea; source: 'camera' | 'upload'; /** came from "Talk + your own clips": open the clip picker section first */ withClips?: boolean; /** "Voice-over + clips": files[0] is her voice-over (no face); the clips are the picture */ narrated?: boolean };
+export type PendingReel = { files: File[]; idea?: Idea; source: 'camera' | 'upload';
+  /** Her video for a reel of the mentor's week she films herself (server/mentor-week.ts): the reel takes its title and slot. */
+  mentor?: { id: string; account: string }; /** came from "Talk + your own clips": open the clip picker section first */ withClips?: boolean; /** "Voice-over + clips": files[0] is her voice-over (no face); the clips are the picture */ narrated?: boolean };
 /** In-house reels: Codex image gen first, ChatGPT in Chrome if it fails (the server decides by account; API accounts use Gemini). */
 export const picturesPreference = (): 'gemini' | 'chatgpt' => 'chatgpt';
 
@@ -68,9 +74,22 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
     const chosen = chooseFiles('audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.mov,.mp4,.m4v,.webm', false); // must open inside the tap
     void chosen.then((files) => { if (files.length) { setPending({ files: files.slice(0, 1), source: 'upload', narrated: true }); go('new'); } });
   };
-  const idea = route.name === 'record' ? ideas?.all.find((item) => item.id === route.ideaId) : undefined;
+  // A reel of the mentor's week she films herself: record (#record-film, its script on the teleprompter) or upload.
+  const [film, setFilm] = useState<FilmTarget | null>(() => { try { return JSON.parse(window.sessionStorage.getItem(FILM_KEY) ?? 'null') as FilmTarget | null; } catch { return null; } });
+  const startFilm = (target: FilmTarget, how: 'record' | 'upload') => {
+    const filmIdea = ideaOf(target); const mentor = { id: target.id, account: target.account };
+    if (how === 'upload') {
+      const chosen = chooseFiles(VIDEO_ACCEPT, true); // must open inside the tap
+      void chosen.then((files) => { if (files.length) { setPending({ files, source: 'upload', idea: filmIdea, mentor }); go('new'); } });
+      return;
+    }
+    try { window.sessionStorage.setItem(FILM_KEY, JSON.stringify(target)); } catch { /* private mode */ }
+    setFilm(target); go('record-film');
+  };
+  const filming = route.name === 'record' && route.ideaId === 'film' && film ? film : null;
+  const idea = filming ? ideaOf(filming) : route.name === 'record' ? ideas?.all.find((item) => item.id === route.ideaId) : undefined;
 
-  if (route.name === 'record') return <RecordScreen idea={idea} onCancel={() => history.back()} onDone={(files) => { setPending({ files, idea, source: 'camera' }); go('new'); }} />;
+  if (route.name === 'record') return <RecordScreen idea={idea} onCancel={() => history.back()} onDone={(files) => { setPending({ files, idea, source: 'camera', ...(filming ? { mentor: { id: filming.id, account: filming.account } } : {}) }); go('new'); }} />;
 
   let page: React.ReactElement;
   if (route.name === 'new') page = <NewReel me={me} pending={pending} onStarted={(id) => { setPending(null); void refresh(); window.location.replace(`#reel-${id}`); }} onCancel={() => { setPending(null); go('home'); }} />;
@@ -86,7 +105,7 @@ export function PhoneApp({ me, onMe }: { me: Me | null; onMe: (me: Me) => void }
 
   if (v2) {
     return <ShellV2 me={me} route={route.name} planAccount={route.name === 'plan' || route.name === 'clips' ? route.account : undefined} reelId={route.name === 'reel' ? route.id : undefined} version={listVersion} ideas={ideas} toast={toast} onToast={setToast} onChanged={() => void refresh()}
-      onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} oldPage={page} />;
+      onUpload={() => startUpload()} onUploadWithClips={() => startUpload(true)} onNarration={startNarration} onFilm={startFilm} oldPage={page} />;
   }
   const tab = route.name === 'reel' || route.name === 'cover' ? 'reels' : route.name === 'accounts' || route.name === 'new' ? (route.name === 'new' ? 'home' : 'profile') : route.name === 'plan' ? 'home' : route.name;
   return (

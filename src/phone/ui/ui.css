@@ -952,6 +952,10 @@ body:has(.prx) { background: #F5F7F6; }
 .prx .ui-day-tile.is-today { background: var(--indigo); color: white; }
 .prx .ui-day-tile.is-past { background: var(--sunk); color: var(--muted); }
 .prx .ui-row-today { background: linear-gradient(90deg, var(--indigo-soft), transparent 70%); }
+/* Reels she films herself (2026-12-14): the day tile and pill turn amber under 2 days and red on the day; words always say it too. */
+.prx .ui-pill.soon, .prx .ui-day-tile.is-soon { background: var(--amber-soft); color: var(--amber); }
+.prx .ui-day-tile.is-due { background: var(--red-soft); color: #a72419; }
+.prx .ui-day-tile.is-done { background: var(--green-soft); color: var(--green); }
 .prx .ui-section-note { margin: calc(-1 * var(--s4)) 0 var(--s8); font-size: var(--caption); color: var(--muted); }
 .prx .ui-list-heading { margin: var(--s16) 0 var(--s8); font-size: var(--caption); line-height: 1.35; letter-spacing: .08em; text-transform: uppercase; font-weight: 800; color: var(--muted); }
 

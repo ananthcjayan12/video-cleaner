@@ -37,9 +37,9 @@ export const mentorScripts = (scripts: ReadyScript[]) => byPlanDay(scripts.filte
 const READY_HREF = (id: string) => `/?mode=stick-reel&ready=${encodeURIComponent(id)}`;
 
 /** The planned day as a small calendar tile (SUN / 13); today's is filled, a day already gone is muted. */
-export function DayTile({ day }: { day: string }) {
+export function DayTile({ day, tone }: { day: string; /** a reel to film: amber when close, red when due */ tone?: 'soon' | 'due' | 'done' }) {
   const d = planDay(day);
-  return <span className={`ui-day-tile is-${d.when}`} aria-label={d.label}><small>{d.weekday || '–'}</small><b>{d.date || '?'}</b></span>;
+  return <span className={`ui-day-tile is-${tone ?? d.when}`} aria-label={d.label}><small>{d.weekday || '–'}</small><b>{d.date || '?'}</b></span>;
 }
 /** One mentor script: its day, its hook, "Trial reel · format · 45 s", and when it is for. */
 export function MentorScriptRow({ s, trail }: { s: ReadyScript; trail?: React.ReactNode }) {

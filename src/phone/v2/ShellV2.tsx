@@ -10,6 +10,8 @@ import { PlanV2 } from './PlanV2';
 import { ClipsV2 } from './ClipsV2';
 import { ReadyV2 } from './ReadyV2';
 import { ReelScreen, useReel } from '../ReelScreen';
+import { FilmSheet, filmTarget, ReadySheet, useMentorWeek, type FilmTarget } from './MentorWeekV2';
+import type { WeekItem } from '../../../server/mentor-week';
 import { cached, remember } from './cache';
 import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript, isWriting, scriptsNeeding } from './shared';
 
@@ -25,13 +27,15 @@ type Props = {
   version: number;
   toast: string; onToast: (text: string) => void; onChanged: () => void;
   onUpload: () => void; onUploadWithClips: () => void; onNarration: () => void; oldPage: React.ReactElement;
+  /** Record or upload her video for a reel of the mentor's week she films herself. */
+  onFilm: (target: FilmTarget, how: 'record' | 'upload') => void;
   /** #plan-<account>: whose plan "Your plan" shows. */
   planAccount?: string;
   /** #reel-<id>: the reel to show. Finished reels get the new page (D1); while one is made or checked, the old screen. */
   reelId?: string;
 };
 
-export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas, toast, onToast, onChanged, onUpload, onUploadWithClips, onNarration, oldPage }: Props) {
+export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas, toast, onToast, onChanged, onUpload, onUploadWithClips, onNarration, onFilm, oldPage }: Props) {
   const owner = me?.role === 'admin';
   const route: V2Route = asked === 'accounts' && !owner ? 'home' : asked;
   const stick = owner || Boolean(me?.workspace?.stickReels);
@@ -87,6 +91,22 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
     const from = lastRoute.current; lastRoute.current = route;
     if (from !== route && ready && ['home', 'reels', 'ideas'].includes(route)) void refreshSummary.current();
   }, [route, ready]);
+  // The mentor's week (Home "This week's reels", Reels > Mentor), and its two sheets: film a reel, a made reel (owner).
+  const week = useMentorWeek(account, !ready || !stick, version);
+  const [filmItem, setFilmItem] = useState<WeekItem | null>(null);
+  const [readyItem, setReadyItem] = useState<WeekItem | null>(null);
+  // A filming reminder opens the app on ?film=<id>: its sheet opens once the week is loaded.
+  const askedFilm = useRef(new URLSearchParams(window.location.search).get('film'));
+  useEffect(() => {
+    const id = askedFilm.current; if (!id || !week.data) return;
+    askedFilm.current = null;
+    const url = new URL(window.location.href); url.searchParams.delete('film'); window.history.replaceState(null, '', url.toString());
+    const item = week.data.items.find((entry) => entry.id === id);
+    if (item?.film && !item.projectId) setFilmItem(item); else if (item) onToast(item.projectId ? 'Your video for this reel is in already' : 'That reel is not waiting for a video');
+  }, [week.data, onToast]);
+  const film = (how: 'record' | 'upload') => { if (!filmItem) return; const target = filmTarget(account, filmItem); setFilmItem(null); onFilm(target, how); };
+  const weekProps = { week: week.data, now: week.now, onFilm: setFilmItem, onOpen: setReadyItem };
+
   // The reel on #reel-<id>, checked once here: the new page when it is finished, the old screen (same data) otherwise.
   const reel = useReel(route === 'reel' && reelId ? reelId : null);
   const stepPage = route === 'reel' && reel.job?.state === 'completed';
@@ -95,7 +115,7 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
 
   const [makeOpen, setMakeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  useEffect(() => { setMakeOpen(false); setAccountOpen(false); }, [route]);
+  useEffect(() => { setMakeOpen(false); setAccountOpen(false); setFilmItem(null); setReadyItem(null); }, [route]);
   const switchable = owner && (me?.workspaces?.length ?? 0) > 1;
   const accountButton = owner ? <AccountButton name={workspace?.name ?? 'Account'} onClick={switchable ? () => setAccountOpen(true) : undefined} /> : null;
   const ring = money.limit
@@ -105,9 +125,9 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
 
   let page: React.ReactNode = null;
   if (!ready && ['home', 'ideas', 'reels', 'posts', 'profile'].includes(route)) page = <div className="ui-content"><Loading /></div>;
-  else if (route === 'home' || route === 'ideas') page = <HomeV2 onScriptsChanged={() => void loadScripts()} me={me} account={account} workspace={workspace} top={top} plan={plan} faceAccount={faceAccount} ideas={ideas} scripts={scripts}
+  else if (route === 'home' || route === 'ideas') page = <HomeV2 {...weekProps} onScriptsChanged={() => void loadScripts()} me={me} account={account} workspace={workspace} top={top} plan={plan} faceAccount={faceAccount} ideas={ideas} scripts={scripts}
     needs={summary.items} counts={summary.counts} version={version} disabled={disabled} onMake={() => setMakeOpen(true)} onToast={onToast} />;
-  else if (route === 'reels') page = <ReelsV2 top={top} account={account} version={version} counts={summary.counts} scripts={scripts} onMake={() => setMakeOpen(true)} onChanged={onChanged} onScriptsChanged={() => void loadScripts()} onToast={onToast} />;
+  else if (route === 'reels') page = <ReelsV2 {...weekProps} owner={owner} onWeekChanged={() => void week.reload()} top={top} account={account} version={version} counts={summary.counts} scripts={scripts} onMake={() => setMakeOpen(true)} onChanged={onChanged} onScriptsChanged={() => void loadScripts()} onToast={onToast} />;
   else if (route === 'posts') page = <PostsV2 me={me} account={account} accountButton={accountButton} onToast={onToast} />;
   else if (route === 'plan' && planAccount) page = <PlanV2 account={owner ? planAccount : me?.workspace?.id ?? planAccount} name={accountOf(me, planAccount)?.name ?? ''} owner={owner} onToast={onToast} />;
   else if (route === 'reel' && reelId && stepPage) page = <ReadyV2 id={reelId} reel={reel} me={me} onToast={onToast} onChanged={onChanged} onMake={() => setMakeOpen(true)} />;
@@ -119,7 +139,7 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
   else if (route === 'profile') page = <MeV2 me={me} account={account} workspace={workspace} plan={plan} onToast={onToast} />;
 
   const tab = route === 'reel' || route === 'cover' ? 'reels' : route === 'accounts' || route === 'clips' ? 'profile' : route === 'new' || route === 'plan' || route === 'ideas' ? 'home' : route;
-  const sheetOpen = makeOpen || accountOpen;
+  const sheetOpen = makeOpen || accountOpen || Boolean(filmItem) || Boolean(readyItem);
   const chrome = <>
     {!stepPage && <TabBar tabs={[
       { id: 'home', label: 'Home', icon: 'home', href: '#home', current: tab === 'home' && !makeOpen },
@@ -131,6 +151,9 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
     {makeOpen && <MakeSheet aboveTabs={!stepPage} faceAccount={faceAccount} stick={stick} plan={plan} disabled={disabled} onClose={() => setMakeOpen(false)}
       onUpload={onUpload} onUploadWithClips={onUploadWithClips} onNarration={onNarration} />}
     {accountOpen && <AccountSheet me={me} current={account} onPick={(id) => { choose(id); setAccountOpen(false); }} onClose={() => setAccountOpen(false)} />}
+    {filmItem && <FilmSheet item={filmItem} now={week.now} onClose={() => setFilmItem(null)} onRecord={() => film('record')} onUpload={() => film('upload')} />}
+    {readyItem && <ReadySheet item={readyItem} slots={week.data?.slots ?? []} now={week.now} onClose={() => setReadyItem(null)} onToast={onToast}
+      onDone={() => { setReadyItem(null); void week.reload(); }} />}
     {toast && <Toast text={toast} className={stepPage ? 'is-above-bar' : undefined} />}
   </>;
 

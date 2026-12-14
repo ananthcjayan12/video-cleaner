@@ -3,6 +3,9 @@ import { type Idea, type Me, type PlanItem, type Workspace } from '../../api';
 import type { ListedReel, ReelCounts } from '../../../server/reel-list';
 import { compact } from '../SharePanel';
 import { MentorAsk } from './MentorAskV2';
+import { WeekSection } from './MentorWeekV2';
+import type { MentorWeek } from '../../api';
+import type { WeekItem } from '../../../server/mentor-week';
 import { firstSlot, postedAt, totals } from '../PostsPage';
 import { Button, Hero, HeroLinks, IconTile, List, MiniStat, Notice, Pill, Row, Section, Title } from '../ui/blocks';
 import { credits, errorText, greeting, writePlanTopic, reelGroup, reelHref, reelLead, reelSub, shortDay, useReelList, useSocial, type PlanInfo, type ReadyScript, ScriptRow, scriptsNeeding, useScriptRemoval, go, isMentor, MentorSection, MENTOR_FILTER_KEY } from './shared';
@@ -17,10 +20,12 @@ type Props = {
   /** The first few reels that need the user, and the count of each group (the frame loads them for the tab badge too). */
   needs: ListedReel[] | null; counts: ReelCounts | null; version: number;
   disabled: boolean; onMake: () => void; onScriptsChanged: () => void; onToast: (text: string) => void;
+  /** The mentor's week (MentorWeekV2): "This week's reels" replaces "From your mentor" once it is loaded. */
+  week: MentorWeek | null; now: Date; onFilm: (item: WeekItem) => void; onOpen: (item: WeekItem) => void;
 };
 const myFace = (account: string) => `/?mode=stick-reel&start=myface:${encodeURIComponent(account)}`;
 
-export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, scripts, needs: needItems, counts, version, disabled, onMake, onScriptsChanged, onToast }: Props) {
+export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, scripts, needs: needItems, counts, version, disabled, onMake, onScriptsChanged, onToast, week: mentorWeek, now, onFilm, onOpen }: Props) {
   const owner = me?.role === 'admin';
   const removal = useScriptRemoval(onScriptsChanged, onToast);
   const money = credits(workspace);
@@ -100,7 +105,8 @@ export function HomeV2({ me, account, workspace, top, plan, faceAccount, ideas, 
       <Title title={title} help={help} />
       {disabled && <Notice tone="warning">You've made all your reels for this month. New reels open on the 1st.</Notice>}
       {hero}
-      <MentorSection scripts={scripts} limit={3} action={mentorCount > 3 ? <Button onClick={seeMentor} iconAfter="chevron">{`See all ${mentorCount}`}</Button> : undefined} />
+      {mentorWeek ? <WeekSection week={mentorWeek} now={now} owner={owner} limit={4} onFilm={onFilm} onOpen={onOpen} />
+        : <MentorSection scripts={scripts} limit={3} action={mentorCount > 3 ? <Button onClick={seeMentor} iconAfter="chevron">{`See all ${mentorCount}`}</Button> : undefined} />}
       <MentorAsk account={account} limit={3} onScriptsChanged={onScriptsChanged} onToast={onToast} />
       {needs.length > 0 && <Section title={`NEEDS YOU · ${needsCount}`} action={needsCount > 3 ? <Button href="#reels" iconAfter="chevron">See all</Button> : undefined}>
         <List>{needs.slice(0, 3).map((item) => <React.Fragment key={item.key}>{item.row}</React.Fragment>)}</List>

@@ -1,6 +1,7 @@
 import type { StickDraft, StickRender, StickTheme } from '../server/stick-reel';
 import type { MentorCard } from '../server/mentor-card';
 import type { MentorCheck } from '../server/mentor-check';
+import type { WeekItem } from '../server/mentor-week';
 import type { NarrationJob, StickScript, StickStudioSettings } from '../server/stick-narration';
 import type { ReelSource, SourceJob } from '../server/stick-source';
 import type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
@@ -417,6 +418,8 @@ export function takeConnectResult() {
   return text;
 }
 
+/** The mentor's week for one account (GET /api/mentor-queue): its reels in order, the next posting slots, and (owner) the auto posting switch. */
+export type MentorWeek = { items: WeekItem[]; slots: Array<{ day: string; time: string }>; autopost?: { on: boolean; changedAt?: string } };
 export type Autopost = { on: boolean; changedAt?: string; queue: Array<{ id: string; account: string; title: string; day: string; time: string; held: boolean }> };
 export const api = {
   me: () => request<Me>('/api/me'),
@@ -433,6 +436,14 @@ export const api = {
   /** Owner: the auto posting switch and the reels waiting to go out by themselves (oldest slot first). */
   autopost: () => request<Autopost>('/api/autopost'),
   setAutopost: (on: boolean) => request<{ on: boolean }>('/api/autopost', { method: 'PUT', body: JSON.stringify({ on }) }),
+  /** The mentor's week of one account (server/mentor-week.ts). */
+  mentorWeek: (account: string) => request<MentorWeek>(`/api/mentor-queue?as=${encodeURIComponent(account)}`),
+  /** Her video for a reel to film is this reel: it takes the script's title and slot. */
+  mentorFilmed: (account: string, id: string, projectId: string) => request<{ ok: true; day: string; time: string }>(`/api/mentor-queue/${encodeURIComponent(id)}/filmed?as=${encodeURIComponent(account)}`, { method: 'POST', body: JSON.stringify({ projectId }) }),
+  /** Owner: post a made mentor reel now, move it to another slot, or keep it from posting by itself. */
+  mentorPostNow: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/post-now`, { method: 'POST' }),
+  mentorMove: (id: string, day: string, time: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ day, time }) }),
+  mentorKeep: (id: string, keep: boolean) => request<{ ok: true; kept: boolean }>(`/api/mentor-queue/${encodeURIComponent(id)}/keep`, { method: 'POST', body: JSON.stringify({ keep }) }),
   social: (workspace?: string) => request<SocialDashboard>(`/api/social${workspace ? `?${new URLSearchParams({ workspace })}` : ''}`),
   cancelInstagram: (id: string) => request<{ post: InstagramPost }>(`/api/projects/${id}/instagram/cancel`, { method: 'POST' }),
   markPosted: (id: string, posted: boolean) => request<{ postedAt: string | null }>(`/api/projects/${id}/posted`, { method: 'POST', body: JSON.stringify({ posted }) }),
