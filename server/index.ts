@@ -4142,12 +4142,12 @@ app.post('/api/stick/clip-remove/:id', studioRoute(async (req, res, ctx) => {
 app.get('/api/stick/clip-file/:id', studioRoute(async (req, res, ctx) => {
   const { dir } = clipCtx(ctx); const clip = (await loadIndex(dir)).clips.find((item) => item.id === routeParam(req.params.id));
   if (!clip) return void res.status(404).json({ error: 'No such clip.' });
-  res.sendFile(clip.file);
+  res.sendFile(clip.file, { dotfiles: 'allow' }); // the clip library is under ~/.video-cleaner/brands
 }));
 app.get('/api/stick/clip-sample/:code', studioRoute(async (req, res) => {
   const scene = sceneByCode(routeParam(req.params.code)); const file = scene && sampleFile(CONFIG_DIR, scene.code);
   if (!file || !(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'No sample picture yet.' });
-  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file, { dotfiles: 'allow' }); // under ~/.video-cleaner
 }));
 /** Owner: makes the missing sample photos (one shared realistic doctor, every account), 2 at a time, in the background.
  *  Body { redo: ['C17', …] }: those photos are made again (a wrong or odd one). */
