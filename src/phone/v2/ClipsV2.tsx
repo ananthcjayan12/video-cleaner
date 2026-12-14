@@ -70,7 +70,7 @@ export function ClipsV2({ account, owner, onToast }: { account?: string; owner: 
 function SceneRow({ scene, sub, media, onOpen }: { scene: ClipScene; sub: string; media: (url: string) => string; onOpen: () => void }) {
   const st = state(scene);
   return <Row className="ui-row-wrap" onClick={onOpen}
-    lead={scene.sample ? <img className="clip-thumb" src={media(scene.sample)} alt="" loading="lazy" /> : <span className="clip-thumb clip-code">{scene.code}</span>}
+    lead={scene.sample ? <img className="clip-thumb" src={media(`${scene.sample}&w=120`)} alt="" loading="lazy" /> : <span className="clip-thumb clip-code">{scene.code}</span>}
     title={`${scene.code} · ${scene.name}`} sub={sub}
     trail={st === 'filmed' ? <Pill status="posted" label="Filmed"><Icon name="check" /></Pill> : st === 'retake' ? <Pill status="problem">Retake</Pill> : undefined} />;
 }
@@ -108,7 +108,7 @@ function SceneSheet({ scene, as, owner, media, onClose, onPage, onToast }: {
       <Button kind="primary" icon="camera" disabled={Boolean(busy)} onClick={() => film(true)}>Record now</Button>
       <Button kind="secondary" icon="upload" disabled={Boolean(busy)} onClick={() => film(false)}>From gallery</Button>
     </div>}>
-    {scene.sample ? <img className="clip-sample" src={media(scene.sample)} alt={`Sample pose: ${scene.name}`} /> : <p className="ui-page-note">The sample photo is being made.</p>}
+    {scene.sample ? <img className="clip-sample" src={media(`${scene.sample}&w=540`)} alt={`Sample pose: ${scene.name}`} /> : <p className="ui-page-note">The sample photo is being made.</p>}
     {owner && <Button small kind="quiet" icon="sparkle" onClick={() => void api.makeClipSamples(as, [scene.code]).then((r) => onToast(r.running ? 'Sample photos are being made; try again when they are done.' : 'Making this sample photo again. It shows here in a few minutes.'), (err) => onToast(errorText(err)))}>Redo sample photo</Button>}
     <p><b>Do this:</b> {scene.how}</p>
     <p className="ui-page-note">Used for {scene.usedFor}.</p>

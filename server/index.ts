@@ -4149,8 +4149,12 @@ app.get('/api/stick/clip-file/:id', studioRoute(async (req, res, ctx) => {
 app.get('/api/stick/clip-sample/:code', studioRoute(async (req, res) => {
   const scene = sceneByCode(routeParam(req.params.code)); const file = scene && sampleFile(CONFIG_DIR, scene.code);
   if (!file || !(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'No sample picture yet.' });
+  // ?w=120 (list) or ?w=540 (scene sheet): a small JPEG made once and kept; the 2 MB original only for making reels
+  // (the phone choked on 61 originals, owner 2026-12-14).
+  const asked = Number(req.query.w); const stat = await fs.stat(file);
+  const sendFrom = asked > 0 ? await listThumb(file, stat, asked <= 120 ? 120 : 540, (await resolvedSettings()).ffmpegBin) : file;
   // The day-long cache only once the photo is really sent (a failed answer carried it and the phone kept the failure).
-  res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'private, max-age=86400' } }); // under ~/.video-cleaner
+  res.sendFile(sendFrom, { dotfiles: 'allow', headers: { 'Cache-Control': 'private, max-age=86400' } }); // under ~/.video-cleaner
 }));
 /** Owner: makes the missing sample photos (one shared realistic doctor, every account), 2 at a time, in the background.
  *  Body { redo: ['C17', …] }: those photos are made again (a wrong or odd one). */
