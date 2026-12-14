@@ -36,7 +36,7 @@ export function ClipsV2({ account, owner, onToast }: { account?: string; owner: 
 
   const scenes = page?.packs.flatMap((pack) => pack.scenes) ?? [];
   const scene = scenes.find((item) => item.code === open);
-  const media = (url: string) => `${url}${asQuery(as)}`;
+  const media = (url: string) => { const query = asQuery(as); return query && url.includes('?') ? `${url}&${query.slice(1)}` : `${url}${query}`; };
   const filmed = page?.packs.reduce((n, pack) => n + pack.filmed, 0) ?? 0;
   const total = page?.packs.reduce((n, pack) => n + pack.total, 0) ?? 0;
 

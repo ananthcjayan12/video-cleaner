@@ -4105,14 +4105,16 @@ const clipCtx = (ctx: StudioContext) => {
   if (!ctx.workspace.clipLibrary) throw Object.assign(new Error('The clip library is not switched on for this account.'), { status: 403 });
   return { dir: clipDir(ctx.workspace.id), packs: packsFor(ctx.workspace.niche) };
 };
-const sceneView = (scene: Scene, clips: Awaited<ReturnType<typeof loadIndex>>['clips'], sampleReady: Set<string>) => ({
+/** sampleReady: scene code → the photo's file time, put in its link (?v=) so a new or redone photo is never an old cached one. */
+const sceneView = (scene: Scene, clips: Awaited<ReturnType<typeof loadIndex>>['clips'], sampleReady: Map<string, number>) => ({
   code: scene.code, name: scene.name, how: scene.how, usedFor: scene.usedFor, voice: Boolean(scene.voice), hands: scene.shot === 'hands',
-  sample: sampleReady.has(scene.code) ? `/api/stick/clip-sample/${scene.code}` : null,
+  sample: sampleReady.has(scene.code) ? `/api/stick/clip-sample/${scene.code}?v=${sampleReady.get(scene.code)}` : null,
   clips: clips.filter((clip) => clip.code === scene.code).map((clip) => ({ id: clip.id, status: clip.status, reason: clip.reason, seconds: clip.seconds, take: clip.take, url: `/api/stick/clip-file/${encodeURIComponent(clip.id)}` })),
 });
 async function clipsPage(ctx: StudioContext) {
   const { dir, packs } = clipCtx(ctx); const index = await loadIndex(dir);
-  const ready = new Set((await Promise.all(SCENES.map(async (scene) => (await fs.stat(sampleFile(CONFIG_DIR, scene.code)).catch(() => null)) ? scene.code : ''))).filter(Boolean));
+  const ready = new Map((await Promise.all(SCENES.map(async (scene) => [scene.code, (await fs.stat(sampleFile(CONFIG_DIR, scene.code)).catch(() => null))?.mtimeMs] as const)))
+    .filter((entry): entry is readonly [string, number] => entry[1] !== undefined).map(([code, at]) => [code, Math.floor(at)] as [string, number]));
   const good = new Set(index.clips.filter((clip) => clip.status === 'ok').map((clip) => clip.code));
   return {
     account: ctx.workspace.id,
@@ -4147,7 +4149,8 @@ app.get('/api/stick/clip-file/:id', studioRoute(async (req, res, ctx) => {
 app.get('/api/stick/clip-sample/:code', studioRoute(async (req, res) => {
   const scene = sceneByCode(routeParam(req.params.code)); const file = scene && sampleFile(CONFIG_DIR, scene.code);
   if (!file || !(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'No sample picture yet.' });
-  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file, { dotfiles: 'allow' }); // under ~/.video-cleaner
+  // The day-long cache only once the photo is really sent (a failed answer carried it and the phone kept the failure).
+  res.sendFile(file, { dotfiles: 'allow', headers: { 'Cache-Control': 'private, max-age=86400' } }); // under ~/.video-cleaner
 }));
 /** Owner: makes the missing sample photos (one shared realistic doctor, every account), 2 at a time, in the background.
  *  Body { redo: ['C17', …] }: those photos are made again (a wrong or odd one). */
