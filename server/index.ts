@@ -4388,6 +4388,8 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
       textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal })
     : writeStickScript({
     concept, accountRules, seconds: Number(req.body?.seconds) || undefined,
+    // pictures + voice only, no face on screen (owner, 2026-12-14: reels under 30 s are told with pictures)
+    reelKind: (['stick', 'face', 'pictures'] as const).find((kind) => kind === req.body?.reelKind),
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
     previous: scriptFromBody(req.body?.previous),
     sourceText: (() => { const source = sourceFromBody(req.body?.source); return source ? sourceBrief(source) : undefined; })(),
