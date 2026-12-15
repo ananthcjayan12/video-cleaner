@@ -120,7 +120,7 @@ import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, loadSubscribers, notify, notifyShare, removeSubscriber, vapidKeys } from './push.js';
 import { confirmAiLabel, confirmTrial, hashtagLine, reelMadeWithAi, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats, type InstagramTrial } from './postpilot.js';
 import { socialDashboard } from './social-dashboard.js';
-import { currentProfile, readUsage, recordUsage, runWithUsage, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
+import { currentProfile, moveUsage, readUsage, recordUsage, runWithUsage, sidecarUsageFile, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
 import { openPassword } from './member-passwords.js';
 import { addExtraReels, limitThisMonth, addMember, allowedProfiles, createWorkspace, effectiveProfile, loadWorkspaces, memberAuth, memberRoute, normalizeUsername, PERSONAL_WORKSPACE, reelsThisMonth, removeMember, REEL_SPEEDS, reelSpeedValue, workspaceReelSpeed, saveWorkspaces, sessionUsername, updateWorkspace, type SessionUser, type Workspace } from './workspaces.js';
@@ -1515,6 +1515,8 @@ async function newProjectFrom(probed: Array<{ sourcePath: string; media: Project
   const clips: ProjectClip[] = probed.map((item, index) => ({ id: `clip-${String(index + 1).padStart(3, '0')}`, sourcePath: item.sourcePath, sourceName: path.basename(item.sourcePath), media: item.media, timelineStart: 0, timelineEnd: 0 }));
   const project: Project = { id, name: name || firstName.replace(/\.[^.]+$/, ''), createdAt: now, updatedAt: now, sourcePath: probed[0].sourcePath, sourceName: firstName, clips, workDir, media: { ...probed[0].media }, workspaceId }; syncProjectTimeline(project);
   projects.set(id, project); await saveProject(project, false);
+  // Script, voice and Voice Changer metered before the reel existed (usage.ts sidecarUsageFile) join the reel's cost.
+  for (const item of probed) await moveUsage(sidecarUsageFile(item.sourcePath), usageFile(workDir));
   return project;
 }
 
@@ -2988,7 +2990,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     plan = plan ?? await loadHybridPlan(dir); if (!plan) throw new Error('No director plan.');
     const p = plan; const lines: string[] = []; const say = (line: string) => { lines.push(line); note(lines.slice(-3).join(' · ')); };
     // 0. The pose thumbnail (owner, 2026-12-06: made automatically with the pictures): Ananthu's and Jithu's face+voice reels.
-    if (await ownThumbReel(project) && !await cameraCoverReel(project) && !(await loadStickThumb(project))?.url) void writeStickThumb(project).catch((error) => console.error(`[thumb] ${project.id}:`, error));
+    if (await ownThumbReel(project) && !await cameraCoverReel(project) && !(await loadStickThumb(project))?.url) void withTask('stick-thumb', () => writeStickThumb(project)).catch((error) => console.error(`[thumb] ${project.id}:`, error));
     // 1. The AI face, every slice at once on Modal (runs while the pictures are made).
     // "Change pictures": only the beats she changed are made (a face or picture that failed before is not tried again on its own).
     const only = p.remake?.length ? new Set(p.remake) : null; const mine = (seg: HybridSegment) => !only || only.has(seg.id);
@@ -3021,7 +3023,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
           p.segments[0]?.kind === 'stick' ? `The first moment (0-${p.segments[0].end.toFixed(1)} s) is the reel's hook: make it the most eye-catching scene, big reaction and a punch word.` : ''].filter(Boolean).join(' ');
         // A redo keeps the stick scenes already planned for this narration (only the drawing is done again).
         let draft = existing?.scenes?.length && existing.style === 'cinematic' ? existing
-          : await planStickReelWithAi({ textConfig: settings, choice: stepText(settings, 'stick-scenes'), workDir: project.workDir, words, duration, existing, brief, themeId: pack.id === 'business-ai' ? 'business-ai' : undefined, niche: studio.niche });
+          : await withTask('stick-scenes', () => planStickReelWithAi({ textConfig: settings, choice: stepText(settings, 'stick-scenes'), workDir: project.workDir, words, duration, existing, brief, themeId: pack.id === 'business-ai' ? 'business-ai' : undefined, niche: studio.niche }));
         if (draft === existing) say('Re-drawing the planned stick scenes…');
         draft = await saveStickDraft(project, { ...draft, ...(account ? { faces: accountFacePack(account.id) } : {}) });
         if ((draft.style ?? 'classic') === 'cinematic' && !draft.set) {
@@ -4461,7 +4463,9 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   const ruleList = await loadMentorRuleList(ctx.workspace.id); const rules = ruleList.rules.map((rule) => rule.text);
   const seconds = options.seconds || studio.scriptSeconds || 45; const choice = stepText(settings, 'script'); const workDir = path.join(ctx.dir, 'work');
   const reelKind: ScriptReelKind = myFace ? 'face' : 'stick';
-  const write = (feedback?: string, previous?: StickScript) => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => writeStickScript({
+  // Metered next to the ready script, then carried to its voice and reel (usage.ts sidecarUsageFile).
+  await fs.mkdir(readyScriptsDir(), { recursive: true }); const pendingUsage = path.join(readyScriptsDir(), `.usage-${randomUUID().slice(0, 12)}.jsonl`);
+  const write = (feedback?: string, previous?: StickScript) => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel, file: pendingUsage, task: 'script' }, () => writeStickScript({
     concept: options.concept, accountRules: rules, seconds, sourceText: options.sourceText, reelKind,
     feedback, previous, jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice, workDir,
   }));
@@ -4469,7 +4473,7 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   // Promise check (owner, 2026-12-14: "9 bite types" explained 1): the script must deliver all its first line promises.
   // Rewritten once with the reason; if it still falls short, the card says so and the autopilot never makes it by itself.
   const visual = mentorVisualNotes(options.card);
-  const check = () => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, () => checkScriptPromise({ script, seconds, plannedVisual: visual, settings: studio, textConfig: settings, choice, workDir }))
+  const check = () => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel, file: pendingUsage, task: 'script-check' }, () => checkScriptPromise({ script, seconds, plannedVisual: visual, settings: studio, textConfig: settings, choice, workDir }))
     .catch((error) => { console.error('[mentor] promise check failed:', error instanceof Error ? error.message : error); return null; });
   let verdict = await check();
   if (verdict && (!verdict.delivered || !verdict.fits)) {
@@ -4478,7 +4482,7 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
     verdict = await check();
   }
   const promiseWarning = verdict && !verdict.delivered ? `Promises ${verdict.promise}; missing ${verdict.missing}`.slice(0, 200) : undefined;
-  if (options.mayWrite && !await options.mayWrite()) return null; // made meanwhile: the new script is not used
+  if (options.mayWrite && !await options.mayWrite()) { await fs.rm(pendingUsage, { force: true }); return null; } // made meanwhile: the new script is not used
   if (options.replaces && options.replaces !== options.keepId) await fs.rm(path.join(readyScriptsDir(), `${options.replaces}.json`), { force: true });
   const ready: ReadyScript = { id: options.keepId ?? `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card,
     rulesVersion: ruleList.version, ...(visual ? { notes: visual } : {}), ...(promiseWarning ? { promiseWarning } : {}),
@@ -4486,6 +4490,7 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   await fs.mkdir(readyScriptsDir(), { recursive: true });
   const file = path.join(readyScriptsDir(), `${ready.id}.json`); const tmp = `${file}.tmp-${process.pid}`;
   await fs.writeFile(tmp, JSON.stringify(ready, null, 2)); await fs.rename(tmp, file);
+  await moveUsage(pendingUsage, sidecarUsageFile(file));
   return ready;
 }
 app.post('/api/mentor/script', route(async (req, res) => {
@@ -5350,8 +5355,12 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
   // "Approve & make the reel" (owner, 2026-12-11): the reel starts by itself when this voice is ready, no voice check.
   const thenReel = myVoice && studio.faceLook && body.then && typeof body.then === 'object' ? body.then as Record<string, unknown> : undefined;
   // Approved from a "Script to check": it leaves Home and Reels now, not only once its reel exists.
-  if (fromReady) await fs.rm(path.join(readyScriptsDir(), `${fromReady.id}.json`), { force: true });
   const job = newNarrationJob(); if (thenReel) job.thenReel = true;
+  const voiceUsage = path.join(ctx.dir, 'narration', job.id, 'usage.jsonl');
+  if (fromReady) {
+    await moveUsage(sidecarUsageFile(path.join(readyScriptsDir(), `${fromReady.id}.json`)), voiceUsage); // the script's cost goes with its voice
+    await fs.rm(path.join(readyScriptsDir(), `${fromReady.id}.json`), { force: true });
+  }
   // What the creator asked for with the link, topic or share ("no AI picture of the doctor"): kept with the voice so the
   // reel's director gets it too (owner, 2026-12-11: it reached only the script writer, and the pictures ignored it).
   const instruction = creatorInstruction(fromReady?.notes, body.instruction);
@@ -5359,7 +5368,8 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
   // One voice at a time (ElevenLabs / Gemini): a second one waits its turn instead of being refused.
   const turn = voiceLine; let finished!: () => void; voiceLine = new Promise<void>((resolve) => { finished = resolve; });
   if ([...narrationJobs.values()].some((other) => other !== job && other.state === 'running')) job.stage = 'Waiting for the voice before it…';
-  void (async () => {
+  // The voice (Gemini / ElevenLabs) and the Voice Changer are metered into the voice's folder, then go with its upload.
+  void runWithUsage({ profile: effectiveProfile(ctx.workspace), file: voiceUsage, task: 'voice' }, async () => {
     await turn;
     if (job.abort?.signal.aborted) { Object.assign(job, { state: 'failed', stage: 'Failed', error: 'Stopped.' }); return; }
     const work = path.join(ctx.dir, 'narration', job.id);
@@ -5381,6 +5391,8 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
         job.stage = 'Turning it into your voice…'; job.progress = 0.7;
         voiced = path.join(work, 'my-voice.mp3');
         await convertToClone({ apiKey: settings.elevenLabsApiKey ?? '', voiceId: studio.cloneVoiceId, input: wav, output: voiced, signal: job.abort!.signal });
+        const changed = await probe(wav).catch(() => null);
+        await recordUsage({ kind: 'tts', provider: 'elevenlabs', model: 'voice-changer', audioSeconds: changed?.duration ?? 0, task: 'voice changer' });
         job.progress = 0.9;
       }
       const slug = (script.title || 'ai-voice').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'ai-voice';
@@ -5395,6 +5407,7 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
       const size = (await fs.stat(m4a)).size;
       const meta = await createUpload(await uploadsDir(), { name: `${slug}.m4a`, size });
       await fs.copyFile(m4a, meta.file);
+      await moveUsage(voiceUsage, sidecarUsageFile(meta.file)); // goes into the reel made from this voice
       const probed = await probe(m4a).catch(() => null);
       Object.assign(job, { state: 'ready', progress: 1, stage: 'Voice ready', uploadId: meta.id, seconds: probed?.duration ?? undefined, ...(reelSpeed !== 1 ? { reelSpeed } : {}) });
       await fs.writeFile(path.join(work, 'job.json'), JSON.stringify({ uploadId: meta.id, seconds: job.seconds, ...(reelSpeed !== 1 ? { reelSpeed } : {}) }));
@@ -5413,7 +5426,7 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
       if (!job.abort?.signal.aborted) console.error(`[stick voice] ${job.id} failed (${studio.voice}, ${studio.ttsModel}, ${script.lines.length} lines):`, error instanceof Error ? error.message : error);
       if (thenReel && !job.abort?.signal.aborted) void notify(ctx.workspace.id, { title: 'The voice could not be made', body: `${script.title}: open it to try again.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` });
     }
-  })().finally(() => finished());
+  }).finally(() => finished());
   return job;
 }
 app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {

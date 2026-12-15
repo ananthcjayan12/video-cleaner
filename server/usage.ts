@@ -45,6 +45,9 @@ export const AUDIO_INPUT_PRICE = 1;
 export const AUDIO_TOKENS_PER_SECOND = 32;
 /** Estimated Gemini Flash TTS price: about 25 audio tokens per second at $10 per million output tokens. */
 export const TTS_USD_PER_SECOND = 25 * 10 / 1_000_000;
+/** Estimated ElevenLabs voice (text to speech with a cloned voice, and the Voice Changer): about 16 characters / credits
+ *  per second of speech at the Starter plan's ~$0.0002 per credit (owner, 2026-12-15: it was priced as Gemini TTS). */
+export const ELEVENLABS_VOICE_USD_PER_SECOND = 16 * 0.0002;
 /** Cloud rendering (Cloudflare Containers): 4 vCPU at $0.00002 per vCPU-second plus 4 GiB at $0.0000025 per GiB-second. */
 /** ElevenLabs Voice Isolator: about USD 0.12 per minute of audio. */
 export const VOICE_ISOLATION_USD_PER_SECOND = 0.12 / 60;
@@ -102,7 +105,7 @@ export function priceUsage(input: UsageInput, apiTextModel = DEFAULT_API_TEXT_MO
     return { costUsd: SUBSCRIPTION_IMAGE_PROVIDERS.has(input.provider) || input.provider === 'codex-imagegen' ? 0 : apiUsd, apiUsd };
   }
   if (input.kind === 'voice') { const cost = (input.audioSeconds ?? 0) * VOICE_ISOLATION_USD_PER_SECOND; return { costUsd: cost, apiUsd: cost }; }
-  if (input.kind === 'tts') { const cost = (input.audioSeconds ?? 0) * TTS_USD_PER_SECOND; return { costUsd: cost, apiUsd: cost }; }
+  if (input.kind === 'tts') { const cost = (input.audioSeconds ?? 0) * (input.provider === 'elevenlabs' ? ELEVENLABS_VOICE_USD_PER_SECOND : TTS_USD_PER_SECOND); return { costUsd: cost, apiUsd: cost }; }
   if (input.kind === 'stt' && input.provider === 'elevenlabs') { const cost = (input.audioSeconds ?? 0) * ELEVENLABS_STT_USD_PER_SECOND; return { costUsd: cost, apiUsd: cost }; }
   if (input.kind === 'stt') {
     const audio = (input.audioSeconds ?? 0) * AUDIO_TOKENS_PER_SECOND * AUDIO_INPUT_PRICE / 1_000_000;
@@ -162,3 +165,20 @@ export async function readUsage(file: string): Promise<UsageEntry[]> {
   return text.split('\n').filter(Boolean).flatMap((line) => { try { return [JSON.parse(line) as UsageEntry]; } catch { return []; } });
 }
 export const usageFile = (workDir: string) => path.join(workDir, 'usage.jsonl');
+/**
+ * Work done before a reel exists (owner, 2026-12-15: "find the actual cost"): the mentor script, its promise check,
+ * the voice and the Voice Changer. It is metered into a file NEXT TO what it made (the ready script, then the voice's
+ * upload) and moved into the reel's usage.jsonl when the reel is made from that file, so a reel's cost is complete.
+ */
+export const sidecarUsageFile = (file: string) => `${file.replace(/\.json$/, '')}.usage.jsonl`;
+/** Appends one usage file to another and removes it (nothing to move: nothing happens). Never throws. */
+export async function moveUsage(from: string, to: string) {
+  const text = await fs.readFile(from, 'utf8').catch(() => '');
+  if (!text.trim()) { await fs.rm(from, { force: true }).catch(() => undefined); return 0; }
+  try {
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.appendFile(to, text.endsWith('\n') ? text : `${text}\n`);
+    await fs.rm(from, { force: true });
+  } catch { return 0; }
+  return text.trim().split('\n').length;
+}

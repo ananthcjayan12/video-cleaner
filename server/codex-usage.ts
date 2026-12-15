@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { usageContext } from './usage.js';
+import { IMAGE_PRICE_USD, usageContext } from './usage.js';
 
 /**
  * How much of the ChatGPT plan's Codex limit the pictures use (owner, 2026-12-04: "so I know whether the API or the
@@ -17,7 +17,8 @@ export type CodexBatch = { start: string; end: string; model: string; before: Co
 
 export const codexUsageFile = () => process.env.VIDEO_CLEANER_CODEX_USAGE_FILE || path.join(os.homedir(), '.video-cleaner', 'codex-usage.jsonl');
 /** What one picture would cost on OpenAI's image API (GPT Image 2.5, high, 1024x1536 ≈ $0.165, Dec 2026). */
-export const API_IMAGE_USD = Number(process.env.CODEX_COMPARE_API_USD || 0.165);
+/** The same API price per picture as every reel's cost meter (usage.ts), so the two pages agree. */
+export const API_IMAGE_USD = Number(process.env.CODEX_COMPARE_API_USD || IMAGE_PRICE_USD);
 /** The ChatGPT plan price (Plus). */
 export const PLAN_USD = Number(process.env.CODEX_PLAN_USD || 20);
 
