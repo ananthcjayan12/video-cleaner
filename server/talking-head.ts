@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cpuWork } from './governor.js';
-import { abortableSleep, modalPool } from './modal-accounts.js';
+import { modalPool } from './modal-accounts.js';
 
 /** Face clips of one reel start this far apart. */
 export const CLIP_STAGGER_MS = 5_000;
@@ -363,11 +363,12 @@ export async function renderTalkingSlices(options: {
   const motion = await lookMotion(options.lookPath);
   const size = options.size ? FACE_SIZES[options.size] : motion.width && motion.height ? { width: motion.width, height: motion.height } : undefined;
   const total = await narrationSeconds(options.ffmpegBin, options.narration);
-  const results = await Promise.all(options.slices.map(async (slice, index) => {
+  // One after another on one warm GPU (owner, 2026-12-15): in parallel each clip started its own Modal machine and
+  // loaded the model again (about 7 GPU-minutes a clip, mostly start-up). Now the first clip starts the machine and the
+  // rest reuse it (modal-accounts.ts WARM_MS). A reel's faces take a few minutes longer; the GPU bill is far smaller.
+  const one = async (slice: (typeof options.slices)[number]) => {
     const outPath = path.join(options.outDir, `${slice.id}.mp4`);
     if (await fs.stat(outPath).then((stat) => stat.size > 20_000, () => false)) return { ...slice, file: outPath }; // made before a restart
-    // A few seconds apart, not all in the same second (owner, 2026-12-14: Modal refused the 3rd of 3 clips started at once).
-    if (index) await abortableSleep(index * CLIP_STAGGER_MS, options.signal).catch(() => undefined);
     const audio = path.join(options.outDir, `${slice.id}.wav`);
     const win = await cutFaceWindow(options.ffmpegBin, options.narration, total, slice, audio);
     const full = path.join(options.outDir, `${slice.id}.window.mp4`);
@@ -390,7 +391,12 @@ export async function renderTalkingSlices(options: {
       console.error(`[talking head] ${slice.id} failed:`, error instanceof Error ? error.message : error);
       return { ...slice, file: undefined as string | undefined };
     }
-  }));
+  };
+  const results: Array<Awaited<ReturnType<typeof one>>> = [];
+  for (const slice of options.slices) {
+    if (options.signal?.aborted) { results.push({ ...slice, file: undefined }); continue; }
+    results.push(await one(slice));
+  }
   return results;
 }
 

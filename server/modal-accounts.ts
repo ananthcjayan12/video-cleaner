@@ -105,7 +105,15 @@ type Store = {
   save: (accounts: ModalAccountRecord[], serverOff: boolean) => Promise<void>;
 };
 
-type Live = { running: number; restingUntil?: number; restReason?: string; lastUsedAt?: number; clips: number; failures: number };
+type Live = { running: number; restingUntil?: number; restReason?: string; lastUsedAt?: number; finishedAt?: number; clips: number; failures: number };
+/**
+ * Warm GPU (owner, 2026-12-15: "render all face clips together on one warm GPU"): most of a clip's GPU time was
+ * starting a machine and loading the 35 GB model, not rendering. An account whose last clip finished this recently
+ * still has its renderer running on Modal (scaledown_window 120 s in narrator/infinitetalk_modal.py), so the next clip
+ * goes there and skips the start. Clips of one reel now run one after another (talking-head.ts), so they all land on
+ * the same warm machine; overnight reels back to back keep it warm too.
+ */
+export const WARM_MS = 100_000;
 
 export class ModalPool {
   private live = new Map<string, Live>();
@@ -230,12 +238,14 @@ export class ModalPool {
     return out;
   }
 
-  /** Least busy first; an account resting after a limit only when nothing else is left; ties take turns. */
+  /** A warm idle account first (WARM_MS); else least busy; an account resting after a limit only when nothing else is left; ties take turns. */
   pick(slots: ModalSlot[], exclude: Set<string> = new Set()): ModalSlot | undefined {
     const now = this.now();
     const open = slots.filter((s) => !exclude.has(s.id));
     if (!open.length) return undefined;
     const resting = (s: ModalSlot) => (this.state(s.id).restingUntil ?? 0) > now;
+    const warm = open.filter((s) => !resting(s) && this.state(s.id).running === 0 && now - (this.state(s.id).finishedAt ?? -Infinity) < WARM_MS);
+    if (warm.length) return warm.reduce((best, s) => ((this.state(s.id).finishedAt ?? 0) > (this.state(best.id).finishedAt ?? 0) ? s : best));
     const start = this.turn++ % open.length;
     const rotated = [...open.slice(start), ...open.slice(0, start)];
     return rotated.reduce((best, s) => {
@@ -287,7 +297,7 @@ export class ModalPool {
           slot = next; busyTries = 0;
         }
       } finally {
-        s.running -= 1;
+        s.running -= 1; s.finishedAt = this.now();
         if (hooks.meter && appId) await this.meter(current, appId, (this.now() - started) / 1000, hooks.meter, billed).catch(() => undefined);
       }
       if (wait) {

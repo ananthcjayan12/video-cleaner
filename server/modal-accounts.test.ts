@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { BUSY_REST_MS, BUSY_WAITS_MS, envFor, isModalBusyError, isModalLimitError, ModalPool, REST_MS, serverModalLogin, validateModalToken, type ModalAccountRecord } from './modal-accounts.js';
+import { BUSY_REST_MS, BUSY_WAITS_MS, envFor, isModalBusyError, isModalLimitError, ModalPool, REST_MS, serverModalLogin, WARM_MS, validateModalToken, type ModalAccountRecord } from './modal-accounts.js';
 
 const account = (id: string, extra: Partial<ModalAccountRecord> = {}): ModalAccountRecord =>
   ({ id, name: id, tokenId: `ak-${id}12345678`, tokenSecret: `as-${id}12345678`, addedAt: 0, models: 'ready', ...extra });
@@ -45,10 +45,30 @@ test('a limit moves the clip to the next account, which then rests', async () =>
   assert.ok(view.find((v) => v.id === 'a')?.restingUntil);
   // The resting account is picked last while it rests...
   assert.equal((await p.run(async (slot) => slot.id)), 'b');
-  // ...and normally again once the rest is over.
+  // ...and normally again once the rest is over (clips at the same time spread over both).
   now += REST_MS + 1;
-  const picks = new Set<string>(); for (let i = 0; i < 4; i += 1) picks.add(await p.run(async (slot) => slot.id));
+  const gate = deferred(); const picks = new Set<string>();
+  const runs = Array.from({ length: 4 }, () => p.run(async (slot) => { picks.add(slot.id); await gate.promise; return slot.id; }));
+  await new Promise((r) => setImmediate(r)); gate.resolve(); await Promise.all(runs);
   assert.deepEqual([...picks].sort(), ['a', 'b']);
+});
+
+test('warm GPU: the next clip goes to the account that just finished, until its machine has shut down', async () => {
+  let now = 1000;
+  const { p } = pool([account('a'), account('b'), account('c')], { now: () => now });
+  const first = await p.run(async (slot) => { now += 60_000; return slot.id; });
+  now += 5_000;
+  for (let i = 0; i < 3; i += 1) { assert.equal(await p.run(async (slot) => slot.id), first); now += 30_000; }
+  // A clip that is busy on the warm account does not block: a second clip at the same time goes elsewhere.
+  const gate = deferred();
+  const busy = p.run(async (slot) => { await gate.promise; return slot.id; });
+  await new Promise((r) => setImmediate(r));
+  assert.notEqual(await p.run(async (slot) => slot.id), first);
+  gate.resolve(); assert.equal(await busy, first);
+  // Cold again after WARM_MS: back to taking turns.
+  now += WARM_MS + 1;
+  const picks = new Set<string>(); for (let i = 0; i < 3; i += 1) { picks.add(await p.run(async (slot) => slot.id)); now += WARM_MS + 1; }
+  assert.equal(picks.size, 3);
 });
 
 test('a render failure that is not a limit is not retried on another account', async () => {

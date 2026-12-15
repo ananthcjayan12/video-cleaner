@@ -230,8 +230,10 @@ def ui():
 # ----------------------------------------------------------------------------------
 # 3) BATCH RENDERER
 # ----------------------------------------------------------------------------------
+# scaledown_window 120 s (owner, 2026-12-15, warm GPU): PractiReel sends a reel's face clips one after another, so the
+# machine stays up between them and the model is loaded once (server/modal-accounts.ts WARM_MS is a bit shorter).
 @app.cls(gpu=GPU, volumes={MODELS: vol}, memory=65536, timeout=3600,
-         scaledown_window=60, max_containers=MAX_GPUS)
+         scaledown_window=120, max_containers=MAX_GPUS)
 class Renderer:
     @modal.enter()
     def start(self):

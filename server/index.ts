@@ -2991,7 +2991,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     const p = plan; const lines: string[] = []; const say = (line: string) => { lines.push(line); note(lines.slice(-3).join(' · ')); };
     // 0. The pose thumbnail (owner, 2026-12-06: made automatically with the pictures): Ananthu's and Jithu's face+voice reels.
     if (await ownThumbReel(project) && !await cameraCoverReel(project) && !(await loadStickThumb(project))?.url) void withTask('stick-thumb', () => writeStickThumb(project)).catch((error) => console.error(`[thumb] ${project.id}:`, error));
-    // 1. The AI face, every slice at once on Modal (runs while the pictures are made).
+    // 1. The AI face, slice after slice on one warm Modal GPU (runs while the pictures are made).
     // "Change pictures": only the beats she changed are made (a face or picture that failed before is not tried again on its own).
     const only = p.remake?.length ? new Set(p.remake) : null; const mine = (seg: HybridSegment) => !only || only.has(seg.id);
     const talking = p.segments.filter((seg) => seg.kind === 'talking' && mine(seg)); let faceLook: string | undefined;
