@@ -4931,7 +4931,8 @@ app.post('/api/mentor-queue/:id/filmed', studioRoute(async (req, res, ctx) => {
 app.post('/api/mentor-queue/:id/make', studioRoute(async (req, res, ctx) => {
   await hydrateProjects();
   const id = mentorId(req.params.id); const record = id ? await loadAutopilot(id) : undefined;
-  if (!record?.approved || !['approved', 'failed'].includes(record.state)) return void res.status(400).json({ error: 'This reel is already being made.' });
+  if (!record?.approved) return void res.status(404).json({ error: 'That reel is not waiting to be made.' });
+  if (!['approved', 'failed'].includes(record.state)) return void res.status(400).json({ error: 'This reel is already being made.' });
   if (!isAdmin(res) && record.account !== ctx.workspace.id) return void res.status(403).json({ error: 'That reel belongs to another account.' });
   const made = await reelForRecord(record);
   if (made) { await saveAutopilot({ ...record, state: 'making', projectId: made.id, error: undefined }); return void res.json({ ok: true, projectId: made.id }); }
