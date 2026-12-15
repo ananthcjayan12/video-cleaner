@@ -52,10 +52,17 @@ export function cleanRules(rules: unknown): string[] {
 }
 
 /** The prompt block; rules the brief already carries (scripts from the content plan) are not repeated. */
+/**
+ * Owner, 2026-12-15: "our main priority is understanding". Timings in the first 3 seconds (what stops the scroll) stay
+ * strict; a later timing may slip a little when the extra seconds make the reel easier to follow.
+ */
+export const TIMING_TOLERANCE = 'TIMINGS: a timing inside the first 3 seconds is strict. A later timing (like "point 1 by 6 s") may run up to 3 seconds late when the viewer needs that time to follow. The ending timing stays.';
 export function mentorRulesBlock(rules: string[] | undefined, alreadyIn = ''): string {
   const fresh = (rules ?? []).filter((rule) => !alreadyIn.includes(rule));
   if (!fresh.length) return '';
-  return `WHAT THIS ACCOUNT'S INSTAGRAM RESULTS PROVED (rules the owner approved from the reel insights; follow them, and where they clash with the general method above, these win):\n- ${fresh.join('\n- ')}`;
+  // Owner, 2026-12-15 ("scripts feel mechanical"): the rules fix what happens and when; a phrase quoted in a rule was
+  // copied word for word into every reel ("ഞാൻ നോക്കുന്നത് 2 കാര്യം"), so it is marked as an example of the kind of line.
+  return `WHAT THIS ACCOUNT'S INSTAGRAM RESULTS PROVED (rules the owner approved from the reel insights; follow them, and where they clash with the general method above, these win):\n- ${fresh.join('\n- ')}\nThese rules decide WHAT happens and WHEN (the topic, line 1, the count, the timings, the ending). They do not choose your words: a phrase quoted in a rule shows the kind of line; say it in your own natural words, a little differently each reel.\n${TIMING_TOLERANCE}`;
 }
 
 // ---------------------------------------------------------------- the mentor app writes scripts through PractiReel
@@ -81,7 +88,9 @@ export function mentorTokenMatches(expected: string, given: unknown): boolean {
 
 /** The brief for one planned reel, as the script writer gets it. */
 export type MentorReel = { hook?: string; topic?: string; format?: string; structure?: string; seconds?: number; trial?: boolean; metric?: string; why?: string; inspiration?: string;
-  first_frame?: string; on_screen_text?: string; cover?: string; series?: string; compliance?: string; inspired_by?: string };
+  first_frame?: string; on_screen_text?: string; cover?: string; series?: string; compliance?: string; inspired_by?: string;
+  /** For a trial: the ONE variable it tests ("Length: 15 s vs the ~50 s trials"). */
+  test?: string };
 export function mentorConcept(reel: MentorReel): string {
   const line = (label: string, value?: string) => (value?.trim() ? `${label}: ${value.trim()}` : '');
   return [
@@ -91,7 +100,9 @@ export function mentorConcept(reel: MentorReel): string {
     line('First frame (what is on screen in second one)', reel.first_frame), line('On-screen text over the first frame', reel.on_screen_text),
     /\b(chart|diagram|list|table|card|grid|infographic|labels?)\b/i.test(`${reel.structure ?? ''} ${reel.format ?? ''}`) ? 'The structure names a chart, list or diagram: that picture will be made and kept on screen, so the words point at it ("ഈ chart-ൽ…") and it may carry part of the answer; the script still delivers everything line 1 promises.' : '',
     reel.trial ? 'It goes out as a trial reel (shown to non-followers first), so it must work for people who do not know the account.' : '',
-    reel.seconds ? `Planned length: about ${reel.seconds} seconds. Keep to it and still deliver the whole promise; if it cannot fit, promise less.` : '',
+    line('This trial tests', reel.test),
+    // Owner, 2026-12-15: understanding first; the planned length may stretch (lengthRange in stick-narration.ts).
+    reel.seconds ? `Planned length: about ${reel.seconds} seconds. Aim for it; understanding comes first, so it may run a little longer when the promise needs it (the exact limit is given below).` : '',
     line('It should improve', reel.metric), line('Why this reel', reel.why),
     line('Rules this account must follow in every line (legal and ethical; never break them for impact)', reel.compliance),
     line('A proven reel in this niche that it adapts (borrow the pattern: hook promise, format, pacing; never copy its words or claim its results)', reel.inspiration),

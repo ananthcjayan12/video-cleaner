@@ -11,7 +11,7 @@ test('studio settings are clamped and unknown values fall back to defaults', () 
 
 test('script prompt carries length, Manglish rule, CTA and the revision request', () => {
   const prompt = buildScriptPrompt({ concept: 'Logo vs doctor face', seconds: 45, settings: { ...DEFAULT_STUDIO_SETTINGS, cta: 'Follow for day 4' }, feedback: 'shorter hook', previous: { title: 'Old', lines: ['a', 'b'] } });
-  assert.match(prompt, /about 45 seconds/); assert.match(prompt, /Doctors-നും/); assert.match(prompt, /Follow for day 4/); assert.match(prompt, /shorter hook/); assert.match(prompt, /1\. a/);
+  assert.match(prompt, /planned 45 seconds/); assert.match(prompt, /Doctors-നും/); assert.match(prompt, /Follow for day 4/); assert.match(prompt, /shorter hook/); assert.match(prompt, /1\. a/);
 });
 
 test('cleanScript strips markdown and empty lines and needs two lines', () => {
@@ -45,7 +45,7 @@ test('narration goes in one request unless the script is very long, split on who
   assert.equal(narrationChunks(['a', 'b', 'c']).length, 1);
   const long = Array.from({ length: 40 }, (_, i) => `line ${i} `.repeat(10));
   const chunks = narrationChunks(long); assert.ok(chunks.length > 1); assert.equal(chunks.join('\n'), long.join('\n'));
-  assert.match(pauseInstruction(50), /barely/); assert.match(pauseInstruction(220), /short natural/); assert.match(pauseInstruction(600), /clear/);
+  assert.match(pauseInstruction(50), /barely/); assert.match(pauseInstruction(220), /short natural pause where a sentence ends/); assert.match(pauseInstruction(600), /clear/);
 });
 
 test('link mode keeps the reference topic first and treats typed text as changes', () => {

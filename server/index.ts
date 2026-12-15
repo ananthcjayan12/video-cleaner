@@ -22,7 +22,7 @@ import { mentorCard, type MentorCard } from './mentor-card.js';
 import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
-import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, moodLook, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
@@ -4102,6 +4102,8 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
   /** The script does not deliver what its first line promises (checked when the mentor's script is written): the card
    * shows it and the autopilot never makes it by itself. */
   promiseWarning?: string;
+  /** Lines a first-time viewer still gets lost at after the rewrites (owner, 2026-12-15): held like promiseWarning. */
+  clarityWarning?: string;
   /** Written by the Reels Mentor from its week plan (POST /api/mentor/script): shown in its own "From your mentor" list. */
   mentor?: MentorCard;
   /** The account's rules version it was written with (mentor-rules.ts); lower = written with old rules. */
@@ -4394,7 +4396,7 @@ app.post('/api/stick/script', studioRoute(async (req, res, ctx) => {
       previous: previous?.duo ? { title: previous.title, duo: previous.duo as never } : undefined, feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
       textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work'), signal: job.abort!.signal })
     : writeStickScript({
-    concept, accountRules, seconds: Number(req.body?.seconds) || undefined,
+    concept, accountRules, seconds: Number(req.body?.seconds) || undefined, voice: await scriptVoice(ctx.workspace.id),
     // pictures + voice only, no face on screen (owner, 2026-12-14: reels under 30 s are told with pictures)
     reelKind: (['stick', 'face', 'pictures'] as const).find((kind) => kind === req.body?.reelKind),
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
@@ -4455,6 +4457,24 @@ function mentorVisualNotes(card?: MentorCard) {
   return [`The growth mentor planned these pictures for this reel. ${parts.join('. ')}.`,
     chart ? 'It names a chart, list or diagram that shows the answer: make exactly that picture (labels in Malayalam where it says so) and keep it on screen while the voice talks about it.' : ''].filter(Boolean).join(' ').slice(0, 900);
 }
+/**
+ * How the account's speaker talks, for every script writer (owner, 2026-12-15: scripts "feel mechanical"):
+ * brands/<id>/voice.md (their own words, from their real recordings) and what the account's recent scripts already said.
+ */
+async function scriptVoice(account: string, except?: string): Promise<ScriptVoice> {
+  const speaker = await fs.readFile(path.join(brandDir(account), 'voice.md'), 'utf8').catch(() => '');
+  const files = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
+  const scripts: Array<{ createdAt: string; lines: string[] }> = [];
+  for (const name of files) {
+    if (!name.endsWith('.json') || name === `${except}.json`) continue;
+    const item = await fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript).catch(() => null);
+    if (item?.account === account && Array.isArray(item.lines)) scripts.push({ createdAt: item.createdAt ?? '', lines: item.lines });
+  }
+  scripts.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // brands/<id>/voice.json {"wordsPerSecond": 1.95}: the speaker's real pace, so the planned seconds are the real seconds
+  const pace = await fs.readFile(path.join(brandDir(account), 'voice.json'), 'utf8').then((text) => Number(JSON.parse(text)?.wordsPerSecond) || undefined).catch(() => undefined);
+  return { speaker: speaker.trim() || undefined, recent: recentVoiceLines(scripts.map((item) => item.lines)), ...(pace ? { wordsPerSecond: pace } : {}) };
+}
 async function writeMentorReady(ctx: StudioContext, options: { concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string; media?: ReadyScript['media']; proofMissing?: string;
   /** Written again in place (owner, 2026-12-15): the same id, so it keeps its slot, queue place and autopilot record. */
   keepId?: string; mayWrite?: () => Promise<boolean> }) {
@@ -4466,27 +4486,30 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   const reelKind: ScriptReelKind = myFace ? 'face' : 'stick';
   // Metered next to the ready script, then carried to its voice and reel (usage.ts sidecarUsageFile).
   await fs.mkdir(readyScriptsDir(), { recursive: true }); const pendingUsage = path.join(readyScriptsDir(), `.usage-${randomUUID().slice(0, 12)}.jsonl`);
+  const voice = await scriptVoice(ctx.workspace.id, options.keepId ?? options.replaces);
   const write = (feedback?: string, previous?: StickScript) => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel, file: pendingUsage, task: 'script' }, () => writeStickScript({
-    concept: options.concept, accountRules: rules, seconds, sourceText: options.sourceText, reelKind,
+    concept: options.concept, accountRules: rules, seconds, sourceText: options.sourceText, reelKind, voice,
     feedback, previous, jithu: isJithuStudio(ctx.account), settings: studio, textConfig: settings, choice, workDir,
   }));
-  let script = await write(options.feedback, options.previous && !options.previous.duo ? options.previous : undefined);
   // Promise check (owner, 2026-12-14: "9 bite types" explained 1): the script must deliver all its first line promises.
-  // Rewritten once with the reason; if it still falls short, the card says so and the autopilot never makes it by itself.
+  // The same check reads the account's approved rules (with line timings), a first-time listener's view and a native
+  // Malayali ear (owner, 2026-12-15); up to 2 rewrites, the best draft goes out, and a rewrite never changes the plan
+  // (writeCheckedScript). If the promise still falls short, the card says so and the autopilot never makes it by itself.
   const visual = mentorVisualNotes(options.card);
-  const check = () => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel, file: pendingUsage, task: 'script-check' }, () => checkScriptPromise({ script, seconds, plannedVisual: visual, settings: studio, textConfig: settings, choice, workDir }))
+  // Owner, 2026-12-15: understanding first; the planned length may grow by up to 10 s (3 s on a trial testing length).
+  const range = lengthRange(seconds, options.concept, speakerRate(studio.scriptLanguage, voice));
+  const check = (draft: StickScript) => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel, file: pendingUsage, task: 'script-check' }, () => checkScriptPromise({ script: draft, seconds, plannedVisual: visual, settings: studio, accountRules: rules, range, textConfig: settings, choice, workDir }))
     .catch((error) => { console.error('[mentor] promise check failed:', error instanceof Error ? error.message : error); return null; });
-  let verdict = await check();
-  if (verdict && (!verdict.delivered || !verdict.fits)) {
-    console.log(`[mentor] "${script.title}": promise "${verdict.promise}" ${verdict.delivered ? '' : `not delivered (${verdict.missing})`}${verdict.fits ? '' : ' and not the planned length'}: rewriting once`);
-    script = await write(`The first line promises "${verdict.promise}".${verdict.delivered ? '' : ` This is promised but not delivered: ${verdict.missing}.`}${verdict.fits ? '' : ` It is not about ${seconds} seconds long.`} Rewrite it so everything line 1 promises is delivered within about ${seconds} seconds; if it cannot fit, promise less.`, script);
-    verdict = await check();
-  }
+  const checked = await writeCheckedScript({ write, check, seconds, language: studio.scriptLanguage, planned: plannedNumbers(options.concept), range, feedback: options.feedback, previous: options.previous && !options.previous.duo ? options.previous : undefined });
+  const script = checked.script; const verdict = checked.verdict;
+  for (const line of checked.log) console.log(`[mentor] "${script.title}": ${line}`);
   const promiseWarning = verdict && !verdict.delivered ? `Promises ${verdict.promise}; missing ${verdict.missing}`.slice(0, 200) : undefined;
+  // Still hard to follow after the rewrites (owner, 2026-12-15): it needs a look before it goes out.
+  const clarityWarning = verdict && verdict.unclear.length >= CLARITY_HOLD_LINES ? `A first-time viewer gets lost at ${verdict.unclear.map((item) => `line ${item.line} (${item.why})`).join('; ')}`.slice(0, 240) : undefined;
   if (options.mayWrite && !await options.mayWrite()) { await fs.rm(pendingUsage, { force: true }); return null; } // made meanwhile: the new script is not used
   if (options.replaces && options.replaces !== options.keepId) await fs.rm(path.join(readyScriptsDir(), `${options.replaces}.json`), { force: true });
   const ready: ReadyScript = { id: options.keepId ?? `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card,
-    rulesVersion: ruleList.version, ...(visual ? { notes: visual } : {}), ...(promiseWarning ? { promiseWarning } : {}),
+    rulesVersion: ruleList.version, ...(visual ? { notes: visual } : {}), ...(promiseWarning ? { promiseWarning } : {}), ...(clarityWarning ? { clarityWarning } : {}),
     ...(options.media?.length ? { media: options.media } : {}), ...(options.proofMissing ? { proofMissing: options.proofMissing } : {}) };
   await fs.mkdir(readyScriptsDir(), { recursive: true });
   const file = path.join(readyScriptsDir(), `${ready.id}.json`); const tmp = `${file}.tmp-${process.pid}`;
@@ -5070,7 +5093,7 @@ async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScri
     const account = item.account ?? PERSONAL_WORKSPACE.id; const at = postMoment(item.mentor);
     if (!at || !nightCandidate(at, now) || records.has(item.id) || item.mentor.asked || filmsIt(item.mentor) || reelTitled(account, item.title)) continue;
     // never by itself (as at its slot): a stick skit, missing proof, a script that does not keep its promise; or being rewritten
-    if (!item.myFace || item.proofMissing || item.promiseWarning || rewriteWait(item.rewriting, at, now)) continue;
+    if (!item.myFace || item.proofMissing || item.promiseWarning || item.clarityWarning || rewriteWait(item.rewriting, at, now)) continue;
     const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
     picks.push({ at, title: item.title, start: () => autopilotMake(item, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, night: true, updatedAt: '' }, nightBatchUntil(at, now)) });
   }
@@ -5144,7 +5167,7 @@ async function autopilotTick() {
       const step = nextStep(item.mentor, record, new Date());
       const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
       // Never by itself: a stick skit (not a face + voice reel) or a reel whose real proof the phone could not record.
-      const hold = !item.myFace ? 'it is a stick-figure skit' : item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises' : '';
+      const hold = !item.myFace ? 'it is a stick-figure skit' : item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises' : item.clarityWarning ? 'its script needs a look: a first-time viewer would get lost in it' : '';
       if (step === 'notify' && hold) {
         await saveAutopilot({ id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'skipped', notifiedAt: new Date().toISOString(), error: hold, updatedAt: '' });
         void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: ${hold}, so it won't be posted automatically. Make it now.`.slice(0, 180), url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` });
@@ -5299,7 +5322,7 @@ async function runShare(share: Share) {
       Object.assign(share, { state: 'writing', stage: 'Writing the script…' }); await save();
       // Same writer and settings as "Write my version" on the phone (POST /api/stick/script with the source).
       const concept = [link ? '' : share.input, share.notes ?? ''].filter(Boolean).join('\n\n').slice(0, 3000);
-      const script = await writeStickScript({ concept, accountRules: await loadMentorRules(ctx.workspace.id), seconds: studio.scriptSeconds || 45, sourceText: source ? sourceBrief(source) : undefined, jithu: isJithuStudio(ctx.account),
+      const script = await writeStickScript({ concept, accountRules: await loadMentorRules(ctx.workspace.id), voice: await scriptVoice(ctx.workspace.id), seconds: studio.scriptSeconds || 45, sourceText: source ? sourceBrief(source) : undefined, jithu: isJithuStudio(ctx.account),
         settings: studio, textConfig: settings, choice: stepText(settings, 'script'), workDir: path.join(ctx.dir, 'work') });
       if (removedShares.has(share.id)) return;
       const ready = { id: `share-${share.id}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: share.account, createdAt: new Date().toISOString(), sharedBy: share.username, ...(share.notes ? { notes: share.notes } : {}),

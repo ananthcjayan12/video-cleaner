@@ -6,7 +6,7 @@ import path from 'node:path';
 import { nicheValue, type Niche } from './ideas.js';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
 import { recordUsage } from './usage.js';
-import { mentorRulesBlock } from './mentor-rules.js';
+import { mentorRulesBlock, TIMING_TOLERANCE } from './mentor-rules.js';
 
 /**
  * "Write it for me" stick-figure reels: concept -> AI script (approved by the owner) -> AI narration (Gemini TTS)
@@ -284,13 +284,25 @@ export function doctorAngle(settings: StickStudioSettings) {
 export type ScriptReelKind = 'stick' | 'face' | 'pictures';
 /** The shortest script the writer is asked for (owner, 2026-12-14: the mentor plans 8-s trial loops; it was 15). */
 export const SCRIPT_MIN_SECONDS = 7;
+/**
+ * How long a script may run (owner, 2026-12-15: "our main priority is understanding … if 20 seconds is the mentor timing
+ * even 5-10 seconds extended is fine"). The planned length is the aim; clarity may add up to 10 seconds, or 3 when the
+ * mentor's trial is testing length itself (an 8 s loop vs a 58 s reel: a longer reel would spoil the test).
+ */
+export const CLARITY_EXTRA_SECONDS = 10;
+export const LENGTH_TEST_EXTRA_SECONDS = 3;
+export const isLengthTest = (concept = '') => /^This trial tests:.*(\blength\b|\bloop\b|\d+\s*-?\s*s(ec(ond)?s?)?\b.*\bvs\b)/im.test(concept);
+export type LengthRange = { seconds: number; max: number; min: number; rate: number };
+export function lengthRange(seconds: number, concept = '', rate = 2.2): LengthRange {
+  return { seconds, max: seconds + (isLengthTest(concept) ? LENGTH_TEST_EXTRA_SECONDS : CLARITY_EXTRA_SECONDS), min: Math.round(seconds * 0.7), rate };
+}
 /** At or under this, the tight short-reel shape applies (hook = promise, answer, send line). */
 export const SHORT_REEL_SECONDS = 20;
 
 const REEL_KIND_INTRO: Record<ScriptReelKind, string> = {
   stick: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts). A stick-figure version of the creator acts it out with on-screen cards, so the words must carry the whole story.',
   face: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts). The creator\'s own voice speaks it; the screen shows short moments of the creator talking and, most of the time, a picture of what each line says. Write lines that are easy to picture.',
-  pictures: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts) told with pictures only: the creator\'s own voice speaks over a picture for every line, no face on screen. Write for the pictures: each line is one picture, a new picture every 2-3 seconds, and the words point at what is on screen ("ഈ chart-ൽ…", "ഈ പല്ല് നോക്കൂ").',
+  pictures: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts) told with pictures only: the creator\'s own voice speaks over a picture for every line, no face on screen. Write for the pictures: each line is one picture (a 1-4 word reaction line stays on the picture before it), a new picture every 2-3 seconds, and the words point at what is on screen ("ഈ chart-ൽ…", "ഈ പല്ല് നോക്കൂ").',
 };
 
 /**
@@ -301,25 +313,155 @@ const REEL_KIND_INTRO: Record<ScriptReelKind, string> = {
  */
 const CLINIC_STORY_METHOD = [
   'STORY METHOD (the same 5 steps as every account we run, inside the health rules):',
-  '1. STOP: line 1 stops the scroll with something specific: a fact the viewer can check in their own mouth or body, a patient\'s quoted words, or a number. No greeting, no "hello friends", no topic announcement.',
+  '1. STOP: line 1 stops the scroll with something specific: a fact the viewer can check in their own mouth or body, a patient\'s quoted words, or a number, and it makes clear what the reel is about. No greeting, no "hello friends".',
   '2. STAY: line 1 makes a promise the viewer only gets by watching (an open loop). Make the promise clear by about 6 seconds, then deliver it; not too early, never not at all.',
   '3. FEEL: every line paints something the viewer can see: a tooth, a mirror, a toothbrush, a moment at home, a number. If a line paints nothing, rewrite it.',
-  '4. FINISH: every line adds something new and grows out of the line before it (but / so, never and-then). Around the middle, one fresh beat: a new detail or a "this one surprises people" turn.',
+  '4. FINISH: every line adds something new and grows out of the line before it (but / so, never and-then). Around the middle, one fresh beat: a new detail or a turn the viewer did not expect, said in words this account has not used before.',
   '5. SEND: one line a Malayali viewer would forward to the family WhatsApp group. End the moment the promise is paid off: no recap, no outro.',
   'One idea per reel.',
 ].join('\n');
 
-/** Owner, 2026-12-14 ("9 bite types" promised 9 and explained 1): whatever line 1 promises must be fully delivered. */
-const PROMISE_RULE = 'PROMISE RULE: whatever line 1 promises must be fully delivered inside this reel. If it says "9 types", all 9 are named (or shown on a planned chart that the words point at); if it says "3 signs", all 3 are given. If the full answer cannot fit the length, promise less ("the 3 I see most often") instead of leaving it half done. A viewer who watches to the end must get everything the opening promised.';
+/**
+ * How a native Malayali creator really talks (owner, 2026-12-15: mentor scripts "feel mechanical"). The reference is
+ * Sharique Samsudheen: 8 of his solo videos transcribed (~/.video-cleaner/voice-refs/sharique). His lines run 1 to 18
+ * words, 14% are 1-3 word reactions, and joining words (അപ്പൊ, അതായത്, പക്ഷേ, So, But) come about every 5th line; our
+ * mentor scripts had 4-13 words a line, no short lines and almost no joining words. Habits only, never his sentences.
+ * The mentor's rules still decide what is said and when; this decides how it sounds.
+ */
+/**
+ * Understandable narration (owner, 2026-12-15, after the first native-voice samples: "the audience get cut off, they
+ * will not understand what is talking, no connection"). Sharique speaks at the same 2-2.2 words a second as our
+ * scripts; the difference is what the words do: he sets one picture the viewer can see ("line up every adult in India
+ * by salary"), keeps every point inside it, explains each term with അതായത്, says what each fact means for the viewer,
+ * and comes back to the opening. Above the voice: a script that sounds Malayali but cannot be followed has failed.
+ */
+export const CLARITY = [
+  'UNDERSTANDABLE NARRATION (the most important part: a viewer who hears it ONCE, half-watching, without looking at the screen, must follow every line and feel it is about them):',
+  '1. ONE PICTURE: in line 1-2 set one everyday picture or situation the viewer can see (a person, a place, a moment, a number from their life) and hang every point on it; come back to it at the end. Never a set of loose facts.',
+  '2. CONTEXT FIRST: by the end of line 2 the viewer knows what this reel is about, who is talking to whom, and why it matters to them, in plain complete sentences. A quote in line 1 shows whose words they are; when the account\'s rules leave no time to say it, let the quote itself show it ("Doctor, ഈ കറുത്ത പാടിന് filling വേണം." is clearly a patient talking to the doctor).',
+  '3. COMPLETE THOUGHTS: every line is a full sentence a viewer who joins at that line can understand. Name the thing instead of "ഇത് / അത്" unless it was named in the line just before. No fragments like "ഒന്ന്, X എന്ന്.". When pointing at something on screen, also say in words what it is.',
+  '4. EVERY POINT IS EXPLAINED: what it is, then അതായത് in kitchen words, then a small example from the viewer\'s own life, then what it means for them. Every technical word is explained the first time in everyday words ("probe, അതായത് ഒരു ചെറിയ കമ്പി").',
+  '5. CONNECT THE STEPS: say how each point links to the topic and to the point before it ("അപ്പൊ ആദ്യത്തെ കാര്യം…", "ഇനി രണ്ടാമത്തെ കാര്യം, ഇതാണ് പലരും miss ആക്കുന്നത്…", "അതായത് കറുത്ത പാട് വരുന്നതിന് മുമ്പേ…"). The viewer always knows where we are.',
+  '6. FEWER THINGS, FULLY SAID: deliver exactly the planned points, each one fully understood; drop side facts that need extra explaining. One point clearly understood beats three half-said.',
+  '7. ONE CONTINUOUS FLOW: the reel never jumps. Each line picks up from the one before (അപ്പൊ, അതുകൊണ്ട്, പക്ഷേ, ഇനി), so a viewer is never left asking "what is this now?".',
+  '8. GRANDMOTHER TEST: a 60-year-old in Kerala hearing it once on the phone speaker understands every line and could tell a neighbour what it said.',
+].join('\n');
 
+export function nativeVoice(kind: 'business' | 'consultant' | 'doctor') {
+  return [
+    'NATIVE MALAYALI VOICE (how the best Malayalam explainers talk on camera; copy the habits, never anyone\'s sentences):',
+    '1. ONE person talking to ONE viewer, like explaining to a friend across the table: calm, sure, a little playful. Never a lecture, a press note or a list being read out.',
+    '2. RHYTHM: lines vary in length. A short reaction (1-3 words: "അതാണ് കാര്യം.", "മിക്കപ്പോഴും അല്ല.") only right after the fact it reacts to, when its meaning is obvious, at most twice a reel. Every other line is a complete sentence.',
+    '3. GLUE: lines join like speech, not like bullet points: "അപ്പൊ…", "അതായത്…", "പക്ഷേ…", "ഇനി…", "എന്ന് വെച്ചാ…", "So…", "But wait…". Use one at least every 3-4 lines, and never the same one twice in a row.',
+    '4. POINT AT IT: when something is on screen or in hand, say "ദാ" and a soft look-command, and name it in words in the same line ("ദാ ഈ പല്ലിന്റെ model നോക്കിക്കേ"), so a viewer who only listens still follows.',
+    '5. A MOMENT, NOT A FACT LIST: where the topic allows, tell a small moment in the present tense with stakes that climb ("അപ്പോഴാണ് ദാ…", "അപ്പൊ അതും…"), then land the number.',
+    '6. POINTS: when the reel has points, say the number the way people talk ("ഒന്ന്, …", "ഇനി രണ്ടാമത്തേത്…"), never as a label with a colon. Each point carries one concrete detail (a number, a time of day, an object, a habit) AND what it means for the viewer. Never read out "Plus:" / "Minus:"; say the trade-off as one sentence with പക്ഷേ. The count and the points themselves stay exactly as planned.',
+    '7. ONE HONESTY BEAT: what you are NOT saying, or the catch ("…മോശമാണെന്നല്ല ഞാൻ പറയുന്നത്", "പക്ഷേ എല്ലാർക്കും അങ്ങനെ ആകണമെന്നില്ല"). It builds trust.',
+    '8. Rough numbers the Malayali way ("ഒരു 20% ഒക്കെ"). The ending may call back to the opening detail, then the send line.',
+    '9. FRESH EVERY TIME: every quoted phrase in these instructions and in the account\'s rules shows a KIND of line; write your own words for this reel, and never reuse an opening, turn or send line from the account\'s recent reels (listed below when known).',
+    'Never: YouTube-style intros or outros ("Let\'s start", "video മുഴുവൻ കാണണം", "എന്റെ കൂടെ നിൽക്കൂ"), greetings, recaps.',
+    kind === 'business' ? 'English carries the punch and the turns ("But wait", "In fact", "Seriously,"); Malayalam carries the story.'
+      : kind === 'consultant' ? 'English carries the punch and the turns ("But wait", "In fact"); Malayalam carries the story. He talks to the clinic owner ("Doctor, …") like their sharp, cheeky consultant.'
+        : 'A doctor talking to patients and parents: warm and reassuring first, then the "പക്ഷേ" ("ചെറിയ അളവിൽ ആണെങ്കിൽ വലിയ കുഴപ്പമില്ല. പക്ഷേ…"). English only for words Malayalis say in English (medical words, everyday English) and the odd short punch. NO questions anywhere in a doctor\'s reel: reactions are short statements ("മിക്കപ്പോഴും അല്ല.", "അവിടെയാ കളി.").',
+  ].join('\n');
+}
+
+/** Spoken Kerala Malayalam for clinic accounts (owner, 2026-12-15: the same depth the business niche already had). */
+const CLINIC_SPOKEN = [
+  'Spoken forms, the way people really say them: "ചെയ്താ മതി", "അപ്പൊ", "നമുക്ക്", "ഒക്കെ" ("പല്ലിലൊക്കെ"), "വലിയ കുഴപ്പമില്ല", "chance ഉണ്ട്", "കേട്ടോ", "അല്ലേ", "എന്നാ".',
+  'Never bookish or written Malayalam: no "ആകുന്നു", "ചെയ്യുന്നതാണ്", "ആയതിനാൽ", "മുഖേന", "ഉപയോഗിക്കാവുന്നതാണ്", "ഒന്നാമതായി", "ഇനി നമുക്ക് നോക്കാം", "അതുകൊണ്ട് തന്നെ", "സുഹൃത്തുക്കളേ", "-ന്റെ സൂചനയാണ്", "…ചിരിക്കുകയാണ്".',
+  'Think in Malayalam, do not translate from English: verbs, not nouns ("അവിടെയാ തുടങ്ങുന്നത്", not "അതിന്റെ ആദ്യ സൂചനയാണ്"); the thing first, then what happens to it.',
+  'Read every line aloud in your head: would a Malayali really say it like that to the person in front of them? If it sounds written, rewrite it.',
+].join(' ');
+
+/**
+ * Which draft goes out (owner, 2026-12-15: "our main priority is understanding"): first, what a viewer cannot follow
+ * (a promise left half done counts the same as a line they get lost at), then the account's approved rules (the mentor),
+ * then it sounds native. Lower is better, compared in that order.
+ */
+export function draftScore(verdict: PromiseCheck | null): number[] {
+  if (!verdict) return [99, 99, 99];
+  return [(verdict.delivered ? 0 : 1) + verdict.unclear.length, verdict.breaks, verdict.stiff.length];
+}
+export const betterScore = (a: number[], b: number[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
+/** Lines a first-time viewer still gets lost at, after the rewrites, before the autopilot holds the reel for a look. */
+export const CLARITY_HOLD_LINES = 2;
+export type CheckedScript = { script: StickScript; verdict: PromiseCheck | null; log: string[] };
+/**
+ * Write, check, and rewrite up to `rounds` times with the reasons (owner, 2026-12-15). A rewrite may change the words,
+ * never the plan: once a draft keeps its promise, a rewrite that drops its numbers, keyword or length (rewriteDrift) is
+ * not used, and a rewrite only replaces the best draft when it scores better (draftScore). Shared by the mentor writer.
+ */
+export async function writeCheckedScript(options: { write: (feedback?: string, previous?: StickScript) => Promise<StickScript>; check: (script: StickScript) => Promise<PromiseCheck | null>;
+  seconds: number; language: StickStudioSettings['scriptLanguage']; feedback?: string; previous?: StickScript; rounds?: number;
+  /** Numbers from the mentor's planned opening (plannedNumbers): a rewrite never drops them. */
+  planned?: string[];
+  /** The allowed length and the speaker's pace (lengthRange). */
+  range?: LengthRange }): Promise<CheckedScript> {
+  const log: string[] = [];
+  let best = await options.write(options.feedback, options.previous);
+  let verdict = await options.check(best);
+  for (let round = 0; round < (options.rounds ?? 2) && verdict; round++) {
+    const reasons = rewriteReasons(verdict, options.seconds, best, options.range?.max);
+    if (!reasons) break;
+    log.push(`rewrite ${round + 1}: ${reasons.replace(/\s+/g, ' ').slice(0, 500)}`);
+    const candidate = await options.write(`${reasons}\nFix exactly these, and do not make any other line less clear, less natural or off-plan. Keep everything else: the same opening idea and its numbers, the same count and points in the same order, the same ending and send line target, a length within the allowed seconds.`, best);
+    const next = await options.check(candidate);
+    const drift = verdict.delivered ? rewriteDrift(best, candidate, options.seconds, options.language, FREEBIE_KEYWORD, options.planned, options.range) : '';
+    if (drift) { log.push(`rewrite ${round + 1} not used: ${drift}`); continue; }
+    if (!betterScore(draftScore(next), draftScore(verdict))) { log.push(`rewrite ${round + 1} not used: not better (${draftScore(next)} vs ${draftScore(verdict)})`); continue; }
+    best = candidate; verdict = next;
+  }
+  return { script: best, verdict, log };
+}
+
+/**
+ * What the account's recent scripts already said (owner, 2026-12-15: 6 of Pooja's 9 scripts turned on "ഇത് പലരെയും
+ * ഞെട്ടിക്കും", 4 ended "അച്ഛനോ അമ്മയ്ക്കോ അയക്കൂ"): each script's opening and send line, and any 3-word phrase that
+ * shows up in 3 or more of them. Newest scripts first.
+ */
+export function recentVoiceLines(scripts: string[][], max = 8): string[] {
+  const recent = scripts.filter((lines) => lines.length).slice(0, max);
+  const out: string[] = [];
+  for (const lines of recent) out.push(lines[0], ...(lines.length > 2 ? [lines[1]] : []), lines[lines.length - 1]);
+  const seen = new Map<string, number>();
+  for (const lines of recent) {
+    const grams = new Set<string>();
+    for (const line of lines) {
+      const words = line.replace(/[.,!?:;"'‘’“”—–-]+/g, ' ').split(/\s+/).filter(Boolean);
+      for (let i = 0; i + 3 <= words.length; i++) { const gram = words.slice(i, i + 3).join(' '); if (!/^\d/.test(gram)) grams.add(gram); }
+    }
+    for (const gram of grams) seen.set(gram, (seen.get(gram) ?? 0) + 1);
+  }
+  const repeated = [...seen.entries()].filter(([, count]) => count >= 3).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([gram]) => `(said in several reels) ${gram}`);
+  return [...new Set([...repeated, ...out])];
+}
+
+/** Owner, 2026-12-14 ("9 bite types" promised 9 and explained 1): whatever line 1 promises must be fully delivered. */
+const PROMISE_RULE = 'PROMISE RULE: whatever line 1 promises must be fully delivered inside this reel. If it says "9 types", all 9 are named (or shown on a planned chart that the words point at); if it says "3 signs", all 3 are given. If every item cannot be explained in the time, explain the most important fully and name the rest in one plain line that points at the list on screen; only if even that cannot fit, promise less ("the 3 I see most often") instead of leaving it half done. A viewer who watches to the end must get everything the opening promised.';
+
+/** How this account's speaker talks, for the writer (owner, 2026-12-15): their own habits, and what recent reels already said. */
+export type ScriptVoice = {
+  /** brands/<id>/voice.md: the speaker's own words and habits, from their real recordings. */
+  speaker?: string;
+  /** Openings, turns and send lines of the account's recent scripts: never reused. */
+  recent?: string[];
+  /** This speaker's real pace (brands/<id>/voice.json, measured from their reels): Pooja ~1.9, the AI voices ~2.5. */
+  wordsPerSecond?: number;
+};
+/** The speaker's words a second: measured for the account when known, else the language's estimate. */
+export const speakerRate = (language: StickStudioSettings['scriptLanguage'], voice?: ScriptVoice) =>
+  voice?.wordsPerSecond && voice.wordsPerSecond > 1 && voice.wordsPerSecond < 4 ? voice.wordsPerSecond : wordsPerSecond(language);
 export function buildScriptPrompt(input: { concept: string; settings: StickStudioSettings; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean; accountRules?: string[];
   /** What the voice is laid over (default: a stick-figure skit). */
-  reelKind?: ScriptReelKind }) {
+  reelKind?: ScriptReelKind; voice?: ScriptVoice }) {
   const { settings } = input;
   const persona = input.jithu ? jithuPersona(settings) : '';
   const isBusiness = settings.niche === 'business-ai';
   const seconds = Math.round(clamp(input.seconds, SCRIPT_MIN_SECONDS, 120, settings.scriptSeconds));
-  const words = Math.round(seconds * wordsPerSecond(settings.scriptLanguage));
+  const rate = speakerRate(settings.scriptLanguage, input.voice);
+  const words = Math.round(seconds * rate);
+  const range = lengthRange(seconds, input.concept, rate);
   const language = settings.scriptLanguage === 'english'
     ? 'Write in simple, spoken Indian English.'
     : isBusiness
@@ -335,8 +477,12 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
       : [
         `Write in everyday spoken Kerala Malayalam (Malayalam script), the way a ${persona ? 'young marketing consultant talks to the clinic owners he helps' : `${scriptSpeaker(settings)} talks to her or his patients and followers`}, not bookish or formal Malayalam.`,
         'English words that Malayalis normally say in English (doctor, clinic, reel, appointment, follow, cavity, X-ray, brushing...) stay in English letters inside the Malayalam sentence, with the Malayalam suffix joined by a hyphen: "Doctors-നും", "reel-ൽ", "clinic-ലേക്ക്".',
+        CLINIC_SPOKEN,
         'Numbers as digits.',
       ].join(' ');
+  const voiceKind = isBusiness ? 'business' as const : persona ? 'consultant' as const : 'doctor' as const;
+  const speaker = input.voice?.speaker?.trim();
+  const recent = (input.voice?.recent ?? []).map((line) => line.trim()).filter(Boolean).slice(0, 40);
   return [
     REEL_KIND_INTRO[input.reelKind ?? 'stick'],
     persona,
@@ -348,8 +494,13 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
         input.concept.trim() ? `CREATOR'S CHANGES FOR OUR VERSION (apply them, but stay on the reference reel's topic):\n${input.concept.trim()}` : '',
       ]
       : [`CONCEPT FROM THE CREATOR:\n${input.concept.trim()}`, persona || isBusiness ? '' : doctorAngle(settings)]),
-    `LENGTH: about ${seconds} seconds spoken, roughly ${words} words in total.`,
+    `LENGTH: planned ${seconds} seconds, roughly ${words} words at this speaker's pace (${rate} words a second). Understanding comes first: if the plan cannot be said clearly in ${seconds} seconds, it may run up to ${range.max} seconds (about ${Math.round(range.max * rate)} words), never longer, and never add words just to fill.`,
+    `TIME PLAN (do this before writing): about 6-8 seconds to set the scene, then the points, then 3-4 seconds to end. Work out the seconds each point gets. Each point is one complete thought: what it is AND why it matters to the viewer. If the planned count still leaves under about 5 seconds a point at ${range.max} seconds, keep the count: the full list is on screen, the voice explains the most important points fully and names the rest together in one plain line that points at the screen.`,
     language,
+    CLARITY,
+    nativeVoice(voiceKind),
+    speaker ? `HOW THIS SPEAKER REALLY TALKS (from their own recordings; sound like this person, use their habits and words, never copy whole sentences):\n${speaker.slice(0, 2500)}` : '',
+    recent.length ? `THIS ACCOUNT'S RECENT REELS ALREADY SAID THESE (do not reuse these openings, turns or send lines, or their wording; find a new way):\n- ${recent.join('\n- ')}` : '',
     isBusiness
       ? [
         'STORY METHOD (owner, 2026-12-09, from Tuan Le\'s "psychology behind addictive storytelling": the 5 steps every viral video gets people through). Use all five:',
@@ -372,11 +523,11 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
       ].join('\n')
       : `${CLINIC_STORY_METHOD}\nSHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a patient's words or a relatable moment that stops the scroll in under 3 seconds. Then the common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.`,
     PROMISE_RULE,
-    seconds <= SHORT_REEL_SECONDS ? `SHORT REEL (about ${seconds} seconds): line 1 is the promise; the very next lines deliver it (the answer, the list, the check the viewer can do); the last line is the send line. No setup lines ("most people think…") unless that line is the twist itself. Every word earns its place.` : '',
+    seconds <= SHORT_REEL_SECONDS ? `SHORT REEL (about ${seconds} seconds): line 1 is the promise and says what it is about; the very next lines deliver it (the answer, the list, the check the viewer can do), each in a complete, plain sentence; the last line is the send line. No extra setup lines beyond that. Every word earns its place.` : '',
     settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : (isBusiness ? `CALL TO ACTION: either the comment word ${FREEBIE_KEYWORD} for a real freebie (a PDF, template or prompt the viewer actually gets, e.g. "${FREEBIE_KEYWORD} എന്ന് comment ചെയ്താ മതി, PDF അയച്ചു തരാം"; always the word ${FREEBIE_KEYWORD}, never another word),`+' or a share line naming who to send it to ("business തുടങ്ങാൻ ആലോചിക്കുന്ന friend-ന് send ചെയ്യ്"). Never pure comment-bait: Malayalam viewers now mock "comment ചെയ്യ്" with nothing behind it. A share line plus one keyword is fine when there is a freebie.' : `End with a natural call to action (follow, save, or book; when there is a freebie: comment ${FREEBIE_KEYWORD}, never another word).`),
     isBusiness
-      ? 'LINES: each line is one breath of the talk, 4-14 words: a sentence, or part of a longer sentence that the next line finishes. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.'
-      : 'LINES: each line is one spoken sentence or short phrase, 4-14 words, said in one breath. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.',
+      ? 'LINES: each line is one breath of the talk, 1-18 words: a sentence, part of a longer sentence that the next line finishes, or a short reaction. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.'
+      : 'LINES: each line is one breath of the talk, 1-18 words: a sentence, part of a longer sentence that the next line finishes, or a short reaction. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.',
     isBusiness
       ? 'BUSINESS RULES: zero hype or fake revenue/profit guarantees (never "guaranteed lakhs/crores", "get rich quick", "zero risk"); explain real, buildable AI workflows and practical steps for small businesses; every number must be true.'
       : 'HEALTH RULES: no outcome guarantees, never "painless", "best", "guaranteed", "100%" or similar promises; no patient names or identifiable details; general information only, not a diagnosis.',
@@ -384,7 +535,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
     mentorRulesBlock(input.accountRules, input.concept),
     input.previous ? `PREVIOUS DRAFT:\nTitle: ${input.previous.title}\n${input.previous.lines.map((line, i) => `${i + 1}. ${line}`).join('\n')}` : '',
     input.feedback ? `CHANGES THE CREATOR ASKED FOR (apply them, keep what they did not mention):\n${input.feedback.trim()}` : '',
-    (isBusiness ? 'Before answering, quietly draft 3 different opening lines and keep the strongest. Then check the 5 steps: which familiar format, and where is the pattern break? Does line 1 open a question and say where we are, without the tool name? Can every line be pictured? Does the opening detail run through the middle and pay off at the end? Shuffle test: does every line depend on the one before it? Are beats joined by but/therefore, not and-then or a numbered list? Is there one line that makes people laugh or say "what?!"? Can it be retold in one sentence? Does it sound like a real Malayali talking natural Manglish, not a textbook? ' : '') + 'Before answering, check: does line 1 hook? Is everything line 1 promises delivered by the end? Is it one story with a twist and a payoff? Is the length right? Are English words in English letters? Then return JSON: title (short English working title, max 8 words) and lines.',
+    (isBusiness ? 'Before answering, quietly draft 3 different opening lines and keep the strongest. Then check the 5 steps: which familiar format, and where is the pattern break? Does line 1 open a question and say where we are, without the tool name? Can every line be pictured? Does the opening detail run through the middle and pay off at the end? Shuffle test: does every line depend on the one before it? Are beats joined by but/therefore, not and-then or a numbered list? Is there one line that makes people laugh or say "what?!"? Can it be retold in one sentence? Does it sound like a real Malayali talking natural Manglish, not a textbook? ' : '') + 'Before answering, check: does line 1 hook? Is everything line 1 promises delivered by the end? Is it one story with a twist and a payoff? Is it within the allowed length, with no padding? Are English words in English letters? Does it follow every rule the account approved, at the time it gives? Now listen to it once as a first-time viewer who knows nothing and is not looking at the screen: by line 2, do they know what it is about and why it matters to them? Is every line a complete thought they can follow? Is every term explained? Does each point say how it links to the topic? Is there one picture that runs through it? Then read it aloud as a native Malayali: does it sound like one person talking (joining words, varied lines), or like a list being read out? Is any line bookish or translated? Does it reuse a phrase from the recent reels? Fix those lines. Then return JSON: title (short English working title, max 8 words) and lines.',
   ].filter(Boolean).join('\n\n');
 }
 
@@ -392,6 +543,8 @@ export async function writeStickScript(options: {
   concept: string; seconds?: number; feedback?: string; previous?: StickScript; sourceText?: string; jithu?: boolean; reelKind?: ScriptReelKind;
   /** Rules approved in the Reels Mentor app for this account (server/mentor-rules.ts). */
   accountRules?: string[];
+  /** The speaker's own way of talking and the account's recent lines (owner, 2026-12-15). */
+  voice?: ScriptVoice;
   settings: StickStudioSettings; textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal;
 }): Promise<StickScript> {
   if (!options.concept.trim() && !options.sourceText) throw new Error('Tell me what the reel is about first.');
@@ -408,27 +561,90 @@ export async function writeStickScript(options: {
   return cleanScript(raw);
 }
 
-export type PromiseCheck = { promise: string; delivered: boolean; fits: boolean; missing: string };
+export type StiffLine = { line: number; why: string };
+export type PromiseCheck = { promise: string; delivered: boolean; fits: boolean; missing: string;
+  /** Approved account rules this script breaks, with where (owner, 2026-12-15), and how many. */
+  ruleBreaks: string; breaks: number;
+  /** Lines a native Malayali would not say like that: bookish, translated, or read like a list item. */
+  stiff: StiffLine[];
+  /** Lines a first-time listener would not follow: missing context, an unexplained word, a jump, a fragment (owner, 2026-12-15). */
+  unclear: StiffLine[] };
 const PROMISE_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['promise', 'delivered', 'fits', 'missing'],
-  properties: { promise: { type: 'string' }, delivered: { type: 'boolean' }, fits: { type: 'boolean' }, missing: { type: 'string' } },
+  type: 'object', additionalProperties: false, required: ['promise', 'delivered', 'fits', 'missing', 'rule_breaks', 'stiff_lines', 'unclear_lines'],
+  properties: { promise: { type: 'string' }, delivered: { type: 'boolean' }, fits: { type: 'boolean' }, missing: { type: 'string' }, rule_breaks: { type: 'array', items: { type: 'string' } },
+    stiff_lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['line', 'why'], properties: { line: { type: 'integer' }, why: { type: 'string' } } } },
+    unclear_lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['line', 'why'], properties: { line: { type: 'integer' }, why: { type: 'string' } } } } },
 };
-export function buildPromiseCheckPrompt(script: StickScript, seconds: number, plannedVisual: string, language: StickStudioSettings['scriptLanguage']) {
+/** When each line starts, in seconds, at the language's speaking speed (for rules with timings: "point 1 by 6 s"). */
+export function lineStarts(lines: string[], language: StickStudioSettings['scriptLanguage'], pace?: number) {
+  const rate = pace ?? wordsPerSecond(language); let words = 0;
+  return lines.map((line) => { const at = words / rate; words += line.split(/\s+/).filter(Boolean).length; return Math.round(at * 10) / 10; });
+}
+export function buildPromiseCheckPrompt(script: StickScript, seconds: number, plannedVisual: string, language: StickStudioSettings['scriptLanguage'], accountRules: string[] = [], range?: LengthRange) {
   const words = script.lines.join(' ').split(/\s+/).filter(Boolean).length;
+  const rate = range?.rate ?? wordsPerSecond(language); const max = range?.max ?? Math.round(seconds * 1.4); const min = range?.min ?? Math.round(seconds * 0.6);
+  const starts = lineStarts(script.lines, language, rate);
   return [
-    'You check a short reel script before it is voiced. Be strict and literal.',
-    `SCRIPT (planned length about ${seconds} seconds; it has ${words} words, about ${Math.round(words / wordsPerSecond(language))} seconds spoken):`,
-    script.lines.map((line, i) => `${i + 1}. ${line}`).join('\n'),
+    'You check a short reel script before it is voiced. Be strict and literal about the promise and the rules; listen like a native Malayali for the voice.',
+    `SCRIPT (planned length about ${seconds} seconds, allowed ${min}-${max} seconds so it can be clear; it has ${words} words, about ${Math.round(words / rate)} seconds spoken at this speaker's pace; each line shows roughly when it starts):`,
+    script.lines.map((line, i) => `${i + 1}. [${starts[i]}s] ${line}`).join('\n'),
     plannedVisual ? `PICTURES PLANNED FOR IT (they may deliver part of the promise if the words point at them):\n${plannedVisual}` : '',
-    'Answer in JSON: promise = what line 1 promises the viewer, in a few English words; delivered = true only if a viewer who watches to the end gets ALL of it (every item counted, in the words or on a planned picture the words point at); fits = true if the spoken length is within about 40% of the planned length; missing = what is promised but not delivered, in a few English words (empty when delivered).',
+    accountRules.length ? `RULES THIS ACCOUNT APPROVED (every script must follow them; timings use the line start times above):\n- ${accountRules.join('\n- ')}\n${TIMING_TOLERANCE}` : '',
+    'Answer in JSON: promise = what line 1 promises the viewer, in a few English words; delivered = true only if a viewer who watches to the end gets ALL of it (every item counted, in the words or on a planned picture the words point at); fits = true if the spoken length is within the allowed seconds; missing = what is promised but not delivered, in a few English words (empty when delivered);',
+    'rule_breaks = one entry per approved rule the script breaks, saying where, in a few English words (empty list when it follows them all; only clear breaks, not a fraction of a second within the estimate, and not a later timing within the allowed 3 seconds; a quoted example phrase in a rule is only an example, other words that do the same job follow the rule);',
+    'unclear_lines = listen ONCE as a first-time viewer who knows nothing about the topic and is not looking at the screen: the lines where they would get lost: what the reel is about or whose words a quote are is not clear by line 2, a word or term not explained, "ഇത് / അത്" with nothing named before it, a fragment, a jump with no link to the topic or the point before, something only the screen explains, a point with no "what it means for me", or a point rushed so fast it is only named, not understood. Line number and why in a few English words. Empty when a first-time listener follows every line.',
+    'stiff_lines = the lines a native Kerala Malayali would not say like that out loud: bookish or written Malayalam, translated-from-English word order, a point read out like a label ("ഒന്ന്:", "Plus:"), or a stock phrase; line number and why in a few English words. Empty when every line sounds like a real person talking. Only lines that clearly need it.',
   ].filter(Boolean).join('\n\n');
 }
-/** Does the script deliver what its first line promises? (owner, 2026-12-14) */
-export async function checkScriptPromise(options: { script: StickScript; seconds: number; plannedVisual?: string; settings: StickStudioSettings;
+/** Does the script deliver what its first line promises, follow the account's rules, and sound spoken? (owner, 2026-12-14 / 12-15) */
+export async function checkScriptPromise(options: { script: StickScript; seconds: number; plannedVisual?: string; settings: StickStudioSettings; accountRules?: string[]; range?: LengthRange;
   textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal }): Promise<PromiseCheck> {
   const raw = await generateStructuredText({ config: options.textConfig, choice: options.choice, workDir: options.workDir, schema: PROMISE_SCHEMA, outputName: 'script-promise', signal: options.signal,
-    prompt: buildPromiseCheckPrompt(options.script, options.seconds, options.plannedVisual ?? '', options.settings.scriptLanguage) }) as Partial<PromiseCheck>;
-  return { promise: String(raw.promise ?? '').slice(0, 200), delivered: raw.delivered !== false, fits: raw.fits !== false, missing: String(raw.missing ?? '').slice(0, 200) };
+    prompt: buildPromiseCheckPrompt(options.script, options.seconds, options.plannedVisual ?? '', options.settings.scriptLanguage, options.accountRules, options.range) }) as Partial<{ promise: string; delivered: boolean; fits: boolean; missing: string; rule_breaks: string[] | string; stiff_lines: StiffLine[]; unclear_lines: StiffLine[] }>;
+  const breaks = (Array.isArray(raw.rule_breaks) ? raw.rule_breaks : raw.rule_breaks ? [raw.rule_breaks] : []).map((item) => String(item).trim()).filter(Boolean).slice(0, 10);
+  const lines = (list: unknown) => (Array.isArray(list) ? list as StiffLine[] : []).map((item) => ({ line: Math.round(Number(item?.line)), why: String(item?.why ?? '').slice(0, 160) }))
+    .filter((item) => item.line >= 1 && item.line <= options.script.lines.length).slice(0, 12);
+  return { promise: String(raw.promise ?? '').slice(0, 200), delivered: raw.delivered !== false, fits: raw.fits !== false, missing: String(raw.missing ?? '').slice(0, 200),
+    ruleBreaks: breaks.join('; ').slice(0, 600), breaks: breaks.length, stiff: lines(raw.stiff_lines), unclear: lines(raw.unclear_lines) };
+}
+/** What the one rewrite is asked to fix: the promise, the length, the account's rules and the stiff lines. Empty: nothing to fix. */
+export function rewriteReasons(verdict: PromiseCheck, seconds: number, script: StickScript, max = seconds) {
+  const parts: string[] = [];
+  const within = max > seconds ? `${seconds}-${max} seconds` : `about ${seconds} seconds`;
+  if (!verdict.delivered) parts.push(`The first line promises "${verdict.promise}". This is promised but not delivered: ${verdict.missing}. Deliver everything line 1 promises within ${within}; if it cannot fit, promise less.`);
+  if (!verdict.fits) parts.push(`It is not within ${within}; make it fit.`);
+  if (verdict.ruleBreaks) parts.push(`It breaks the account's approved rules: ${verdict.ruleBreaks}. Follow every rule.`);
+  if (verdict.unclear.length) parts.push(`A first-time viewer, listening once without the screen, gets lost at these lines; make them clear and connected (complete sentences, the context said, every term explained, each point linked to the topic and to what it means for the viewer), using up to ${max} seconds if that is what it takes and dropping side facts, never a planned point: ${verdict.unclear.map((item) => `line ${item.line} "${script.lines[item.line - 1]}" (${item.why})`).join('; ')}.`);
+  if (verdict.stiff.length) parts.push(`These lines do not sound like a native Malayali talking; say them the way a person really would (keep what they say): ${verdict.stiff.map((item) => `line ${item.line} "${script.lines[item.line - 1]}" (${item.why})`).join('; ')}.`);
+  return parts.join('\n');
+}
+const NUMBER = /\d[\d,.]*%?/g;
+const numbersIn = (text: string) => new Set((text.match(NUMBER) ?? []).map((n) => n.replace(/[,.]$/, '').replace(/,/g, '')));
+const CLAIM_WORDS = /\b(best|no\.?\s?1|painless|guarantee[ds]?|100\s?%|miracle)\b|ഗ്യാരണ്ടി|വേദനയില്ലാത്ത/i;
+/** The numbers in the mentor's planned opening line (the concept's "Opening line to start with"): a rewrite keeps them. */
+export function plannedNumbers(concept: string): string[] {
+  const hook = /Opening line to start with[^:]*:\s*(.*)/.exec(concept)?.[1] ?? '';
+  return [...numbersIn(hook)];
+}
+/**
+ * A rewrite may change the words, never the plan (owner, 2026-12-15: "respect the mentor"). Compared with the draft it
+ * replaces: the opening's numbers (the count) stay in the opening, the numbers of the mentor's planned opening line are
+ * still said, the comment keyword stays, no claim words appear, and the length stays near the plan. Numbers the writer
+ * added itself may go (a rule may ask to move or drop them). Returns why the rewrite drifted, or ''.
+ */
+export function rewriteDrift(before: StickScript, after: StickScript, seconds: number, language: StickStudioSettings['scriptLanguage'], keyword = FREEBIE_KEYWORD, planned: string[] = [], range?: LengthRange) {
+  const reasons: string[] = [];
+  const head = (script: StickScript) => script.lines.slice(0, 3).join(' ');
+  const lostOpening = [...numbersIn(head(before))].filter((n) => !numbersIn(head(after)).has(n));
+  if (lostOpening.length) reasons.push(`opening lost ${lostOpening.join(', ')}`);
+  const lost = planned.map((n) => n.replace(/,/g, '')).filter((n) => numbersIn(before.lines.join(' ')).has(n) && !numbersIn(after.lines.join(' ')).has(n));
+  if (lost.length) reasons.push(`planned numbers lost: ${lost.join(', ')}`);
+  const has = (script: StickScript) => new RegExp(`\\b${keyword}\\b`).test(script.lines.join(' '));
+  if (has(before) && !has(after)) reasons.push(`comment keyword ${keyword} lost`);
+  if (CLAIM_WORDS.test(after.lines.join(' ')) && !CLAIM_WORDS.test(before.lines.join(' '))) reasons.push('a claim word appeared');
+  const spoken = after.lines.join(' ').split(/\s+/).filter(Boolean).length / (range?.rate ?? wordsPerSecond(language));
+  if (spoken > (range ? range.max + 2 : seconds * 1.4) || spoken < seconds * 0.6) reasons.push(`about ${Math.round(spoken)} s instead of ${seconds} s`);
+  return reasons.join('; ');
 }
 
 export function cleanScript(raw: { title?: unknown; lines?: unknown }): StickScript {
@@ -542,8 +758,8 @@ export function wavBytes(samples: Int16Array, rate: number): Buffer {
 /** How the pause setting is said to the voice model (one request reads the whole script, so pauses are asked for). */
 export function pauseInstruction(lineGapMs: number) {
   if (lineGapMs < 150) return 'Run the lines together with barely any pause at line breaks.';
-  if (lineGapMs > 450) return 'Leave a clear, unhurried pause at each line break.';
-  return 'Leave a short natural pause at each line break.';
+  if (lineGapMs > 450) return 'Leave a clear, unhurried pause where a sentence ends; where a line carries on the same sentence, run on into it.';
+  return 'Leave a short natural pause where a sentence ends; where a line carries on the same sentence, run on into it without a pause.';
 }
 
 /** Group lines into requests of at most ~1800 characters (about 2 minutes of speech), keeping whole lines. */
