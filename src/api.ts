@@ -441,6 +441,8 @@ export const api = {
   /** Her video for a reel to film is this reel: it takes the script's title and slot. */
   mentorFilmed: (account: string, id: string, projectId: string) => request<{ ok: true; day: string; time: string }>(`/api/mentor-queue/${encodeURIComponent(id)}/filmed?as=${encodeURIComponent(account)}`, { method: 'POST', body: JSON.stringify({ projectId }) }),
   /** Owner: post a made mentor reel now, move it to another slot, or keep it from posting by itself. */
+  /** "Make it": start the reel of an approved mentor script whose reel never started (server: startApprovedReel). */
+  mentorMake: (id: string) => request<{ ok: true; projectId?: string }>(`/api/mentor-queue/${encodeURIComponent(id)}/make`, { method: 'POST' }),
   mentorPostNow: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/post-now`, { method: 'POST' }),
   mentorMove: (id: string, day: string, time: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ day, time }) }),
   /** Owner: a reel made with old rules is written and made again with the current rules (the earlier one stays if it fails). */
@@ -550,7 +552,9 @@ export const api = {
   duoDraft: (projectId: string, narrationId: string) => request<{ draft: unknown }>('/api/stick/duo-draft', { method: 'POST', body: JSON.stringify({ projectId, narrationId }) }),
   /** then: "Approve & make the reel" — the same body as startHybrid (without narrationId); the server starts the reel when the voice is ready. */
   /** instruction: what the creator typed with the idea or link; the server keeps it for the reel's director (2026-12-11). */
-  narrate: (script: StickScript, myVoice = false, then?: Record<string, unknown>, readyId?: string, instruction?: string) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(myVoice ? { myVoice: true } : {}), ...(then ? { then } : {}), ...(readyId ? { readyId } : {}), ...(instruction?.trim() ? { instruction: instruction.trim() } : {}) }) }),
+  /** then: start the reel as soon as the voice is ready. reel: the same choices, only kept (voice checked first), so a
+   *  mentor reel can still be made with them if nobody presses make (server: approved reels keep their slot). */
+  narrate: (script: StickScript, myVoice = false, then?: Record<string, unknown>, readyId?: string, instruction?: string, reel?: Record<string, unknown>) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(myVoice ? { myVoice: true } : {}), ...(then ? { then } : reel ? { reel } : {}), ...(readyId ? { readyId } : {}), ...(instruction?.trim() ? { instruction: instruction.trim() } : {}) }) }),
   startHybrid: (body: { narrationId: string; title?: string; instruction?: string; hybrid: { talking: { on?: boolean; count: number; minSec?: number; maxSec?: number }; broll: { on: boolean; faceBg?: boolean; cardShare?: number }; stick: { on?: boolean; hook?: boolean; maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean | 'auto' }) =>
     request<{ projectId: string }>('/api/stick/hybrid', { method: 'POST', body: JSON.stringify(body) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),

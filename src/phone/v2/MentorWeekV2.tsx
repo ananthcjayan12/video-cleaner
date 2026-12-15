@@ -90,10 +90,16 @@ export function WeekRow({ item, now, owner, onFilm, onOpen }: RowProps) {
         pill={<Pill status="making">{`Making · ${when}`}</Pill>} href={item.projectId ? reelHref(item) : undefined} chevron={Boolean(item.projectId)} />;
     case 'ready':
       return <Row className="ui-row-wrap" lead={cover ?? <DayTile day={item.day} />} title={item.title}
-        sub={facts(item, [item.film ? 'Your video' : 'Made by itself'])}
+        sub={facts(item, [item.film ? 'Your video' : item.approved ? 'You approved it' : 'Made by itself'])}
         pill={item.kept ? <Pill status="draft">Waits for you</Pill> : <Pill status="scheduled">{when}</Pill>}
         {...(owner ? { onClick: () => onOpen(item) } : { href: reelHref(item) })} trail={owner ? small('Open', { onClick: () => onOpen(item) }) : small('Open', { href: reelHref(item) })} />;
     case 'needs': {
+      if (item.makeIt) { // approved, but its reel never started (owner, 2026-12-15): it keeps its slot until it is made
+        const auto = item.autoAt ? timeLabel(new Date(Date.parse(item.autoAt) + 5.5 * 3600_000).toISOString().slice(11, 16)) : '';
+        const sub = item.problem ?? `${[timeLabel(item.time), 'You approved it', 'voice ready'].filter(Boolean).join(' · ')}. ${auto ? `Not started by ${auto}, PractiReel makes it.` : 'PractiReel makes it now.'}`;
+        return <Row className="ui-row-wrap ui-row-voice" lead={<DayTile day={item.day} />} title={item.title} sub={sub}
+          pill={<Pill status={item.problem ? 'problem' : 'soon'}>{item.problem ? "Didn't start" : 'Voice ready · reel not started'}</Pill>} trail={<MakeItButton id={item.id} />} />;
+      }
       const film = item.film && !item.projectId;
       const action = film ? small('Upload', { onClick: () => onFilm(item) }) : item.projectId ? small('Open', { href: reelHref(item) }) : small('Check', { href: READY_HREF(item.id) });
       return <Row className="ui-row-wrap" lead={cover ?? <IconTile name={film ? 'camera' : 'warning'} />} title={item.title} sub={item.problem ?? 'Needs you'}
@@ -104,6 +110,17 @@ export function WeekRow({ item, now, owner, onFilm, onOpen }: RowProps) {
       return <Row lead={cover ?? <IconTile name="check" />} title={item.title} sub={facts(item, [item.film ? 'Your video' : '', slotLabel(item.day, item.time, now)])}
         pill={<Pill status="posted" />} href={item.projectId ? reelHref(item) : undefined} chevron={Boolean(item.projectId)} />;
   }
+}
+
+/** "Make it" on an approved reel whose reel never started: starts it now and opens it. */
+function MakeItButton({ id }: { id: string }) {
+  const [busy, setBusy] = useState('');
+  async function make() {
+    setBusy('Starting…');
+    try { const done = await api.mentorMake(id); if (done.projectId) go(`#reel-${encodeURIComponent(done.projectId)}`); else setBusy('Making…'); }
+    catch (err) { setBusy(''); window.alert(errorText(err)); }
+  }
+  return <Button kind="primary" small disabled={Boolean(busy)} onClick={() => void make()}>{busy || 'Make it'}</Button>;
 }
 
 /** Home and the top of Reels: the next few reels of the week, the ones that need her first. */

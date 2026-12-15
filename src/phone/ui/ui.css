@@ -954,6 +954,8 @@ body:has(.prx) { background: #F5F7F6; }
 .prx .ui-row-today { background: linear-gradient(90deg, var(--indigo-soft), transparent 70%); }
 /* Reels she films herself (2026-12-14): the day tile and pill turn amber under 2 days and red on the day; words always say it too. */
 .prx .ui-pill.soon, .prx .ui-day-tile.is-soon { background: var(--amber-soft); color: var(--amber); }
+/* An approved mentor reel whose reel never started: amber edge until it is made (MentorWeekV2 "Make it"). */
+.prx .ui-row.ui-row-voice { box-shadow: inset 4px 0 0 var(--amber); background: #FFF8EC; }
 .prx .ui-day-tile.is-due { background: var(--red-soft); color: #a72419; }
 .prx .ui-day-tile.is-done { background: var(--green-soft); color: var(--green); }
 .prx .ui-section-note { margin: calc(-1 * var(--s4)) 0 var(--s8); font-size: var(--caption); color: var(--muted); }

@@ -119,3 +119,44 @@ test('oldRules: lower version than the account list; no list yet means nothing i
   assert.equal(oldRules(3, 3), false);
   assert.equal(oldRules(2, 3), true);
 });
+
+// Owner, 2026-12-15: Pooja's 1 pm reel was approved "voice first", the screen was closed, and it vanished. An approved
+// reel keeps its record and slot; the autopilot starts it 40 min before the slot (never sooner than 10 min after the approval).
+test('approved reel: started 40 min before its slot, at least 10 min after the approval; late moves on', async () => {
+  const { approvedStep, approvedStartAt } = await import('./mentor-autopilot.js');
+  const base: AutopilotRecord = { id: 'mentor-g', account: 'smile-craft-pooja', title: 'Night grinding', day: '2026-12-15', time: '13:00', state: 'approved',
+    approved: { at: '2026-12-15T04:00:00Z', reel: false }, narrationId: 'n', updatedAt: '' }; // approved 9:30 am for 1 pm
+  assert.equal(approvedStartAt(base)?.toISOString(), '2026-12-15T06:50:00.000Z', '12:20 pm India');
+  assert.equal(approvedStep(base, at('2026-12-15T06:49:00Z')), 'wait');
+  assert.equal(approvedStep(base, at('2026-12-15T06:50:00Z')), 'make');
+  // approved at 12:54 pm for 1 pm (what happened): she may still be listening, so not before 1:04 pm
+  const late = { ...base, approved: { at: '2026-12-15T07:24:00Z', reel: false } };
+  assert.equal(approvedStartAt(late)?.toISOString(), '2026-12-15T07:34:00.000Z');
+  assert.equal(approvedStep(late, at('2026-12-15T07:30:00Z')), 'wait');
+  assert.equal(approvedStep(late, at('2026-12-15T07:34:00Z')), 'make');
+  assert.equal(approvedStep(base, at('2026-12-15T14:00:00Z')), 'late', 'more than 6 hours past its slot: moved, not posted hours late');
+  assert.equal(approvedStep({ ...base, state: 'making' }, at('2026-12-15T07:00:00Z')), 'none');
+});
+
+test('approved reel: posted as the plan says, never remade with new rules by itself (the owner can)', async () => {
+  const { canRemake, postsAsTrial } = await import('./mentor-autopilot.js');
+  assert.equal(postsAsTrial({}), 'performance', 'an unchecked automatic reel is a trial');
+  assert.equal(postsAsTrial({ approved: { at: '', reel: true } }), undefined, 'approved: a normal post');
+  assert.equal(postsAsTrial({ approved: { at: '', reel: true }, trial: true }), 'performance', 'approved, planned as a trial reel');
+  assert.equal(postsAsTrial({ film: true }), undefined);
+  const held: AutopilotRecord = { id: 'mentor-h', account: 'personal', title: 't', day: '2026-12-15', time: '19:00', state: 'held', narrationId: 'n', projectId: 'p',
+    approved: { at: '2026-12-15T03:00:00Z', reel: true }, updatedAt: '' };
+  assert.equal(canRemake(held, at('2026-12-15T04:00:00Z')), false);
+  assert.equal(canRemake(held, at('2026-12-15T04:00:00Z'), true), true);
+});
+
+test('approved reel: keeps its slot in the queue and moves on like the others', () => {
+  // your own reel placed at 9 am: the approved 9 am reel moves to 1 pm, the 1 pm script to 7 pm
+  const items = [
+    { id: 'mentor-reel-own', day: '2026-12-15', time: '09:00', placedAt: '2026-12-14T17:14:44Z' },
+    { id: 'mentor-approved', day: '2026-12-15', time: '09:00' },
+    { id: 'mentor-script', day: '2026-12-15', time: '13:00' },
+  ];
+  const moves = requeue(items, ['09:00', '13:00', '19:00'], at('2026-12-14T18:00:00Z'), false);
+  assert.deepEqual(moves.map((m) => `${m.id} ${m.time}`), ['mentor-approved 13:00', 'mentor-script 19:00']);
+});

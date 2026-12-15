@@ -122,6 +122,12 @@ export type WeekItem = {
   rewriting?: boolean;
   /** Owner: this made reel can be made again with the new rules. */
   canRemake?: boolean;
+  /** A person approved its script (it posts as the plan says, and is never made again with new rules by itself). */
+  approved?: boolean;
+  /** Approved, but its reel has not started (voice checked, screen closed): show "Make it". */
+  makeIt?: boolean;
+  /** When PractiReel starts it by itself if nobody does (ISO), while that is still to come. */
+  autoAt?: string;
 };
 
 /** Posting order inside a stage; "Needs you" and "Posted" put the newest first. */

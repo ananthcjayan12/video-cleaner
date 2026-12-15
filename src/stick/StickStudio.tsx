@@ -213,8 +213,9 @@ export function StickStudio() {
     if (!flow.script) return;
     const duo = flow.script.duo?.map((line) => ({ ...line, text: line.text.trim() })).filter((line) => line.text);
     const script = duo ? { ...flow.script, duo, lines: duo.map((line) => line.text) } : { ...flow.script, lines: flow.script.lines.map((line) => line.trim()).filter(Boolean) };
-    const then = thenReel && flow.myFace && !duo ? { title: script.title, ...hybridRequest(flow, photoFirst), media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) } : undefined;
-    const { job } = await api.narrate(script, Boolean(flow.myFace), then, flow.readyId, creatorInstruction(flow));
+    const reel = flow.myFace && !duo ? { title: script.title, ...hybridRequest(flow, photoFirst), media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) } : undefined;
+    const then = thenReel ? reel : undefined;
+    const { job } = await api.narrate(script, Boolean(flow.myFace), then, flow.readyId, creatorInstruction(flow), reel);
     setNarration(job);
     setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined, autoReel: Boolean(then) });
     // A planned topic remembers its approved script, so the next part of its series continues the same story.
@@ -501,12 +502,19 @@ export function StickStudio() {
               </section>
               <div className="st-voice"><span>Voice: <strong>{voiceLabel}</strong></span><button type="button" className="pr-btn small text" onClick={openSettings}>Change</button></div>
               {error && <p className="pr-error">{error}</p>}
-              {flow.myFace && !flow.script.duo?.length && <button type="button" className="pr-btn block" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice(true)}>
-                Approve &amp; make the reel (skip the voice check)
-              </button>}
-              <button type="button" className="pr-btn primary block st-sticky" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice()}>
+              {/* Owner, 2026-12-15: the green button makes the whole reel (Pooja's 1 pm reel was approved "voice only" and
+                  never made). Listening to the voice first is the smaller choice; a mentor reel keeps its slot either way. */}
+              {flow.myFace && !flow.script.duo?.length ? <>
+                {flow.readyId?.startsWith('mentor-') && <p className="muted">Either way it keeps its slot and you can close the app.</p>}
+                <button type="button" className="pr-btn primary block st-sticky" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice(true)}>
+                  {busy || 'Approve & make the reel'}
+                </button>
+                <button type="button" className="pr-btn block" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice()}>
+                  Approve &amp; listen to the voice first
+                </button>
+              </> : <button type="button" className="pr-btn primary block st-sticky" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice()}>
                 {busy || 'Approve script & make the voice'}
-              </button>
+              </button>}
             </>
           )}
           {!flow.script && error && <p className="pr-error">{error}</p>}

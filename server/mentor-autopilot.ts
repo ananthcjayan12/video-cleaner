@@ -20,7 +20,17 @@ export type AutopilotRecord = {
   notifiedAt?: string; startedAt?: string; narrationId?: string; projectId?: string;
   /** held: made, but auto posting was paused (or she filmed it early), so it waits in the queue for its (moved) slot.
    *  filming: a reel she films herself (mentor-week.ts), waiting for her video; `alerts` are the reminders sent. */
-  state: 'notified' | 'making' | 'posting' | 'posted' | 'failed' | 'skipped' | 'held' | 'filming';
+  state: 'notified' | 'making' | 'posting' | 'posted' | 'failed' | 'skipped' | 'held' | 'filming' | 'approved';
+  /** A person approved its script (owner, 2026-12-15, after Pooja's 1 pm reel vanished): from then on this record keeps
+   *  the reel and its slot until it is posted. "approved" = voice made or being made, reel not started yet; the
+   *  autopilot starts it by itself (approvedStep) if nobody does. Never made again with new rules by itself. */
+  approved?: { at: string; by?: string; /** "Approve & make the reel" (true) or "listen to the voice first" (false) */ reel: boolean };
+  /** The approved script (as approved, edits included), to make the voice again if it failed. */
+  script?: { title: string; lines: string[]; media?: Array<{ uploadId: string; note: string }>; instruction?: string };
+  /** The reel choices the phone sent when it was approved: the reel is made with these, not the automatic ones. */
+  reelRequest?: Record<string, unknown>;
+  /** Times the autopilot tried to start an approved reel and it did not start (it gives up after APPROVED_TRIES). */
+  tries?: number;
   error?: string; updatedAt: string;
   /** Her own video (a reel she filmed for the mentor's plan): posted as the plan says, as a trial reel or not. */
   film?: boolean; trial?: boolean;
@@ -66,6 +76,7 @@ export const oldRules = (written: number | undefined, current: number) => curren
 export function canRemake(record: AutopilotRecord | undefined, now: Date, force = false): boolean {
   if (!record || record.state !== 'held' || record.film || !record.narrationId || !record.projectId) return false;
   if (force) return true;
+  if (record.approved) return false; // a person approved this script: only marked "Old rules", made again only by the owner
   const at = postMoment(record);
   return !record.kept && Boolean(at) && at!.getTime() - now.getTime() > REMAKE_MIN_MS;
 }
@@ -92,6 +103,34 @@ export function nextStep(card: MentorCard | undefined, record: AutopilotRecord |
   if (!record?.notifiedAt) return now.getTime() - at.getTime() > TOO_LATE_MS ? 'none' : 'notify';
   return now.getTime() - Date.parse(record.notifiedAt) >= GRACE_MS ? 'make' : 'wait';
 }
+
+/** An approved reel nobody started is started this long before its slot, so it is made in time (a reel takes 15-25 min). */
+export const APPROVED_LEAD_MS = 40 * 60_000;
+/** ...but never sooner than this after the approval: the person may still be listening to the voice. */
+export const APPROVED_GRACE_MS = 10 * 60_000;
+/** Starting an approved reel failed this many times: it waits in "Needs you" with a notification. */
+export const APPROVED_TRIES = 2;
+
+/** When the autopilot starts an approved reel nobody started: 40 min before its slot, at least 10 min after the approval. */
+export function approvedStartAt(record: Pick<AutopilotRecord, 'day' | 'time' | 'approved' | 'updatedAt'>): Date | null {
+  const at = postMoment(record); if (!at) return null;
+  const approvedAt = Date.parse(record.approved?.at ?? record.updatedAt ?? '');
+  return new Date(Math.max(at.getTime() - APPROVED_LEAD_MS, Number.isFinite(approvedAt) ? approvedAt + APPROVED_GRACE_MS : 0));
+}
+/**
+ * The next step for an approved reel whose reel has not started: wait, make (start it now), or late (its slot is more
+ * than 6 hours gone, e.g. the app was off: it moves to the next slot instead of going out hours late).
+ */
+export function approvedStep(record: AutopilotRecord, now: Date): 'wait' | 'make' | 'late' | 'none' {
+  if (record.state !== 'approved') return 'none';
+  const at = postMoment(record); const start = approvedStartAt(record);
+  if (!at || !start) return 'none';
+  if (now.getTime() - at.getTime() > TOO_LATE_MS) return 'late';
+  return now.getTime() >= start.getTime() ? 'make' : 'wait';
+}
+/** How a reel the autopilot posts goes out: an automatic AI reel nobody checked as a trial; her own video or a reel a
+ *  person approved as the mentor planned it (a trial only when the plan says trial). */
+export const postsAsTrial = (record: Pick<AutopilotRecord, 'film' | 'approved' | 'trial'>) => ((record.film || record.approved) && !record.trial ? undefined : 'performance' as const);
 
 /** "9 am", "1 pm", "7:30 pm" for the notification. */
 export function clockLabel(time: string) {

@@ -96,3 +96,12 @@ test('a usage limit waits for the reset instead of failing', () => {
   assert.match(shareProblem('yt-dlp: ERROR: this reel is private', true), /Upload the video/);
   assert.doesNotMatch(shareProblem('claude exited 1: {"x":1}', true), /claude/);
 });
+
+test('a member sees her own mentor week and can start an approved reel or upload a filmed one (server keeps her account)', () => {
+  assert.equal(memberRoute('GET', '/api/mentor-queue?as=smile-craft-pooja').allowed, true);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-49184c8b-f6e/make').allowed, true);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-49184c8b-f6e/filmed').allowed, true);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-49184c8b-f6e/post-now').allowed, false, 'posting and moving stay the owner\'s');
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-49184c8b-f6e/move').allowed, false);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/add-reel').allowed, false);
+});

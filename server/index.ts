@@ -19,7 +19,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRuleList, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { autoReelRequest, canRemake, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
+import { APPROVED_TRIES, approvedStartAt, approvedStep, autoReelRequest, canRemake, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
@@ -4562,7 +4562,7 @@ app.post('/api/mentor/scripts-state', route(async (req, res) => {
   for (const record of records.values()) {
     if (record.account !== account || scripts[record.id] || record.state !== 'held') continue;
     scripts[record.id] = { state: 'held', title: record.title, rulesVersion: record.rulesVersion ?? 0, at: postMoment(record)?.getTime() ?? 0,
-      ...(record.film ? { film: true } : {}), ...(record.kept ? { kept: true } : {}), ...(record.narrationId ? { auto: true } : {}) };
+      ...(record.film ? { film: true } : {}), ...(record.kept ? { kept: true } : {}), ...(record.narrationId && !record.approved ? { auto: true } : {}), ...(record.approved ? { approved: true } : {}) };
   }
   res.json({ version, scripts });
 }));
@@ -4617,6 +4617,57 @@ async function saveAutopilot(record: AutopilotRecord) {
 const reelTitled = (account: string, title: string) => [...projects.values()]
   .filter((project) => projectWorkspaceId(project) === account && project.name.trim() === title.trim())
   .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+/** The reel of an autopilot record: its project, else the reel made from its voice, else the newest with its title. */
+async function reelForRecord(record: AutopilotRecord) {
+  if (record.projectId) return projects.get(record.projectId);
+  if (record.narrationId) {
+    const ctx = await shareStudio(record.account, 'admin').catch(() => null);
+    const voice = ctx ? narrationJobs.get(record.narrationId) ?? await voiceFromDisk(record.narrationId, ctx.dir).catch(() => undefined) : undefined;
+    const file = voice?.uploadId ? await readUpload(await uploadsDir(), voice.uploadId).then((upload) => upload.file, () => '') : '';
+    const made = file ? [...projects.values()].find((project) => project.sourcePath === file) : undefined;
+    if (made) return made;
+  }
+  return reelTitled(record.account, record.title);
+}
+/** An approved reel whose reel did not start goes back to "approved" (started again before its slot); after
+ *  APPROVED_TRIES it waits in "Needs you" with a notification. */
+async function approvedBack(record: AutopilotRecord, why: string) {
+  const tries = (record.tries ?? 0) + 1;
+  console.error(`[autopilot] ${record.id} (${record.account}): approved reel did not start (${why}), try ${tries}`);
+  if (tries >= APPROVED_TRIES) {
+    await saveAutopilot({ ...record, state: 'failed', tries, error: why });
+    void notify(record.account, { title: "Your reel didn't start", body: `${record.title}: ${why} Open it and press Make it.`.slice(0, 180), url: '/#home', tag: `autopilot-${record.id}` });
+    return;
+  }
+  await saveAutopilot({ ...record, state: 'approved', tries, error: why });
+}
+/**
+ * Start the reel of an approved mentor script: from its saved voice (with the choices the phone sent when it was
+ * approved, else the account's automatic ones), or, if the voice is gone or failed, voice and reel from the saved
+ * script. `by`: the autopilot (before its slot) or a person's "Make it". Returns the reel, or null while the voice is
+ * still being made.
+ */
+async function startApprovedReel(record: AutopilotRecord, by: 'autopilot' | 'person'): Promise<string | null> {
+  const ctx = await shareStudio(record.account, 'admin'); if (!ctx) throw new Error(`No PractiReel account "${record.account}".`);
+  const studio = await loadStudioSettings(ctx.account); const settings = await resolvedSettings();
+  const request = record.reelRequest ?? { ...autoReelRequest(record.title, studio.hybridStyle === 'photo'), media: record.script?.media ?? [] };
+  const voice = record.narrationId ? narrationJobs.get(record.narrationId) ?? await voiceFromDisk(record.narrationId, ctx.dir) : undefined;
+  if (voice?.state === 'running' && Date.now() - voice.startedAt < 20 * 60_000) return null; // the voice is still being made
+  const started = new Date().toISOString();
+  return runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, async () => {
+    if (voice?.state === 'ready' && voice.uploadId) {
+      const projectId = await startHybridReel(ctx, { ...request, narrationId: voice.id, title: record.title }, true);
+      await saveAutopilot({ ...record, state: 'making', projectId, startedAt: started, error: undefined });
+      console.log(`[autopilot] ${record.id} (${record.account}): ${by === 'person' ? 'Make it' : 'approved reel not started, making it'} from its voice: "${record.title}" (${projectId})`);
+      return projectId;
+    }
+    if (!record.script?.lines.length) throw new Error('Its voice is gone and its script was not kept.');
+    const job = await startNarration(ctx, { script: { title: record.title, lines: record.script.lines }, myVoice: true, then: { ...request, title: record.title }, instruction: record.script.instruction }, true);
+    await saveAutopilot({ ...record, state: 'making', narrationId: job.id, projectId: undefined, startedAt: started, error: undefined });
+    console.log(`[autopilot] ${record.id} (${record.account}): ${by === 'person' ? 'Make it' : 'approved reel not started'}: voice and reel again from its script`);
+    return job.id;
+  });
+}
 async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record: AutopilotRecord) {
   const account = item.account ?? PERSONAL_WORKSPACE.id;
   try {
@@ -4639,12 +4690,15 @@ async function autopilotFollow(record: AutopilotRecord) {
   const fail = async (error: string) => {
     if (record.previous) return restorePrevious(record, error); // made again with new rules: the earlier reel keeps the slot
     await saveAutopilot({ ...record, state: 'failed', error });
-    void notify(record.account, { title: 'The automatic reel failed', body: `${record.title}: ${error}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${record.id}` });
+    void notify(record.account, { title: record.approved ? 'Your reel failed' : 'The automatic reel failed', body: `${record.title}: ${error}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${record.id}` });
   };
-  const project = record.projectId ? projects.get(record.projectId) : reelTitled(record.account, record.title);
+  const project = await reelForRecord(record);
   const age = Date.now() - Date.parse(record.startedAt ?? record.updatedAt);
   if (!project) {
     const voice = record.narrationId ? narrationJobs.get(record.narrationId) : undefined;
+    // Approved by a person: the reel did not start (or the voice failed); it goes back to "approved", so the reel is
+    // started again from the saved voice or script before its slot, instead of being lost.
+    if (record.approved && (voice?.state === 'failed' || voice?.error || (!voice && age > 30 * 60_000))) return approvedBack(record, voice?.error || (voice ? 'The voice could not be made.' : 'It stopped (the app restarted).'));
     if (voice?.state === 'failed' || voice?.error) return fail(voice.error || 'The voice could not be made.');
     if (!voice && age > 2 * 3600_000) return fail('It stopped (the app restarted). Make it from the script.');
     return;
@@ -4655,8 +4709,10 @@ async function autopilotFollow(record: AutopilotRecord) {
     if (job?.state === 'failed') return fail(job.error || 'The reel could not be made.');
     if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
     if (record.previous && (await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) return fail('an AI face could not be made');
-    if (record.early) { // made again with new rules before its slot: it waits for its slot like any made reel
-      await saveAutopilot({ ...record, state: 'held', early: undefined, previous: undefined, startedAt: undefined });
+    const slotAt = postMoment(record);
+    // made again with new rules, or approved and made, before its slot: it waits for its slot like any made reel
+    if (record.early || (record.approved && slotAt && slotAt.getTime() > Date.now())) {
+      await saveAutopilot({ ...record, state: 'held', early: undefined, previous: undefined, startedAt: undefined, error: undefined });
       console.log(`[autopilot] ${record.id}: made again with new rules; waits for ${record.day} ${record.time}`);
       return;
     }
@@ -4670,8 +4726,9 @@ async function autopilotFollow(record: AutopilotRecord) {
       void notify(record.account, { title: 'Made, not posted', body: `${record.title}: auto posting is paused, so it waits in the queue for the next slot.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
       return;
     }
-    // Her own video goes out as the plan says (a main reel is a normal post); every automatic AI reel is a trial.
-    try { await sendToInstagram(project, { now: true, trial: record.film && !record.trial ? undefined : 'performance', admin: true }); await saveAutopilot({ ...record, state: 'posting' }); }
+    // Her own video and an approved reel go out as the plan says (a main reel is a normal post); every unchecked AI reel is a trial.
+    if (project.instagramPost && !['failed', 'draft', 'cancelled'].includes(project.instagramPost.status)) { await saveAutopilot({ ...record, state: 'posting' }); return; } // someone posted or scheduled it already
+    try { await sendToInstagram(project, { now: true, trial: postsAsTrial(record), admin: true }); await saveAutopilot({ ...record, state: 'posting' }); }
     catch (error) { await fail(error instanceof Error ? error.message : String(error)); }
     return;
   }
@@ -4722,7 +4779,9 @@ async function postingQueue(scripts: Awaited<ReturnType<typeof loadReadyMentorSc
     queue.push({ id: item.id, account, title: item.title, day: item.mentor.day, time: item.mentor.time, held: false, ...(film ? { film } : {}), placedAt: item.mentor.placedAt, movedFrom: item.mentor.movedFrom });
   }
   for (const record of records.values()) {
-    if (record.state !== 'held' || record.kept) continue; // kept: "Don't post it by itself", it does not move
+    // approved by a person (voice only, or being made): it keeps its slot in the queue like a made reel
+    const approved = Boolean(record.approved) && (record.state === 'approved' || record.state === 'making');
+    if ((record.state !== 'held' && !approved) || record.kept) continue; // kept: "Don't post it by itself", it does not move
     const post = record.projectId ? projects.get(record.projectId)?.instagramPost : undefined;
     if (post && !['failed', 'draft', 'cancelled'].includes(post.status)) { await saveAutopilot({ ...record, state: 'posted' }); records.set(record.id, { ...record, state: 'posted' }); continue; } // the owner posted it
     queue.push({ id: record.id, account: record.account, title: record.title, day: record.day, time: record.time, held: true, placedAt: record.placedAt, movedFrom: record.movedFrom });
@@ -4822,8 +4881,16 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
     const project = record.projectId ? projects.get(record.projectId) : reelTitled(account, record.title);
     const listed = project ? await listedReel(project) : null; const bucket = listed ? reelBucket(listed) : null;
     let stage: WeekStage | null = null; let problem: string | undefined;
+    let makeIt: { autoAt?: string } | undefined; let step: string | undefined;
     if (record.state === 'posted' || bucket === 'posted') stage = age < 7 * DAY_MS ? 'posted' : null;
-    else if (record.state === 'failed') { if (age < 3 * DAY_MS) { stage = 'needs'; problem = record.error ?? 'It did not work.'; } }
+    else if (record.state === 'approved') { // approved, reel not started: it keeps its slot and shows until it is made
+      const voice = record.narrationId ? narrationJobs.get(record.narrationId) : undefined;
+      if (voice?.state === 'running') { stage = 'making'; step = 'Making the voice…'; }
+      else { stage = 'needs'; const auto = approvedStartAt(record); makeIt = auto && auto.getTime() > now.getTime() ? { autoAt: auto.toISOString() } : {}; }
+    }
+    else if (record.state === 'failed') {
+      if (age < 3 * DAY_MS) { stage = 'needs'; problem = record.error ?? 'It did not work.'; if (record.approved && !project) makeIt = {}; }
+    }
     else if (['making', 'posting', 'held'].includes(record.state)) {
       if (bucket === 'turn') { stage = 'needs'; problem = 'Your turn: check what stays in your video.'; }
       else if (bucket === 'problem') { stage = 'needs'; problem = 'The reel stopped. Open it to try again.'; }
@@ -4831,6 +4898,8 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
     }
     if (!stage) continue;
     items.push({ id: record.id, title: record.title, day: record.day, time: record.time, stage,
+      ...(record.approved ? { approved: true } : {}), ...(makeIt ? { makeIt: true, ...(makeIt.autoAt ? { autoAt: makeIt.autoAt } : {}) } : {}),
+      ...(step && !project ? { reel: { step } } : {}),
       ...(record.film ? { film: true } : {}), ...(record.trial ? { trial: true } : {}), ...(record.kept ? { kept: true } : {}),
       ...(project ? { projectId: project.id, reel: listed?.reel ?? null } : {}), ...(problem ? { problem } : {}),
       ...(record.state === 'held' && !record.film ? (holding(record.rewriting) ? { rewriting: true } : oldRules(record.rulesVersion, rulesVersion) ? { oldRules: true, ...(canRemake(record, now, true) ? { canRemake: true } : {}) } : {}) : {}),
@@ -4857,13 +4926,27 @@ app.post('/api/mentor-queue/:id/filmed', studioRoute(async (req, res, ctx) => {
   console.log(`[film] ${id} (${account}): her video is reel ${project.id}, for ${slot.day} ${slot.time}`);
   res.json({ ok: true, ...slot });
 }));
+/** "Make it": the reel of an approved script whose reel never started (or did not start) is made now, from its saved
+ *  voice with the choices it was approved with (owner, 2026-12-15). Members: their own account's reels. */
+app.post('/api/mentor-queue/:id/make', studioRoute(async (req, res, ctx) => {
+  await hydrateProjects();
+  const id = mentorId(req.params.id); const record = id ? await loadAutopilot(id) : undefined;
+  if (!record?.approved || !['approved', 'failed'].includes(record.state)) return void res.status(400).json({ error: 'This reel is already being made.' });
+  if (!isAdmin(res) && record.account !== ctx.workspace.id) return void res.status(403).json({ error: 'That reel belongs to another account.' });
+  const made = await reelForRecord(record);
+  if (made) { await saveAutopilot({ ...record, state: 'making', projectId: made.id, error: undefined }); return void res.json({ ok: true, projectId: made.id }); }
+  const started = await startApprovedReel({ ...record, tries: 0 }, 'person');
+  if (!started) return void res.status(409).json({ error: 'The voice is still being made. Try again in a minute.' });
+  const fresh = await loadAutopilot(id);
+  res.json({ ok: true, ...(fresh?.projectId ? { projectId: fresh.projectId } : {}) });
+}));
 /** Owner: a made mentor reel goes out now (as its plan says: an automatic AI reel as a trial, her own video as planned). */
 app.post('/api/mentor-queue/:id/post-now', route(async (req, res) => {
   requireAdmin(res); await hydrateProjects();
   const id = mentorId(req.params.id); const record = id ? await loadAutopilot(id) : undefined;
   const project = record?.projectId ? projects.get(record.projectId) : undefined;
   if (!record || record.state !== 'held' || !project) return void res.status(400).json({ error: 'This reel is not waiting to be posted.' });
-  await sendToInstagram(project, { now: true, trial: record.film && !record.trial ? undefined : 'performance', admin: true });
+  await sendToInstagram(project, { now: true, trial: postsAsTrial(record), admin: true });
   await saveAutopilot({ ...record, state: 'posting', kept: undefined, startedAt: new Date().toISOString() });
   res.json({ ok: true });
 }));
@@ -4969,6 +5052,26 @@ async function autopilotTick() {
     if (!paused) for (const record of records.values()) {
       const at = record.state === 'held' && !record.kept ? postMoment(record) : null;
       if (at && at.getTime() <= Date.now() && !rewriteWait(record.rewriting, at, new Date())) await saveAutopilot({ ...record, state: 'making', startedAt: new Date().toISOString(), rewriting: undefined });
+    }
+    // Approved by a person, but the reel was never started (the voice was checked and the screen closed): started 40 min
+    // before its slot so it goes out on time (owner, 2026-12-15). A reel someone made meanwhile is followed instead.
+    for (const record of records.values()) {
+      if (record.state !== 'approved') continue;
+      const made = await reelForRecord(record);
+      if (made) { await saveAutopilot({ ...record, state: 'making', projectId: made.id, error: undefined }); continue; }
+      if (paused) continue; // the queue moves it along with the others
+      const step = approvedStep(record, new Date());
+      if (step === 'late') {
+        const to = indiaSlot(nextSlot(new Date(), await postingTimes(record.account)));
+        await saveAutopilot({ ...record, movedFrom: record.movedFrom ?? `${record.day} ${record.time}`, ...to });
+        console.log(`[autopilot] ${record.id}: approved reel missed its time (the app was off); moved to ${to.day} ${to.time}`);
+        continue;
+      }
+      if (step !== 'make') continue;
+      try {
+        const started = await startApprovedReel(record, 'autopilot');
+        if (started) void notify(record.account, { title: `Your ${clockLabel(record.time)} reel is being made`, body: `${record.title}: the voice was ready but the reel had not started, so PractiReel is making it now. It goes out ${clockLabel(record.time)}.`.slice(0, 180), url: '/#home', tag: `autopilot-${record.id}` });
+      } catch (error) { await approvedBack(record, error instanceof Error ? error.message : String(error)); }
     }
     for (const item of paused ? [] : scripts) { // paused: nothing is announced or made; the queue moved what was due
       const account = item.account ?? PERSONAL_WORKSPACE.id;
@@ -5223,7 +5326,9 @@ app.get('/api/stick/voice-preview/:file', studioRoute(async (req, res, ctx) => {
   res.sendFile(path.join(ctx.dir, 'previews', name));
 }));
 /** What POST /api/stick/narrate takes; the mentor autopilot (server/mentor-autopilot.ts) sends the same. */
-type NarrateBody = { script?: unknown; myVoice?: unknown; then?: unknown; instruction?: unknown };
+/** `reel`: the reel choices when the voice is checked first ("listen to the voice first"), kept so the reel can be made
+ *  later with them (by the person, or by the autopilot before its slot). */
+type NarrateBody = { script?: unknown; myVoice?: unknown; then?: unknown; instruction?: unknown; reel?: unknown };
 /**
  * Records the voice of an approved script (and, with `then`, starts the reel as soon as the voice is ready).
  * `fromReady`: the "Script to check" it was approved from; it leaves the lists now. Returns the running job.
@@ -5298,6 +5403,7 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
         try { job.projectId = await startHybridReel(ctx, { ...thenReel, narrationId: job.id, title: script.title }, admin); job.stage = 'The reel is being made'; }
         catch (error) {
           job.error = `The voice is ready, but the reel did not start: ${error instanceof Error ? error.message : String(error)}`;
+          console.error(`[stick voice] ${job.id} "${script.title}": ${job.error}`);
           void notify(ctx.workspace.id, { title: "Your reel didn't start", body: `${script.title}: open it to start the reel.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` });
         }
       }
@@ -5313,8 +5419,32 @@ app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   const readyId = typeof req.body?.readyId === 'string' && /^[\w-]{1,64}$/.test(req.body.readyId) ? req.body.readyId : '';
   const fromReady = readyId ? (await readyScripts(res)).find((item) => item.id === readyId) : undefined;
   const job = await startNarration(ctx, req.body ?? {}, isAdmin(res), fromReady);
+  if (fromReady) {
+    const who = userOf(res)?.username ?? 'owner'; const then = Boolean(req.body?.then && typeof req.body.then === 'object');
+    console.log(`[approve] ${fromReady.id} (${ctx.workspace.id}) by ${who}: ${then ? 'approve & make the reel' : 'approve, voice first'} (voice ${job.id})`);
+    if (fromReady.mentor && mentorId(fromReady.id)) await recordApproval(ctx, fromReady as ReadyScript & { mentor: MentorCard }, job, req.body ?? {}, who)
+      .catch((error) => console.error(`[approve] ${fromReady.id}: could not keep its slot:`, error));
+  }
   res.status(202).json({ job: { ...job, abort: undefined } });
 }));
+/**
+ * A person approved a mentor script (owner, 2026-12-15: Pooja's 1 pm reel was approved "voice first", the screen was
+ * closed, and the reel vanished from every list and from the autopilot). From now on its autopilot record keeps the
+ * reel and its slot until it is posted: "approved" while only the voice exists (the autopilot starts the reel 40 min
+ * before the slot if nobody does), then making, held for its slot, and posted as the plan says.
+ */
+async function recordApproval(ctx: StudioContext, item: ReadyScript & { mentor: MentorCard }, job: NarrationJob, body: NarrateBody, who: string) {
+  const parsed = scriptFromBody(body.script); const account = item.account ?? ctx.workspace.id;
+  const request = [body.then, body.reel].find((value): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value)));
+  const title = parsed?.title?.trim() || item.title; const card = item.mentor; const now = new Date().toISOString();
+  const instruction = typeof body.instruction === 'string' && body.instruction.trim() ? body.instruction.trim().slice(0, 2000) : undefined;
+  const old = await loadAutopilot(item.id);
+  await saveAutopilot({ id: item.id, account, title, day: card.day, time: card.time ?? DEFAULT_POST_TIME, state: job.thenReel ? 'making' : 'approved',
+    narrationId: job.id, startedAt: now, rulesVersion: item.rulesVersion ?? 0, approved: { at: now, by: who, reel: Boolean(job.thenReel) },
+    script: { title, lines: parsed?.lines ?? item.lines, ...(item.media?.length ? { media: item.media.map(({ uploadId, note }) => ({ uploadId, note })) } : {}), ...(instruction ? { instruction } : {}) },
+    ...(request ? { reelRequest: request } : {}), ...(card.trial ? { trial: true } : {}), ...(card.movedFrom ? { movedFrom: card.movedFrom } : {}), ...(card.placedAt ? { placedAt: card.placedAt } : {}),
+    ...(old?.alerts ? { alerts: old.alerts } : {}), updatedAt: '' });
+}
 /** A finished voice lives on disk (narration/<id>/): bring it back after a restart so the draft can carry on. */
 async function voiceFromDisk(id: string, dir: string) {
   if (!/^[0-9a-f-]{36}$/.test(id)) return undefined;
