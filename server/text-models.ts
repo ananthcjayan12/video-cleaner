@@ -308,9 +308,34 @@ export function viaApi(choice: TextModelChoice, config: TextModelConfig): TextMo
   return { ...choice, provider: 'anthropic', model: claudeApiModel(choice.model) };
 }
 
+/**
+ * API credits first, then the Claude plan (owner, 2026-12-15): while "Claude via API" is on, a call that the API refuses
+ * for credit, billing, quota or load runs again on the Claude CLI with the same model, and for API_OUT_REST_MS every
+ * rerouted call goes straight to the CLI instead of asking the API again. Nothing to switch by hand; reels keep going.
+ */
+export const API_OUT_REST_MS = 30 * 60_000;
+const API_OUT = /credit balance|credits? (?:is |are )?(?:too )?low|out of credits?|billing|quota|insufficient|rate.?limit|\b429\b|\b529\b|overloaded/i;
+export const apiOutOfCredit = (error: unknown) => API_OUT.test(error instanceof Error ? error.message : String(error));
+let apiOutUntil = 0;
+export function apiRestingUntil() { return apiOutUntil; }
+export function setApiRestingUntil(at: number) { apiOutUntil = at; }
+
 async function generateStructuredOnce(options: StructuredOptions): Promise<unknown> {
+  const api = viaApi(options.choice, options.config);
+  if (api === options.choice) return generateStructuredOn(options, api);
+  if (Date.now() < apiOutUntil) return generateStructuredOn(options, options.choice);
+  try {
+    return await generateStructuredOn(options, api);
+  } catch (error) {
+    if (options.signal?.aborted || !apiOutOfCredit(error)) throw error;
+    apiOutUntil = Date.now() + API_OUT_REST_MS;
+    console.warn(`[claude api] ${options.choice.step ?? 'text'}: the API refused (${(error instanceof Error ? error.message : String(error)).slice(0, 160)}); the Claude plan (CLI) takes over for ${API_OUT_REST_MS / 60_000} min`);
+    return generateStructuredOn(options, options.choice);
+  }
+}
+
+async function generateStructuredOn(options: StructuredOptions, choice: TextModelChoice): Promise<unknown> {
   const { config, workDir, schema, prompt } = options;
-  const choice = viaApi(options.choice, config);
   assertTextEngineAllowed(choice.provider);
   const model = choice.model.trim();
   const images = options.images ?? [];

@@ -28,3 +28,11 @@ test('the low-level switch reroutes any Claude CLI call when a key is set', () =
   setClaudeViaApi(false);
   assert.equal(viaApi({ provider: 'claude-cli', model: 'sonnet' }, { anthropicApiKey: 'k' }).provider, 'claude-cli');
 });
+
+test('API credits first, then the Claude plan: credit and load errors are recognised, others are not', async () => {
+  const { apiOutOfCredit } = await import('./text-models.js');
+  assert.equal(apiOutOfCredit(new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}')), true);
+  assert.equal(apiOutOfCredit(new Error('429 rate_limit_error')), true);
+  assert.equal(apiOutOfCredit(new Error('529 overloaded_error')), true);
+  assert.equal(apiOutOfCredit(new Error('The answer was not valid JSON')), false);
+});
