@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cleanRules, loadMentorRules, mentorRulesBlock, mentorRulesFile } from './mentor-rules.js';
+import { cleanRules, loadMentorRuleList, loadMentorRules, mentorRulesBlock, mentorRulesFile, parseMentorRuleList, MAX_RULES } from './mentor-rules.js';
 import { buildScriptPrompt } from './stick-narration.js';
 import { buildDuoPrompt } from './stick-duo.js';
 import { DEFAULT_STUDIO_SETTINGS } from './stick-narration.js';
@@ -15,7 +15,29 @@ test('mentor rules: loaded per account, cleaned, missing file = none', async () 
   await fs.mkdir(path.dirname(mentorRulesFile('ananthu')), { recursive: true });
   await fs.writeFile(mentorRulesFile('ananthu'), JSON.stringify({ rules: ['  Line 1 states the loss  ', '', 7] }));
   assert.deepEqual(await loadMentorRules('ananthu'), ['Line 1 states the loss', '7']);
-  assert.equal(cleanRules(Array.from({ length: 20 }, (_, i) => `r${i}`)).length, 10);
+  // no cap of 10 any more (it silently dropped the newest approved rule): only a sanity cap far above the soft limit
+  assert.equal(cleanRules(Array.from({ length: 20 }, (_, i) => `r${i}`)).length, 20);
+  assert.equal(cleanRules(Array.from({ length: 50 }, (_, i) => `r${i}`)).length, MAX_RULES);
+});
+
+test('mentor rules v2: one list with ids, parts and a version; read in reel order', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mr2-'));
+  process.env.VIDEO_CLEANER_BRANDS_DIR = dir;
+  await fs.mkdir(path.dirname(mentorRulesFile('pooja')), { recursive: true });
+  await fs.writeFile(mentorRulesFile('pooja'), JSON.stringify({ version: 4, nextId: 6, rules: [
+    { id: 'R5', part: 'ending', text: 'The last line is the answer.' },
+    { id: 'R2', part: 'opening', text: 'By 3 s say how many points.' },
+    { id: 'R1', part: 'topic', text: 'A treatment the viewer has had.' },
+    { id: 'R9', part: 'nonsense', text: 'Unknown part counts as other.' },
+  ] }));
+  const list = await loadMentorRuleList('pooja');
+  assert.equal(list.version, 4);
+  assert.deepEqual(list.rules.map((r) => r.id), ['R1', 'R2', 'R5', 'R9']);
+  assert.equal(list.rules[3].part, 'other');
+  assert.deepEqual(await loadMentorRules('pooja'), ['A treatment the viewer has had.', 'By 3 s say how many points.', 'The last line is the answer.', 'Unknown part counts as other.']);
+  // an old plain list is version 0, so every script written before the new list counts as written with old rules
+  assert.equal(parseMentorRuleList({ rules: ['a', 'b'] }).version, 0);
+  assert.deepEqual((await loadMentorRuleList('nobody')), { version: 0, rules: [] });
 });
 
 test('mentor rules: go into both script prompts, but not twice when the brief already has them', () => {

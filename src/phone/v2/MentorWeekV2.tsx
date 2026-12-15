@@ -54,7 +54,9 @@ export function slotWords(day: string, time: string, now = new Date()) {
   const at = rest.length ? ` at ${rest.join(' ')}` : '';
   return name === 'Today' || name === 'Tomorrow' ? `${name.toLowerCase()}${at}` : `on ${name}${at}`;
 }
-const facts = (item: WeekItem, extra: string[] = []) => [...extra, item.trial ? 'Trial reel' : '', item.seconds ? `${item.seconds} s` : ''].filter(Boolean).join(' · ');
+/** Rules (owner, 2026-12-15): a script being written again with the account's new rules, or one written with old ones. */
+const rulesNote = (item: WeekItem) => item.rewriting ? 'Updating to your new rules…' : item.oldRules ? 'Old rules' : '';
+const facts = (item: WeekItem, extra: string[] = []) => [...extra, rulesNote(item), item.trial ? 'Trial reel' : '', item.seconds ? `${item.seconds} s` : ''].filter(Boolean).join(' · ');
 const movedNote = (item: WeekItem) => {
   const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(item.movedFrom ?? ''); return m ? `moved from ${slotLabel(m[1], m[2])}` : '';
 };
@@ -193,6 +195,9 @@ export function ReadySheet({ item, slots, now, onClose, onDone, onToast }: { ite
       chevron={false} trail={item.projectId ? <Button kind="secondary" small href={`#reel-${encodeURIComponent(item.projectId)}`}>Watch</Button> : undefined} /></List>
     <Section title="GOES OUT"><Chips label="Goes out" value={choice} onChange={setChoice} items={choices} /></Section>
     <List>
+      {item.canRemake && <Row className="ui-row-wrap" lead={<IconTile name="sparkle" />} title="Make again with new rules"
+        sub="Made before your mentor's latest rules. The new one takes this slot; if it fails, this one still goes out."
+        trail={<Button kind="secondary" small disabled={Boolean(busy)} onClick={() => void act('Starting…', () => api.mentorRemake(item.id), 'Being made again with your new rules')}>Make again</Button>} chevron={false} />}
       <Row className="ui-row-wrap" lead={<IconTile name="clock" />} title="Don't post it by itself" sub="It waits in Ready to publish until you post it"
         trail={<Toggle label="Don't post it by itself" checked={kept} disabled={choice === 'now'} onChange={setKept} />} chevron={false} />
       {item.projectId && <Row lead={<IconTile name="sparkle" />} title="Fix, cover & caption" sub="On the reel's own page" href={`#reel-${encodeURIComponent(item.projectId)}`} />}

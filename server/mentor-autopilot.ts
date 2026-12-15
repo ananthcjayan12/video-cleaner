@@ -31,7 +31,44 @@ export type AutopilotRecord = {
   placedAt?: string;
   /** "YYYY-MM-DD HH:MM" it was first planned for, before the queue moved it (the queue keeps first-planned reels first). */
   movedFrom?: string;
+  /** The rules version its script was written with (mentor-rules.ts); lower than the account's = made with old rules. */
+  rulesVersion?: number;
+  /** Its script is being written again with new rules (the mentor app holds it): the autopilot waits (rewriteWait). */
+  rewriting?: string;
+  /** Made again with new rules before its slot: once finished it waits as "held" for its slot instead of posting. */
+  early?: boolean;
+  /** The reel it had before it was made again: put back if making it again fails, so the slot is never lost. */
+  previous?: { projectId: string; title: string; narrationId?: string; rulesVersion?: number };
 };
+
+/** How long past its slot a reel waits for its script being written again with new rules; then the old one goes out. */
+export const REWRITE_WAIT_MS = 15 * 60_000;
+/** A hold older than this is left over (the mentor app stopped): ignored. */
+export const REWRITE_STALE_MS = 2 * 3600_000;
+/** A made reel is made again with new rules by itself only when its slot is further away than this (owner, 2026-12-15, option b). */
+export const REMAKE_MIN_MS = 3 * 3600_000;
+
+/** True while the autopilot should leave a reel alone because its script is being written again (up to 15 min past its slot). */
+export function rewriteWait(rewriting: string | undefined, at: Date | null, now: Date): boolean {
+  const since = Date.parse(rewriting ?? '');
+  if (!Number.isFinite(since) || now.getTime() - since > REWRITE_STALE_MS) return false;
+  return !at || now.getTime() < at.getTime() + REWRITE_WAIT_MS;
+}
+
+/** Written with rules older than the account's list (no list yet, version 0: nothing is old). */
+export const oldRules = (written: number | undefined, current: number) => current > 0 && (written ?? 0) < current;
+
+/**
+ * Whether a made reel waiting for its slot may be made again with new rules: one the autopilot made (not her own video,
+ * not one the owner added), not posted yet. By itself (the mentor app after a rules change) only when the owner did not
+ * keep it and its slot is more than 3 hours away; the owner's "Make again" (force) any time before it goes out.
+ */
+export function canRemake(record: AutopilotRecord | undefined, now: Date, force = false): boolean {
+  if (!record || record.state !== 'held' || record.film || !record.narrationId || !record.projectId) return false;
+  if (force) return true;
+  const at = postMoment(record);
+  return !record.kept && Boolean(at) && at!.getTime() - now.getTime() > REMAKE_MIN_MS;
+}
 
 /** The planned posting moment in India time, or null when the card has no usable day. */
 export function postMoment(card: Pick<MentorCard, 'day' | 'time'>): Date | null {

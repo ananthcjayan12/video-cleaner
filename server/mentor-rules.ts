@@ -11,15 +11,44 @@ import { brandDir } from './brand-theme.js';
 
 export const mentorRulesFile = (workspaceId: string) => path.join(brandDir(workspaceId), 'mentor-rules.json');
 
+/** One approved rule: a fixed id (R7), the part of the reel it is about, and its text (mentor app rules.mjs). */
+export type MentorRule = { id: string; part: string; text: string };
+/** The account's one rule list (owner, 2026-12-15). `version` goes up on every change; a script written with a lower
+ *  version was written with old rules (the mentor app rewrites those still to come). Older files (a plain list) are version 0. */
+export type MentorRuleList = { version: number; rules: MentorRule[] };
+/** The order the writer reads rules in: the reel from its topic and first frame to its caption. */
+export const RULE_PARTS = ['topic', 'frame', 'opening', 'points', 'length', 'ending', 'caption', 'compliance', 'tone', 'other'];
+/** A sanity cap only: the mentor app asks the owner to merge rules long before this (never a silent drop of the newest). */
+export const MAX_RULES = 30;
+
+export function parseMentorRuleList(data: unknown): MentorRuleList {
+  const raw = (data && typeof data === 'object' ? (data as { rules?: unknown; version?: unknown }) : {});
+  const list = Array.isArray(raw.rules) ? raw.rules : [];
+  const rules = list.map((rule, index): MentorRule | null => {
+    if (rule && typeof rule === 'object') {
+      const r = rule as { id?: unknown; part?: unknown; text?: unknown };
+      const text = String(r.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      const part = RULE_PARTS.includes(String(r.part)) ? String(r.part) : 'other';
+      return text ? { id: String(r.id ?? `R${index + 1}`), part, text } : null;
+    }
+    const text = String(rule ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    return text ? { id: `R${index + 1}`, part: 'other', text } : null;
+  }).filter((rule): rule is MentorRule => Boolean(rule));
+  const ordered = rules.map((rule, index) => ({ rule, index })).sort((a, b) => RULE_PARTS.indexOf(a.rule.part) - RULE_PARTS.indexOf(b.rule.part) || a.index - b.index).map((x) => x.rule);
+  return { version: Number(raw.version) || 0, rules: ordered.slice(0, MAX_RULES) };
+}
+
+export async function loadMentorRuleList(workspaceId: string): Promise<MentorRuleList> {
+  try { return parseMentorRuleList(JSON.parse(await fs.readFile(mentorRulesFile(workspaceId), 'utf8'))); } catch { return { version: 0, rules: [] }; }
+}
+
+/** The rule texts in reel order, as every script writer gets them. */
 export async function loadMentorRules(workspaceId: string): Promise<string[]> {
-  try {
-    const data = JSON.parse(await fs.readFile(mentorRulesFile(workspaceId), 'utf8')) as { rules?: unknown };
-    return cleanRules(data.rules);
-  } catch { return []; }
+  return (await loadMentorRuleList(workspaceId)).rules.map((rule) => rule.text);
 }
 
 export function cleanRules(rules: unknown): string[] {
-  return (Array.isArray(rules) ? rules : []).map((rule) => String(rule ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)).filter(Boolean).slice(0, 10);
+  return parseMentorRuleList({ rules }).rules.map((rule) => rule.text);
 }
 
 /** The prompt block; rules the brief already carries (scripts from the content plan) are not repeated. */

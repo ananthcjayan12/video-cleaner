@@ -443,6 +443,8 @@ export const api = {
   /** Owner: post a made mentor reel now, move it to another slot, or keep it from posting by itself. */
   mentorPostNow: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/post-now`, { method: 'POST' }),
   mentorMove: (id: string, day: string, time: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ day, time }) }),
+  /** Owner: a reel made with old rules is written and made again with the current rules (the earlier one stays if it fails). */
+  mentorRemake: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/remake`, { method: 'POST' }),
   mentorKeep: (id: string, keep: boolean) => request<{ ok: true; kept: boolean }>(`/api/mentor-queue/${encodeURIComponent(id)}/keep`, { method: 'POST', body: JSON.stringify({ keep }) }),
   social: (workspace?: string) => request<SocialDashboard>(`/api/social${workspace ? `?${new URLSearchParams({ workspace })}` : ''}`),
   cancelInstagram: (id: string) => request<{ post: InstagramPost }>(`/api/projects/${id}/instagram/cancel`, { method: 'POST' }),

@@ -116,6 +116,12 @@ export type WeekItem = {
   kept?: boolean;
   /** Being made by the autopilot in 10 minutes unless someone makes it first. */
   autoSoon?: boolean;
+  /** Written (or made) with rules older than the account's current list (mentor-rules.ts). */
+  oldRules?: boolean;
+  /** Its script is being written again with the new rules right now. */
+  rewriting?: boolean;
+  /** Owner: this made reel can be made again with the new rules. */
+  canRemake?: boolean;
 };
 
 /** Posting order inside a stage; "Needs you" and "Posted" put the newest first. */
