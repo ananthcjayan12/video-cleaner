@@ -19,7 +19,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRuleList, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
+import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
@@ -3424,6 +3424,9 @@ type BrollSceneIn = { id: string; startWordId: string; endWordId?: string; sourc
 const brollScenesIn = (plan: BrollPlan | null | undefined): BrollSceneIn[] => (plan?.scenes ?? []).filter((scene) => scene.enabled !== false).map((scene) => ({ id: scene.id, startWordId: scene.startWordId, sourceStart: scene.sourceStart, sourceEnd: scene.sourceEnd, image: scene.imageStatus === 'ready' ? scene.imageFile : undefined, title: scene.title, endWordId: scene.endWordId, ...(scene.own ? { video: scene.own.video, seconds: scene.own.seconds } : {}) }));
 async function editedRanges(project: Project) { return JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'edit.json'), 'utf8')) as { ranges: EditRange[]; shots: Array<{ start: number; end: number; tail?: number }> }; }
 
+/** A real viewer comment the reel answers (owner, 2026-12-15): shown as an Instagram-style reply card at the start. */
+const VIEWER_COMMENT_FILE = 'viewer-comment.txt';
+const viewerCommentOf = (project: Project) => fs.readFile(path.join(project.workDir, VIEWER_COMMENT_FILE), 'utf8').then((text) => text.trim() || undefined, () => undefined);
 /** A hybrid reel's visual timeline (face / picture / stick beats) for the motion planner and its timing. */
 async function hybridVisuals(project: Project): Promise<HybridVisual[] | undefined> {
   const plan = await loadHybridPlan(path.join(project.workDir, 'auto'));
@@ -3554,7 +3557,7 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
     broll = [...broll, ...cutaways.map(({ id, start, end, video, image, transition }) => ({ id, start, end, ...(video ? { video } : { image }), transition }))].sort((a, b) => a.start - b.start);
   }
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
-  const timed = motionPlan ? timeTheMotion(motionPlan, words, ranges, broll, duration, { watermark: Boolean(theme.avatar || theme.logo), hybrid }) : undefined;
+  const timed = motionPlan ? timeTheMotion(motionPlan, words, ranges, broll, duration, { watermark: Boolean(theme.avatar || theme.logo), hybrid, viewerComment: await viewerCommentOf(project) }) : undefined;
   // The clinic's caricature end screen over her closing follow/subscribe line (nothing drawn over it; user, 2026-11-29).
   // The clinic's saved ending (caricature + name plate + her follow line) plays after the talk instead, when it has one.
   const savedEnding = await loadBrandOutro(workspaceId);
@@ -4104,6 +4107,8 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
   promiseWarning?: string;
   /** Lines a first-time viewer still gets lost at after the rewrites (owner, 2026-12-15): held like promiseWarning. */
   clarityWarning?: string;
+  /** When the owner was told (at night) that this reel cannot be made by itself; cleared when it is written again. */
+  blockedToldAt?: string;
   /** Written by the Reels Mentor from its week plan (POST /api/mentor/script): shown in its own "From your mentor" list. */
   mentor?: MentorCard;
   /** The account's rules version it was written with (mentor-rules.ts); lower = written with old rules. */
@@ -4704,7 +4709,7 @@ async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record:
     const studio = await loadStudioSettings(ctx.account); const settings = await resolvedSettings();
     const job = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel },
       () => startNarration(ctx, { script: { title: item.title, lines: item.lines }, myVoice: true,
-        then: { ...autoReelRequest(item.title, studio.hybridStyle === 'photo'), media: (item.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), ...(batchUntil ? { batchUntil } : {}) } }, true, item));
+        then: { ...(isStickSkit(item.mentor) ? stickSkitRequest(item.title) : autoReelRequest(item.title, studio.hybridStyle === 'photo')), media: (item.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), ...(batchUntil ? { batchUntil } : {}) } }, true, item));
     await saveAutopilot({ ...record, state: 'making', startedAt: new Date().toISOString(), narrationId: job.id, rulesVersion: item.rulesVersion ?? 0, rewriting: undefined });
     console.log(`[autopilot] ${item.id} (${account}): ${record.night ? 'making overnight' : 'making'} "${item.title}"`);
   } catch (error) {
@@ -5084,8 +5089,31 @@ async function nightBack(record: AutopilotRecord, why: string) {
   console.warn(`[night] ${record.id} (${record.account}): "${record.title}" failed overnight: ${why}`);
   await saveAutopilot({ ...record, state: 'failed', error: why, early: undefined });
 }
+/**
+ * At the start of the night (owner, 2026-12-15: "phone was available" yet 2 reels sat blocked until their slot): every
+ * reel for tomorrow that cannot be made by itself is told to the owner once, with what it needs, while there is time.
+ */
+async function nightBlocked(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>, now: Date) {
+  const byAccount = new Map<string, string[]>();
+  for (const item of scripts) {
+    const at = postMoment(item.mentor);
+    if (!at || !nightCandidate(at, now) || records.has(item.id) || item.mentor.asked || filmsIt(item.mentor) || item.blockedToldAt) continue;
+    const why = item.proofMissing ? `needs ${item.proofMissing}` : item.promiseWarning ? 'does not deliver what its first line promises'
+      : item.clarityWarning ? 'is hard to follow' : !item.myFace && !isStickSkit(item.mentor) ? 'is not a face or stick reel' : '';
+    if (!why) continue;
+    const account = item.account ?? PERSONAL_WORKSPACE.id;
+    byAccount.set(account, [...(byAccount.get(account) ?? []), `${clockLabel(item.mentor.time ?? DEFAULT_POST_TIME)} "${item.title}" ${why}`]);
+    await writeMentorScript({ ...item, blockedToldAt: now.toISOString() });
+  }
+  for (const [account, lines] of byAccount) {
+    console.log(`[night] ${account}: ${lines.length} reel(s) cannot be made by themselves: ${lines.join(' | ')}`);
+    void notify(account, { title: lines.length === 1 ? "A reel for tomorrow can't be made by itself" : `${lines.length} reels for tomorrow can't be made by themselves`,
+      body: lines.join('; ').slice(0, 180), url: '/?mode=stick-reel', tag: `night-blocked-${account}` });
+  }
+}
 async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
   const now = new Date(); if (!isNight(now)) return;
+  await nightBlocked(scripts, records, now).catch((error) => console.error('[night] blocked check:', error));
   const free = NIGHT_PARALLEL - [...records.values()].filter((r) => r.night && r.state === 'making').length;
   if (free <= 0) return;
   const picks: Array<{ at: Date; title: string; start: () => Promise<unknown> }> = [];
@@ -5093,7 +5121,7 @@ async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScri
     const account = item.account ?? PERSONAL_WORKSPACE.id; const at = postMoment(item.mentor);
     if (!at || !nightCandidate(at, now) || records.has(item.id) || item.mentor.asked || filmsIt(item.mentor) || reelTitled(account, item.title)) continue;
     // never by itself (as at its slot): a stick skit, missing proof, a script that does not keep its promise; or being rewritten
-    if (!item.myFace || item.proofMissing || item.promiseWarning || item.clarityWarning || rewriteWait(item.rewriting, at, now)) continue;
+    if ((!item.myFace && !isStickSkit(item.mentor)) || item.proofMissing || item.promiseWarning || item.clarityWarning || rewriteWait(item.rewriting, at, now)) continue;
     const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
     picks.push({ at, title: item.title, start: () => autopilotMake(item, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, night: true, updatedAt: '' }, nightBatchUntil(at, now)) });
   }
@@ -5167,7 +5195,7 @@ async function autopilotTick() {
       const step = nextStep(item.mentor, record, new Date());
       const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
       // Never by itself: a stick skit (not a face + voice reel) or a reel whose real proof the phone could not record.
-      const hold = !item.myFace ? 'it is a stick-figure skit' : item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises' : item.clarityWarning ? 'its script needs a look: a first-time viewer would get lost in it' : '';
+      const hold = !item.myFace && !isStickSkit(item.mentor) ? 'it is not a face or stick reel' : item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises' : item.clarityWarning ? 'its script needs a look: a first-time viewer would get lost in it' : '';
       if (step === 'notify' && hold) {
         await saveAutopilot({ id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'skipped', notifiedAt: new Date().toISOString(), error: hold, updatedAt: '' });
         void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: ${hold}, so it won't be posted automatically. Make it now.`.slice(0, 180), url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` });
@@ -5443,6 +5471,8 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
   // reel's director gets it too (owner, 2026-12-11: it reached only the script writer, and the pictures ignored it).
   const instruction = creatorInstruction(fromReady?.notes, body.instruction);
   if (instruction) { const keep = path.join(ctx.dir, 'narration', job.id); await fs.mkdir(keep, { recursive: true }); await fs.writeFile(path.join(keep, 'instruction.txt'), instruction); }
+  // A real viewer comment the mentor's reel answers (owner, 2026-12-15): it goes with the voice to the reel's reply card.
+  if (fromReady?.mentor?.comment) { const keep = path.join(ctx.dir, 'narration', job.id); await fs.mkdir(keep, { recursive: true }); await fs.writeFile(path.join(keep, VIEWER_COMMENT_FILE), fromReady.mentor.comment); }
   // One voice at a time (ElevenLabs / Gemini): a second one waits its turn instead of being refused.
   const turn = voiceLine; let finished!: () => void; voiceLine = new Promise<void>((resolve) => { finished = resolve; });
   if ([...narrationJobs.values()].some((other) => other !== job && other.state === 'running')) job.stage = 'Waiting for the voice before it…';
@@ -6487,6 +6517,8 @@ async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): P
   const instruction = creatorInstruction(await fs.readFile(path.join(ctx.dir, 'narration', narrationId, 'instruction.txt'), 'utf8').catch(() => ''), req.body?.instruction);
   const director = (req.body?.director && typeof req.body.director === 'object' ? req.body.director : { notes: '' }) as { notes?: unknown; pictures?: unknown };
   await saveDirectorFromBody(project, { ...director, notes: withInstruction(String(director.notes ?? ''), instruction) }); // pressing again with no notes clears old ones
+  const comment = await fs.readFile(path.join(ctx.dir, 'narration', narrationId, VIEWER_COMMENT_FILE), 'utf8').catch(() => '');
+  if (comment.trim()) await fs.writeFile(path.join(project.workDir, VIEWER_COMMENT_FILE), comment.trim());
   if (own.length) hybrid.own = own;
   const options: AutoOptions = {
     targetDurationSec: undefined, imageProvider: 'chatgpt', broll: false, captions: true, review: false, thumbnail: false, postCaption: true,
@@ -6944,7 +6976,7 @@ async function timedSoundsFor(project: Project, job: AutoJob, talkSeconds: numbe
   const placed = JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')) as { scenes: Array<{ id: string; start: number; end: number; image?: string; video?: string }> };
   const theme = await loadBrandTheme(projectWorkspaceId(project), await projectPack(project));
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
-  return timeTheMotion(plan, project.transcript.words, ranges, placed.scenes, talkSeconds, { watermark: Boolean(theme.avatar || theme.logo), hybrid }).sounds;
+  return timeTheMotion(plan, project.transcript.words, ranges, placed.scenes, talkSeconds, { watermark: Boolean(theme.avatar || theme.logo), hybrid, viewerComment: await viewerCommentOf(project) }).sounds;
 }
 /** Make the reel `speed` times faster from its 1x files (waits until done). */
 async function makeReelSpeed(project: Project, job: AutoJob, speed: number, ffmpegBin: string) {

@@ -186,6 +186,15 @@ export function clockLabel(time: string) {
  * by src/reel-request.test.ts): photo-first (Pooja) half cards and no stick scenes, others mostly full-screen
  * pictures and 3 stick scenes; the PDF guide when the talk promises one.
  */
+/** A mentor reel planned as a stick-figure skit (its card's format names "stick"). */
+export const isStickSkit = (card?: { format?: string }) => /\bstick\b/i.test(card?.format ?? '');
+/**
+ * A stick skit the autopilot makes by itself (owner, 2026-12-15: "its fine make stick skits"): the same voice + reel
+ * pipeline as face reels, with stick scenes only (no AI face, no pictures).
+ */
+export function stickSkitRequest(title: string) {
+  return { title, hybrid: { talking: { on: false }, broll: { on: false }, stick: { on: true, maxScenes: 12, hook: true } }, guide: 'auto' as const, media: [] as never[] };
+}
 export function autoReelRequest(title: string, photoFirst: boolean) {
   return {
     title,

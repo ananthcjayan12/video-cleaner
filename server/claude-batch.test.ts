@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runViaBatch } from './text-models.js';
+import { BatchRejected, runViaBatch } from './text-models.js';
 import { priceUsage } from './usage.js';
 
 const message = (stop = 'end_turn') => ({ id: 'm', model: 'claude-opus-5-5', stop_reason: stop, content: [{ type: 'text', text: '{"ok":true}' }], usage: { input_tokens: 10, output_tokens: 20 } });
@@ -31,6 +31,10 @@ test('an error, an expired batch or a refusal falls back to the normal request',
   assert.equal(await runViaBatch(fake([], { type: 'errored', error: { type: 'error' } }).client, params, Date.now() + 60_000, undefined, noWait), null);
   assert.equal(await runViaBatch(fake([], { type: 'expired' }).client, params, Date.now() + 60_000, undefined, noWait), null);
   assert.equal(await runViaBatch(fake([], { type: 'succeeded', message: message('refusal') }).client, params, Date.now() + 60_000, undefined, noWait), null);
+});
+test('a request refused as invalid (strict schema) is reported, so the caller resends it without the strict format', async () => {
+  const refused = { type: 'errored', error: { type: 'error', error: { type: 'invalid_request_error', message: "output_config.format.schema: For 'array' type, property 'maxItems' is not supported" } } };
+  await assert.rejects(runViaBatch(fake([], refused).client, params, Date.now() + 60_000, undefined, noWait), (error) => error instanceof BatchRejected && /maxItems/.test(error.message));
 });
 test('batch calls are priced at half', () => {
   const full = priceUsage({ kind: 'text', provider: 'anthropic', model: 'claude-opus-5-5', inputTokens: 1_000_000, outputTokens: 1_000_000 });

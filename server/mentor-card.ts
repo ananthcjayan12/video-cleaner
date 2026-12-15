@@ -23,10 +23,15 @@ export type MentorCard = {
   why?: string; metric?: string; firstFrame?: string; onScreenText?: string;
   /** The niche reel it adapts: its creator, how many times their usual plays, and its link. */
   adapts?: { creator: string; times?: number; url?: string };
+  /**
+   * A REAL viewer comment the reel answers (owner, 2026-12-15): its exact words, picked by the mentor from the comments
+   * the phone read (never reworded, never the commenter's name). Shown as an Instagram-style reply card (viewerComment).
+   */
+  comment?: string;
 };
 
 type Reel = { film?: unknown; time?: unknown; topic?: unknown; format?: unknown; structure?: unknown; seconds?: unknown; trial?: unknown; series?: unknown; why?: unknown; metric?: unknown;
-  first_frame?: unknown; on_screen_text?: unknown; inspiration?: unknown; inspired_by?: unknown };
+  first_frame?: unknown; on_screen_text?: unknown; inspiration?: unknown; inspired_by?: unknown; comment?: unknown };
 
 const text = (value: unknown, max: number) => {
   const clean = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -57,6 +62,7 @@ export function mentorCard(reel: Reel, day: unknown, plan: unknown): MentorCard 
     seconds: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : undefined, trial: reel.trial === true ? true : undefined,
     film: reel.film === true || FILM_FORMAT.test(typeof reel.format === 'string' ? reel.format : '') ? true : undefined,
     why: text(reel.why, 400), metric: text(reel.metric, 80), firstFrame: text(reel.first_frame, 240), onScreenText: text(reel.on_screen_text, 160),
+    comment: text(reel.comment, 300),
   };
   // the mentor app describes the adapted reel as "@creator's reel, 5.2x their usual plays, 31 s. Hook: ..."
   const from = typeof reel.inspiration === 'string' ? reel.inspiration.match(/^@([\w.]{1,40})'s reel(?:, ([\d.]+)x)?/) : null;

@@ -509,8 +509,17 @@ async function generateWithAnthropic(options: {
   // finish in time (or answers with an error or a refusal) run the normal way below.
   const batchUntil = usageContext().batchUntil ?? 0;
   if (!withWeb && batchUntil - Date.now() > BATCH_MIN_LEFT_MS) {
-    const batched = await runViaBatch(client, { model: options.model, max_tokens: 32000, output_config: { effort, format: { type: 'json_schema', schema: options.schema } }, messages: [{ role: 'user', content }] },
-      Math.min(Date.now() + BATCH_WAIT_MS, batchUntil), options.signal).catch((error) => { if (options.signal?.aborted) throw error; console.warn(`[claude batch] ${options.choice.step ?? 'text'}: ${error instanceof Error ? error.message.slice(0, 160) : error}; runs now instead`); return null; });
+    const viaBatch = (strict: boolean) => runViaBatch(client, { model: options.model, max_tokens: 32000, output_config: strict ? { effort, format: { type: 'json_schema', schema: options.schema } } : { effort }, messages: [{ role: 'user', content }] },
+      Math.min(Date.now() + BATCH_WAIT_MS, batchUntil), options.signal);
+    // A schema strict outputs refuses: the same batch again without the strict format (the prompt carries the schema).
+    const batched = await viaBatch(!looseSchemas.has(schemaKey(options.schema))).catch(async (error) => {
+      if (options.signal?.aborted) throw error;
+      if (error instanceof BatchRejected && /schema|grammar|format/i.test(error.message)) {
+        looseSchemas.add(schemaKey(options.schema));
+        return viaBatch(false).catch((again) => { if (options.signal?.aborted) throw again; console.warn(`[claude batch] ${options.choice.step ?? 'text'}: ${again instanceof Error ? again.message.slice(0, 160) : again}; runs now instead`); return null; });
+      }
+      console.warn(`[claude batch] ${options.choice.step ?? 'text'}: ${error instanceof Error ? error.message.slice(0, 160) : error}; runs now instead`); return null;
+    });
     if (batched) result = { message: batched, totals: { input: batched.usage.input_tokens, output: batched.usage.output_tokens, cacheRead: batched.usage.cache_read_input_tokens ?? 0, cacheWrite: batched.usage.cache_creation_input_tokens ?? 0 }, batch: true };
   }
   if (result) { /* answered by the batch */ }
@@ -536,12 +545,17 @@ async function generateWithAnthropic(options: {
   return parsed;
 }
 
+/** Schemas the Batch API refused in strict mode: sent without the strict format from then on (until a restart). */
+const looseSchemas = new Set<string>();
+const schemaKey = (schema: unknown) => JSON.stringify(schema ?? null).slice(0, 4000);
 /* ---------- Batch API for reels made overnight (owner, 2026-12-15): same model and settings, half the price ---------- */
 /** How long one call waits for its batch before it runs the normal way (batches usually finish in minutes). */
 export const BATCH_WAIT_MS = 45 * 60_000;
 /** Too close to the reel's deadline: no batch. */
 export const BATCH_MIN_LEFT_MS = 10 * 60_000;
 export const BATCH_POLL_MS = 20_000;
+/** A batch request Anthropic refused as invalid (e.g. a JSON-schema feature strict outputs does not support). */
+export class BatchRejected extends Error {}
 type BatchClient = Pick<Anthropic['beta']['messages']['batches'], 'create' | 'retrieve' | 'cancel' | 'results'>;
 /**
  * One request as a one-item Message Batch: waits until it ends or `deadline` (then cancels it). Returns the message, or
@@ -561,6 +575,10 @@ export async function runViaBatch(client: { beta: { messages: { batches: BatchCl
     }
   } catch (error) { await batches.cancel(batch.id).catch(() => undefined); throw error; }
   for await (const item of await batches.results(batch.id)) {
+    // The request itself was refused (owner, 2026-12-15: every overnight batch failed on the strict JSON schema): the
+    // caller can send it again without the strict format, as the normal request already does.
+    if (item.result.type === 'errored' && (item.result.error as { error?: { type?: string } } | undefined)?.error?.type === 'invalid_request_error')
+      throw new BatchRejected(String((item.result.error as { error?: { message?: string } }).error?.message ?? 'invalid request'));
     if (item.result.type !== 'succeeded') { console.warn(`[claude batch] ${batch.id}: ${item.result.type}${item.result.type === 'errored' ? ` (${JSON.stringify(item.result.error).slice(0, 160)})` : ''}; runs now instead`); return null; }
     const message = item.result.message;
     if (message.stop_reason === 'refusal' || message.stop_reason === 'max_tokens') return null; // the normal request has the model fallbacks

@@ -90,7 +90,9 @@ export function mentorTokenMatches(expected: string, given: unknown): boolean {
 export type MentorReel = { hook?: string; topic?: string; format?: string; structure?: string; seconds?: number; trial?: boolean; metric?: string; why?: string; inspiration?: string;
   first_frame?: string; on_screen_text?: string; cover?: string; series?: string; compliance?: string; inspired_by?: string;
   /** For a trial: the ONE variable it tests ("Length: 15 s vs the ~50 s trials"). */
-  test?: string };
+  test?: string;
+  /** A real viewer comment, word for word (mentor-card.ts MentorCard.comment). */
+  comment?: string };
 export function mentorConcept(reel: MentorReel): string {
   const line = (label: string, value?: string) => (value?.trim() ? `${label}: ${value.trim()}` : '');
   return [
@@ -101,6 +103,8 @@ export function mentorConcept(reel: MentorReel): string {
     /\b(chart|diagram|list|table|card|grid|infographic|labels?)\b/i.test(`${reel.structure ?? ''} ${reel.format ?? ''}`) ? 'The structure names a chart, list or diagram: that picture will be made and kept on screen, so the words point at it ("ഈ chart-ൽ…") and it may carry part of the answer; the script still delivers everything line 1 promises.' : '',
     reel.trial ? 'It goes out as a trial reel (shown to non-followers first), so it must work for people who do not know the account.' : '',
     line('This trial tests', reel.test),
+    // Owner, 2026-12-15: a real comment is shown as a reply card in the first seconds; the words answer it, never reword it.
+    reel.comment?.trim() ? `A REAL VIEWER COMMENT this reel answers (shown on screen as an Instagram reply card in the first 3 seconds, exactly as written): "${reel.comment.trim()}". Line 1 reacts to it ("You asked…" in your own words); never quote it differently, never name or describe who wrote it.` : '',
     // Owner, 2026-12-15: understanding first; the planned length may stretch (lengthRange in stick-narration.ts).
     reel.seconds ? `Planned length: about ${reel.seconds} seconds. Aim for it; understanding comes first, so it may run a little longer when the promise needs it (the exact limit is given below).` : '',
     line('It should improve', reel.metric), line('Why this reel', reel.why),

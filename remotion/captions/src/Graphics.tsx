@@ -36,7 +36,7 @@ export const SMILE_CRAFT: BrandTheme = {
 };
 
 export type GraphicKind = 'headline' | 'mythfact' | 'counter' | 'checklist' | 'split' | 'comment' | 'punch' | 'watermark'
-  | 'kinetic' | 'bars' | 'bubble' | 'icons' | 'focus' | 'statement' | 'steps';
+  | 'kinetic' | 'bars' | 'bubble' | 'icons' | 'focus' | 'statement' | 'steps' | 'viewer';
 export type GraphicProps = {
   kind: GraphicKind; t: number; theme?: BrandTheme;
   tag?: string; lines?: string[]; ribbon?: string; emoji?: string;
@@ -375,6 +375,31 @@ function Bubble({ t, theme, words = [], wordAt, strong = -1 }: GraphicProps & { 
   );
 }
 
+/**
+ * A real viewer comment as Instagram's "reply to comment" card (owner, 2026-12-15, mock-up approved): white card, plain
+ * avatar, a neutral label and the comment's exact words. NEVER the commenter's name or photo. Pops in, holds, slides up.
+ */
+function ViewerComment({ t, text = '', label = "Reply to a viewer's comment" }: GraphicProps & { theme: BrandTheme }) {
+  const s = pop(t, 0, { damping: 12, stiffness: 220, mass: 0.6 });
+  const size = text.length > 90 ? 44 : text.length > 50 ? 50 : 56;
+  return (
+    <div style={{ position: 'absolute', top: 250, left: 70, right: 130, transform: `scale(${(0.6 + 0.4 * s).toFixed(3)}) rotate(-1.5deg)`, transformOrigin: '20% 100%', opacity: Math.min(1, s * 2),
+      fontFamily: "'VC Jakarta', 'VC Anek', sans-serif" }}>
+      <div style={{ position: 'relative', background: '#FFFFFF', borderRadius: 44, padding: '30px 36px 34px', boxShadow: '0 26px 70px rgba(0,0,0,.32)' }}>
+        <svg width={40} height={40} viewBox="0 0 24 24" fill="none" stroke="#737373" strokeWidth={2} style={{ position: 'absolute', right: 30, top: 30 }}>
+          <path d="M12 21s-7-4.4-9.3-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.3 6C19 16.6 12 21 12 21z" />
+        </svg>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginBottom: 14 }}>
+          <svg width={66} height={66} viewBox="0 0 66 66"><circle cx={33} cy={33} r={33} fill="#DFE3E8" /><circle cx={33} cy={26} r={12} fill="#AAB2BD" /><path d="M11 58c4-12 13-17 22-17s18 5 22 17" fill="#AAB2BD" /></svg>
+          <div style={{ fontSize: 32, fontWeight: 600, color: '#737373' }}>{label}</div>
+        </div>
+        <div style={{ fontSize: size, fontWeight: 700, color: '#111111', lineHeight: 1.28, paddingRight: 30 }}>{text}</div>
+        <div style={{ position: 'absolute', left: 76, bottom: -20, width: 44, height: 44, background: '#FFFFFF', transform: 'rotate(45deg)', borderRadius: 8 }} />
+      </div>
+    </div>
+  );
+}
+
 /** App-style tiles that pop in one by one, then get a cross (old way) or a tick (new way). Top zone. */
 function Icons({ t, theme, title = '', icons = [] }: GraphicProps & { theme: BrandTheme }) {
   return (
@@ -470,6 +495,7 @@ function Graphic(p: GraphicProps & { theme: BrandTheme }) {
     case 'focus': return <Focus {...p} />;
     case 'statement': return <Statement {...p} />;
     case 'steps': return <Steps {...p} />;
+    case 'viewer': return <ViewerComment {...p} />;
     default: return <Split {...p} />;
   }
 }

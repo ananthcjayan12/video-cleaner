@@ -59,7 +59,7 @@ export type ReelMotionPlan = {
 };
 
 /** A timed graphic on the edited reel; mirrors ReelGraphic in Graphics.tsx (props are the template's props). */
-export type ReelGraphic = { kind: 'headline' | 'mythfact' | 'counter' | 'checklist' | 'comment' | 'punch' | 'split' | 'watermark' | (typeof HYBRID_KINDS)[number]; start: number; end: number; [prop: string]: unknown };
+export type ReelGraphic = { kind: 'headline' | 'mythfact' | 'counter' | 'checklist' | 'comment' | 'punch' | 'split' | 'watermark' | 'viewer' | (typeof HYBRID_KINDS)[number]; start: number; end: number; [prop: string]: unknown };
 export type TimedMotion = { graphics: ReelGraphic[]; kicks: number[]; /** Spans with no glass captions (stick scenes keep their own, kinetic/statement text replaces them). */ noCaptions?: Array<[number, number]>; sounds: ReelSoundCue[]; transitions: Record<string, BrollTransition>; /** The caricature end screen over her closing follow/subscribe line (clip id; '' = the clinic's default clip). */ mascot?: { id: string; start: number; end: number } };
 /** Extra things a clinic can have in its reels (offered to the planner): free PDFs and mascot clips. */
 export type MotionExtras = { freebies?: Array<{ keyword: string; title: string; about: string }>; mascots?: Array<{ id: string; useWhen: string }> };
@@ -280,6 +280,7 @@ export function animatedFor(graphic: ReelGraphic) {
     case 'watermark': return 0.35;
     case 'punch': return 0.6;
     case 'headline': return 0.9;
+    case 'viewer': return 0.6;
     case 'split': return 0.9;
     case 'counter': return 1.3;
     case 'mythfact': return Number(graphic.factAt ?? 1.2) + 0.6;
@@ -332,7 +333,9 @@ const PUNCH_HOLD = 1.6;
  * a B-roll picture, crowd another graphic at the top of the frame or run off the end is dropped here, so a sloppy
  * plan stays tidy. `broll` is the placed B-roll (edited times).
  */
-export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditRange[], broll: Array<{ id: string; start: number; end: number; image?: string; video?: string }>, duration: number, options: { watermark?: boolean; hybrid?: HybridVisual[] } = {}): TimedMotion {
+export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditRange[], broll: Array<{ id: string; start: number; end: number; image?: string; video?: string }>, duration: number, options: { watermark?: boolean; hybrid?: HybridVisual[];
+  /** A real viewer comment the reel answers (owner, 2026-12-15): its reply card opens the reel instead of the hook headline. */
+  viewerComment?: string } = {}): TimedMotion {
   const index = new Map(words.map((word, i) => [word.id, i]));
   const at = (wordId: string) => { const i = index.get(wordId); return i === undefined ? undefined : editedTime(words, ranges, i); };
   const transitions: Record<string, BrollTransition> = {};
@@ -367,7 +370,11 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     const planned = plan.transitions.find((t) => t.sceneId === scene.id);
     if (planned?.kind === 'split' && scene.image) graphics.push({ kind: 'split', start: scene.start, end: scene.end, title: planned.title ?? '', pictureFile: scene.image });
   }
-  if (plan.hook) {
+  const viewer = options.viewerComment?.replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (viewer && duration > 2) {
+    // The comment is the proof and the hook: it shows over whatever opens the reel (picture, face), 0.1 s to ~3.6 s.
+    place({ kind: 'viewer', start: 0.1, end: Math.min(3.6, duration - 1), text: viewer }); sound(0.1, 'ui-pop-sound', 1);
+  } else if (plan.hook) {
     const end = Math.min(3.0, nextPicture(0) - 0.1, duration - 1);
     if (end >= 1.4) { place({ kind: 'headline', start: 0.1, end, tag: plan.hook.tag, lines: [plan.hook.line], ribbon: plan.hook.ribbon, emoji: plan.hook.emoji }); sound(0.1, plan.hook.sfx, 1); }
   }
@@ -505,6 +512,8 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     }
     spaced.push(cue);
   }
+  // The comment card's pop is the reel's first sound: nothing else in the 0.45 s around it.
+  if (viewer && duration > 2) { for (let i = spaced.length - 1; i >= 0; i--) if (Math.abs(spaced[i].at - 0.1) < 0.45) spaced.splice(i, 1); spaced.unshift({ at: 0.1, sfx: 'ui-pop-sound', gainScale: 1 }); }
   for (const g of graphics) { g.start = Math.round(g.start * 1000) / 1000; g.end = Math.round(g.end * 1000) / 1000; }
   // Kinetic words and statement lines replace the captions while shown (camera reels too); stick scenes keep their own,
   // and split face beats have their subtitle drawn inside the face panel (hybrid_base.py, owner 2026-12-09).
