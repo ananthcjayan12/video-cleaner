@@ -160,3 +160,24 @@ test('approved reel: keeps its slot in the queue and moves on like the others', 
   const moves = requeue(items, ['09:00', '13:00', '19:00'], at('2026-12-14T18:00:00Z'), false);
   assert.deepEqual(moves.map((m) => `${m.id} ${m.time}`), ['mentor-approved 13:00', 'mentor-script 19:00']);
 });
+
+test('overnight making: 10 pm to 6 am India time, for slots 2-32 hours away; batches stop at 6:30 am', async () => {
+  const { isNight, nightCandidate, nightBatchUntil, nightSummary } = await import('./mentor-autopilot.js');
+  const ist = (s: string) => new Date(`${s}+05:30`);
+  assert.equal(isNight(ist('2026-12-15T21:59:00')), false);
+  assert.equal(isNight(ist('2026-12-15T22:00:00')), true);
+  assert.equal(isNight(ist('2026-12-16T05:59:00')), true);
+  assert.equal(isNight(ist('2026-12-16T06:00:00')), false);
+  const night = ist('2026-12-15T23:00:00');
+  assert.equal(nightCandidate(ist('2026-12-16T09:00:00'), night), true); // tomorrow 9 am
+  assert.equal(nightCandidate(ist('2026-12-16T19:00:00'), night), true); // tomorrow 7 pm
+  assert.equal(nightCandidate(ist('2026-12-17T09:00:00'), night), false); // the day after: next night
+  assert.equal(nightCandidate(ist('2026-12-16T00:30:00'), night), false); // too soon: the normal way
+  assert.equal(nightCandidate(ist('2026-12-16T09:00:00'), ist('2026-12-15T15:00:00')), false); // daytime
+  assert.equal(nightBatchUntil(ist('2026-12-16T19:00:00'), night), ist('2026-12-16T06:30:00').getTime());
+  assert.equal(nightBatchUntil(ist('2026-12-16T19:00:00'), ist('2026-12-16T02:00:00')), ist('2026-12-16T06:30:00').getTime());
+  assert.equal(nightBatchUntil(ist('2026-12-16T07:00:00'), night), ist('2026-12-16T05:00:00').getTime()); // 2 h before an early slot
+  assert.deepEqual(nightSummary([{ title: 'Gum care', time: '19:00', state: 'held' }, { title: 'Braces', time: '09:00', state: 'held' }, { title: 'X', time: '13:00', state: 'failed' }]),
+    { title: "Today's 2 reels are ready", body: '9 am Braces, 7 pm Gum care. 1 needs you: open Needs you.' });
+  assert.equal(nightSummary([{ title: 'A', time: '09:00', state: 'making' }]), null);
+});

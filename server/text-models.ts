@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { isLimitError, reportStep } from './pipelines.js';
-import { assertTextEngineAllowed, estimateTokens, recordUsage } from './usage.js';
+import { assertTextEngineAllowed, estimateTokens, recordUsage, usageContext } from './usage.js';
 
 export type TextProvider = 'codex-cli' | 'claude-cli' | 'agy-cli' | 'gemini' | 'openai' | 'anthropic';
 export const TEXT_PROVIDERS: TextProvider[] = ['codex-cli', 'claude-cli', 'agy-cli', 'gemini', 'openai', 'anthropic'];
@@ -499,13 +499,22 @@ async function generateWithAnthropic(options: {
       totals.input += message.usage.input_tokens; totals.output += message.usage.output_tokens;
       totals.cacheRead += message.usage.cache_read_input_tokens ?? 0; totals.cacheWrite += message.usage.cache_creation_input_tokens ?? 0;
       // A long web lookup can pause the turn; send it back as-is to let Claude carry on.
-      if (message.stop_reason !== 'pause_turn' || turn >= 4) return { message, totals };
+      if (message.stop_reason !== 'pause_turn' || turn >= 4) return { message, totals } as { message: Anthropic.Beta.BetaMessage; totals: typeof totals; batch?: true };
       messages.push({ role: 'assistant', content: message.content as Anthropic.Beta.BetaContentBlockParam[] });
     }
   };
-  let result: Awaited<ReturnType<typeof request>>;
+  let result: Awaited<ReturnType<typeof request>> | null = null;
   let withWeb = Boolean(options.web);
-  try { result = await request(true, withWeb); }
+  // Made overnight: the same request through the Batch API (half price). Web lookups and anything the batch does not
+  // finish in time (or answers with an error or a refusal) run the normal way below.
+  const batchUntil = usageContext().batchUntil ?? 0;
+  if (!withWeb && batchUntil - Date.now() > BATCH_MIN_LEFT_MS) {
+    const batched = await runViaBatch(client, { model: options.model, max_tokens: 32000, output_config: { effort, format: { type: 'json_schema', schema: options.schema } }, messages: [{ role: 'user', content }] },
+      Math.min(Date.now() + BATCH_WAIT_MS, batchUntil), options.signal).catch((error) => { if (options.signal?.aborted) throw error; console.warn(`[claude batch] ${options.choice.step ?? 'text'}: ${error instanceof Error ? error.message.slice(0, 160) : error}; runs now instead`); return null; });
+    if (batched) result = { message: batched, totals: { input: batched.usage.input_tokens, output: batched.usage.output_tokens, cacheRead: batched.usage.cache_read_input_tokens ?? 0, cacheWrite: batched.usage.cache_creation_input_tokens ?? 0 }, batch: true };
+  }
+  if (result) { /* answered by the batch */ }
+  else try { result = await request(true, withWeb); }
   catch (error) {
     if (!(error instanceof Anthropic.BadRequestError)) throw error;
     // Some task schemas use JSON-schema features structured outputs does not accept, or do not mix with the web tools;
@@ -515,8 +524,8 @@ async function generateWithAnthropic(options: {
       catch (second) { if (!withWeb || !(second instanceof Anthropic.BadRequestError)) throw second; withWeb = false; result = await request(false, false); }
     } else throw error;
   }
-  const { message, totals } = result;
-  await recordUsage({ kind: 'text', provider: 'anthropic', model: message.model || options.model, inputTokens: totals.input, outputTokens: totals.output, cacheReadTokens: totals.cacheRead, cacheWriteTokens: totals.cacheWrite });
+  const { message, totals } = result!;
+  await recordUsage({ kind: 'text', provider: 'anthropic', model: message.model || options.model, inputTokens: totals.input, outputTokens: totals.output, cacheReadTokens: totals.cacheRead, cacheWriteTokens: totals.cacheWrite, ...('batch' in result! ? { batch: true } : {}) });
   if (message.stop_reason === 'refusal') throw new Error('Claude declined this request. Edit the transcript or notes and try again.');
   if (message.stop_reason === 'max_tokens') throw new Error('Claude ran out of room before finishing the answer.');
   // With web tools the answer can follow search results; the JSON is in the last text blocks.
@@ -525,4 +534,37 @@ async function generateWithAnthropic(options: {
   try { parsed = parseModelJson(texts.join('')); } catch (error) { if (texts.length < 2) throw error; parsed = parseModelJson(texts[texts.length - 1]); }
   await fs.writeFile(path.join(options.workDir, options.outputName + '.json'), JSON.stringify(parsed, null, 2));
   return parsed;
+}
+
+/* ---------- Batch API for reels made overnight (owner, 2026-12-15): same model and settings, half the price ---------- */
+/** How long one call waits for its batch before it runs the normal way (batches usually finish in minutes). */
+export const BATCH_WAIT_MS = 45 * 60_000;
+/** Too close to the reel's deadline: no batch. */
+export const BATCH_MIN_LEFT_MS = 10 * 60_000;
+export const BATCH_POLL_MS = 20_000;
+type BatchClient = Pick<Anthropic['beta']['messages']['batches'], 'create' | 'retrieve' | 'cancel' | 'results'>;
+/**
+ * One request as a one-item Message Batch: waits until it ends or `deadline` (then cancels it). Returns the message, or
+ * null when it did not succeed in time, errored, expired or was refused (the caller then makes the normal request).
+ */
+export async function runViaBatch(client: { beta: { messages: { batches: BatchClient } } }, params: Anthropic.Beta.Messages.BatchCreateParams.Request['params'], deadline: number,
+  signal?: AbortSignal, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<Anthropic.Beta.BetaMessage | null> {
+  const batches = client.beta.messages.batches;
+  const batch = await batches.create({ requests: [{ custom_id: 'one', params }] }, { signal });
+  let status = batch.processing_status;
+  try {
+    while (status !== 'ended') {
+      if (signal?.aborted) throw signal.reason ?? new Error('Stopped');
+      if (Date.now() >= deadline) { await batches.cancel(batch.id).catch(() => undefined); console.warn(`[claude batch] ${batch.id}: not done in time; runs now instead`); return null; }
+      await wait(Math.min(BATCH_POLL_MS, Math.max(1000, deadline - Date.now())));
+      status = (await batches.retrieve(batch.id)).processing_status;
+    }
+  } catch (error) { await batches.cancel(batch.id).catch(() => undefined); throw error; }
+  for await (const item of await batches.results(batch.id)) {
+    if (item.result.type !== 'succeeded') { console.warn(`[claude batch] ${batch.id}: ${item.result.type}${item.result.type === 'errored' ? ` (${JSON.stringify(item.result.error).slice(0, 160)})` : ''}; runs now instead`); return null; }
+    const message = item.result.message;
+    if (message.stop_reason === 'refusal' || message.stop_reason === 'max_tokens') return null; // the normal request has the model fallbacks
+    return message;
+  }
+  return null;
 }

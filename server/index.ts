@@ -19,7 +19,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRuleList, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { APPROVED_TRIES, approvedStartAt, approvedStep, autoReelRequest, canRemake, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
+import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
@@ -2800,7 +2800,8 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
   // Stop really stops: the programs this run starts end when it is stopped (server/child-stop.ts).
   const abort = new AbortController(); reelAborts.get(project.id)?.abort(); reelAborts.set(project.id, abort);
   // The reel lane of the shared CPU queue, oldest reel first (server/governor.ts).
-  void runWithUsage(context, () => stoppable(abort.signal, () => workLane('reel', () => runAutoReel(project, job), { rank: job.startedAt || Date.now(), label: project.name })))
+  // Made overnight: its Claude API calls go through the Batch API until job.options.batchUntil (half price).
+  void runWithUsage({ ...context, ...(job.options.batchUntil ? { batchUntil: job.options.batchUntil } : {}) }, () => stoppable(abort.signal, () => workLane('reel', () => runAutoReel(project, job), { rank: job.startedAt || Date.now(), label: project.name })))
     .then(() => { job.state = job.stopRequested ? 'stopped' : 'completed'; if (job.stopRequested) job.error = 'Stopped'; })
     .catch((error) => { job.state = job.stopRequested ? 'stopped' : 'failed'; job.error = job.stopRequested ? 'Stopped' : error instanceof Error ? error.message : String(error); })
     .finally(async () => {
@@ -4652,40 +4653,41 @@ async function approvedBack(record: AutopilotRecord, why: string) {
  * script. `by`: the autopilot (before its slot) or a person's "Make it". Returns the reel, or null while the voice is
  * still being made.
  */
-async function startApprovedReel(record: AutopilotRecord, by: 'autopilot' | 'person'): Promise<string | null> {
+async function startApprovedReel(record: AutopilotRecord, by: 'autopilot' | 'person', batchUntil?: number): Promise<string | null> {
   const ctx = await shareStudio(record.account, 'admin'); if (!ctx) throw new Error(`No PractiReel account "${record.account}".`);
   const studio = await loadStudioSettings(ctx.account); const settings = await resolvedSettings();
-  const request = record.reelRequest ?? { ...autoReelRequest(record.title, studio.hybridStyle === 'photo'), media: record.script?.media ?? [] };
+  const request = { ...(record.reelRequest ?? { ...autoReelRequest(record.title, studio.hybridStyle === 'photo'), media: record.script?.media ?? [] }), ...(batchUntil ? { batchUntil } : {}) };
   const voice = record.narrationId ? narrationJobs.get(record.narrationId) ?? await voiceFromDisk(record.narrationId, ctx.dir) : undefined;
   if (voice?.state === 'running' && Date.now() - voice.startedAt < 20 * 60_000) return null; // the voice is still being made
   const started = new Date().toISOString();
   return runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel }, async () => {
     if (voice?.state === 'ready' && voice.uploadId) {
       const projectId = await startHybridReel(ctx, { ...request, narrationId: voice.id, title: record.title }, true);
-      await saveAutopilot({ ...record, state: 'making', projectId, startedAt: started, error: undefined });
-      console.log(`[autopilot] ${record.id} (${record.account}): ${by === 'person' ? 'Make it' : 'approved reel not started, making it'} from its voice: "${record.title}" (${projectId})`);
+      await saveAutopilot({ ...record, state: 'making', projectId, startedAt: started, error: undefined, ...(batchUntil ? { night: true } : {}) });
+      console.log(`[autopilot] ${record.id} (${record.account}): ${by === 'person' ? 'Make it' : batchUntil ? 'made overnight' : 'approved reel not started, making it'} from its voice: "${record.title}" (${projectId})`);
       return projectId;
     }
     if (!record.script?.lines.length) throw new Error('Its voice is gone and its script was not kept.');
     const job = await startNarration(ctx, { script: { title: record.title, lines: record.script.lines }, myVoice: true, then: { ...request, title: record.title }, instruction: record.script.instruction }, true);
-    await saveAutopilot({ ...record, state: 'making', narrationId: job.id, projectId: undefined, startedAt: started, error: undefined });
-    console.log(`[autopilot] ${record.id} (${record.account}): ${by === 'person' ? 'Make it' : 'approved reel not started'}: voice and reel again from its script`);
+    await saveAutopilot({ ...record, state: 'making', narrationId: job.id, projectId: undefined, startedAt: started, error: undefined, ...(batchUntil ? { night: true } : {}) });
+    console.log(`[autopilot] ${record.id} (${record.account}): ${by === 'person' ? 'Make it' : batchUntil ? 'made overnight' : 'approved reel not started'}: voice and reel again from its script`);
     return job.id;
   });
 }
-async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record: AutopilotRecord) {
+async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record: AutopilotRecord, batchUntil?: number) {
   const account = item.account ?? PERSONAL_WORKSPACE.id;
   try {
     const ctx = await shareStudio(account, 'admin'); if (!ctx) throw new Error(`No PractiReel account "${account}".`);
     const studio = await loadStudioSettings(ctx.account); const settings = await resolvedSettings();
     const job = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel },
       () => startNarration(ctx, { script: { title: item.title, lines: item.lines }, myVoice: true,
-        then: { ...autoReelRequest(item.title, studio.hybridStyle === 'photo'), media: (item.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })) } }, true, item));
+        then: { ...autoReelRequest(item.title, studio.hybridStyle === 'photo'), media: (item.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), ...(batchUntil ? { batchUntil } : {}) } }, true, item));
     await saveAutopilot({ ...record, state: 'making', startedAt: new Date().toISOString(), narrationId: job.id, rulesVersion: item.rulesVersion ?? 0, rewriting: undefined });
-    console.log(`[autopilot] ${item.id} (${account}): making "${item.title}"`);
+    console.log(`[autopilot] ${item.id} (${account}): ${record.night ? 'making overnight' : 'making'} "${item.title}"`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (record.previous) return void await restorePrevious(record, message);
+    if (record.night) return void await nightBack(record, message);
     await saveAutopilot({ ...record, state: 'failed', error: message });
     void notify(account, { title: 'The automatic reel did not start', body: `${item.title}: ${message}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${item.id}` });
   }
@@ -4694,6 +4696,7 @@ async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record:
 async function autopilotFollow(record: AutopilotRecord) {
   const fail = async (error: string) => {
     if (record.previous) return restorePrevious(record, error); // made again with new rules: the earlier reel keeps the slot
+    if (record.night && record.early) return nightBack(record, error); // still being made overnight: quietly in "Needs you" (7 am summary)
     await saveAutopilot({ ...record, state: 'failed', error });
     void notify(record.account, { title: record.approved ? 'Your reel failed' : 'The automatic reel failed', body: `${record.title}: ${error}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${record.id}` });
   };
@@ -4715,10 +4718,15 @@ async function autopilotFollow(record: AutopilotRecord) {
     if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
     if (record.previous && (await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) return fail('an AI face could not be made');
     const slotAt = postMoment(record);
+    // Made overnight with a face moment that became a picture: it waits in "Needs you" (said in the 7 am summary).
+    if (record.night && record.early && (await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) {
+      await saveAutopilot({ ...record, state: 'skipped', early: undefined, error: 'an AI face could not be made, so a picture shows there' });
+      return;
+    }
     // made again with new rules, or approved and made, before its slot: it waits for its slot like any made reel
     if (record.early || (record.approved && slotAt && slotAt.getTime() > Date.now())) {
       await saveAutopilot({ ...record, state: 'held', early: undefined, previous: undefined, startedAt: undefined, error: undefined });
-      console.log(`[autopilot] ${record.id}: made again with new rules; waits for ${record.day} ${record.time}`);
+      console.log(`[autopilot] ${record.id}: ${record.night ? 'made overnight' : 'made again with new rules'}; waits for ${record.day} ${record.time}`);
       return;
     }
     if ((await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) { // a face moment became a picture: the owner looks first
@@ -5046,6 +5054,51 @@ async function filmReminders(scripts: Awaited<ReturnType<typeof loadReadyMentorS
 }
 
 let autopilotRunning = false;
+// ---- Overnight making (server/mentor-autopilot.ts isNight, owner 2026-12-15): 10 pm-6 am India time the next day's
+// mentor reels are made a few at a time (Claude on the Batch API, faces on one warm GPU) and wait "held" for their slot.
+/** A reel made overnight that failed: it waits in "Needs you" quietly; the 7 am summary says so. */
+async function nightBack(record: AutopilotRecord, why: string) {
+  console.warn(`[night] ${record.id} (${record.account}): "${record.title}" failed overnight: ${why}`);
+  await saveAutopilot({ ...record, state: 'failed', error: why, early: undefined });
+}
+async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
+  const now = new Date(); if (!isNight(now)) return;
+  const free = NIGHT_PARALLEL - [...records.values()].filter((r) => r.night && r.state === 'making').length;
+  if (free <= 0) return;
+  const picks: Array<{ at: Date; title: string; start: () => Promise<unknown> }> = [];
+  for (const item of scripts) {
+    const account = item.account ?? PERSONAL_WORKSPACE.id; const at = postMoment(item.mentor);
+    if (!at || !nightCandidate(at, now) || records.has(item.id) || item.mentor.asked || filmsIt(item.mentor) || reelTitled(account, item.title)) continue;
+    // never by itself (as at its slot): a stick skit, missing proof, a script that does not keep its promise; or being rewritten
+    if (!item.myFace || item.proofMissing || item.promiseWarning || rewriteWait(item.rewriting, at, now)) continue;
+    const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
+    picks.push({ at, title: item.title, start: () => autopilotMake(item, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, night: true, updatedAt: '' }, nightBatchUntil(at, now)) });
+  }
+  for (const record of records.values()) { // approved by a person, reel not started yet
+    const at = postMoment(record);
+    if (record.state !== 'approved' || record.tries || !at || !nightCandidate(at, now)) continue;
+    if (now.getTime() - Date.parse(record.approved?.at ?? record.updatedAt ?? '') < APPROVED_GRACE_MS) continue;
+    if (await reelForRecord(record)) continue; // the tick follows it
+    picks.push({ at, title: record.title, start: () => startApprovedReel(record, 'autopilot', nightBatchUntil(at, now)).catch((error) => approvedBack(record, error instanceof Error ? error.message : String(error))) });
+  }
+  for (const pick of picks.sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, free)) await pick.start();
+}
+/** 7 am India time: one notification per account about the reels made overnight for today. */
+const nightSummaryFile = () => path.join(studioDir(), 'night-summary.json');
+async function morningSummary(records: Map<string, AutopilotRecord>) {
+  const { day, time } = indiaSlot(new Date());
+  if (time < NIGHT_SUMMARY_AT || time >= '12:00') return;
+  const sent = await fs.readFile(nightSummaryFile(), 'utf8').then((text) => JSON.parse(text) as Record<string, string>, () => ({} as Record<string, string>));
+  const today = [...records.values()].filter((r) => r.night && r.day === day);
+  let changed = false;
+  for (const account of new Set(today.map((r) => r.account))) {
+    if (sent[account] === day) continue;
+    const summary = nightSummary(today.filter((r) => r.account === account));
+    sent[account] = day; changed = true;
+    if (summary) void notify(account, { ...summary, url: '/#home', tag: `night-${day}` });
+  }
+  if (changed) { await fs.mkdir(studioDir(), { recursive: true }); await fs.writeFile(nightSummaryFile(), JSON.stringify(sent, null, 1)); }
+}
 async function autopilotTick() {
   if (autopilotRunning) return; autopilotRunning = true;
   try {
@@ -5079,6 +5132,8 @@ async function autopilotTick() {
         if (started) void notify(record.account, { title: `Your ${clockLabel(record.time)} reel is being made`, body: `${record.title}: the voice was ready but the reel had not started, so PractiReel is making it now. It goes out ${clockLabel(record.time)}.`.slice(0, 180), url: '/#home', tag: `autopilot-${record.id}` });
       } catch (error) { await approvedBack(record, error instanceof Error ? error.message : String(error)); }
     }
+    if (!paused) await nightMaker(scripts, records).catch((error) => console.error('[night]', error));
+    await morningSummary(records).catch((error) => console.error('[night] summary', error));
     for (const item of paused ? [] : scripts) { // paused: nothing is announced or made; the queue moved what was due
       const account = item.account ?? PERSONAL_WORKSPACE.id;
       if (reelTitled(account, item.title)) continue; // the owner made it
@@ -6414,6 +6469,7 @@ async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): P
     targetDurationSec: undefined, imageProvider: 'chatgpt', broll: false, captions: true, review: false, thumbnail: false, postCaption: true,
     renderOn: admin && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : 'hub', hybrid,
     guide: req.body?.guide === true ? true : req.body?.guide === false ? false : 'auto', // "Also make a PDF guide" (server/reel-guide.ts); "auto": when the talk promises one
+    ...(admin && Number(req.body?.batchUntil) > Date.now() ? { batchUntil: Number(req.body.batchUntil) } : {}), // the night maker
   };
   const job = newAutoJob(options); job.profile = context.profile;
   if (voice.reelSpeed) job.builtSpeed = voice.reelSpeed; // voice already at reel speed: no speed-up at the end
@@ -7262,7 +7318,7 @@ const nodeHandlers: Record<string, TaskHandler> = {
     const only = Array.isArray(job.only) ? job.only : [job.only];
     const progress = setInterval(() => { const item = job.stages.find((stage) => only.includes(stage.id) && stage.state === 'running'); if (item?.detail) ctx.update(item.detail); }, 1000);
     try {
-      await runWithUsage(await projectUsageContext(project), () => stoppable(ctx.signal, () => runAutoReel(project, job)));
+      await runWithUsage({ ...await projectUsageContext(project), ...(job.options.batchUntil ? { batchUntil: job.options.batchUntil } : {}) }, () => stoppable(ctx.signal, () => runAutoReel(project, job)));
       throw new Error(`The step "${job.only}" did not run here.`);
     } catch (error) {
       if (!(error instanceof StageHandoff)) throw error;

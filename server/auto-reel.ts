@@ -78,7 +78,9 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
    *  "auto" (owner's and Jithu's reels, 2026-12-05): made when the talk promises a freebie for a comment. */
   guide?: boolean | 'auto';
   /** "How much B-roll" (owner, 2026-12-05): percent of the reel shown as B-roll (her clips first, then pictures), 10-80; unset = about 30%. */
-  brollShare?: number };
+  brollShare?: number;
+  /** Made overnight (owner, 2026-12-15): until this moment (ms) its Claude API calls go through the Batch API at half price. */
+  batchUntil?: number };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = {
   state: 'running' | 'ready' | 'failed'; error?: string;

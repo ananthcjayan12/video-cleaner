@@ -47,6 +47,8 @@ export type AutopilotRecord = {
   rewriting?: string;
   /** Made again with new rules before its slot: once finished it waits as "held" for its slot instead of posting. */
   early?: boolean;
+  /** Made overnight by the night maker: held until its slot; a failure waits in "Needs you" (told in the 7 am summary). */
+  night?: boolean;
   /** The reel it had before it was made again: put back if making it again fails, so the slot is never lost. */
   previous?: { projectId: string; title: string; narrationId?: string; rulesVersion?: number };
 };
@@ -127,6 +129,46 @@ export function approvedStep(record: AutopilotRecord, now: Date): 'wait' | 'make
   if (!at || !start) return 'none';
   if (now.getTime() - at.getTime() > TOO_LATE_MS) return 'late';
   return now.getTime() >= start.getTime() ? 'make' : 'wait';
+}
+/**
+ * Overnight making (owner, 2026-12-15, cost plan): tomorrow's scripts reach PractiReel at 6 pm (the mentor app); from
+ * 10 pm to 6 am India time the night maker makes them, a few at a time, with their Claude steps on the Batch API (half
+ * price) and the face clips back to back on one warm GPU. Each waits "held" for its slot; at 7 am one notification
+ * says today's reels are ready. Anything not started by 6 am is made the normal way at its slot; one that failed waits in
+ * "Needs you" (no notification in the night; the 7 am summary says so).
+ */
+export const NIGHT_START = '22:00';
+export const NIGHT_END = '06:00';
+export const NIGHT_SUMMARY_AT = '07:00';
+/** Reels made at the same time at night (batches overlap; the face clips share the warm GPU). */
+export const NIGHT_PARALLEL = 2;
+/** Only reels whose slot is between 2 and 32 hours away. */
+export const NIGHT_MIN_AHEAD_MS = 2 * 3600_000;
+export const NIGHT_MAX_AHEAD_MS = 32 * 3600_000;
+const istClock = (at: Date) => indiaSlot(at).time;
+/** True between 10 pm and 6 am India time. */
+export const isNight = (now: Date) => { const t = istClock(now); return t >= NIGHT_START || t < NIGHT_END; };
+/** Whether a reel with this slot is made tonight. */
+export function nightCandidate(slot: Date | null, now: Date) {
+  if (!slot || !isNight(now)) return false;
+  const ahead = slot.getTime() - now.getTime();
+  return ahead >= NIGHT_MIN_AHEAD_MS && ahead <= NIGHT_MAX_AHEAD_MS;
+}
+/** Batch calls stop waiting at 6:30 am or 2 hours before the slot, whichever is first: the reel is ready in the morning. */
+export function nightBatchUntil(slot: Date, now: Date): number {
+  const { day, time } = indiaSlot(now);
+  const morningDay = time >= NIGHT_START ? indiaSlot(new Date(now.getTime() + 86400_000)).day : day;
+  return Math.min(Date.parse(`${morningDay}T06:30:00+05:30`), slot.getTime() - 2 * 3600_000);
+}
+/** "Today's 3 reels are ready" (7 am), with what needs a look. */
+export function nightSummary(records: Array<Pick<AutopilotRecord, 'title' | 'time' | 'state'>>) {
+  const ready = records.filter((r) => r.state === 'held').sort((a, b) => a.time.localeCompare(b.time));
+  const look = records.filter((r) => r.state === 'skipped' || r.state === 'failed');
+  if (!ready.length && !look.length) return null;
+  const title = ready.length ? `Today's ${ready.length === 1 ? 'reel is' : `${ready.length} reels are`} ready` : "Today's reels need you";
+  const parts = [ready.length ? ready.map((r) => `${clockLabel(r.time)} ${r.title}`).join(', ') : '',
+    look.length ? `${look.length} need${look.length === 1 ? 's' : ''} you: open Needs you` : ''].filter(Boolean);
+  return { title, body: `${parts.join('. ')}.`.slice(0, 180) };
 }
 /** How a reel the autopilot posts goes out: an automatic AI reel nobody checked as a trial; her own video or a reel a
  *  person approved as the mentor planned it (a trial only when the plan says trial). */

@@ -16,7 +16,9 @@ import path from 'node:path';
 export type EngineProfile = 'in-house' | 'api';
 export const ENGINE_PROFILES: EngineProfile[] = ['in-house', 'api'];
 export type UsageKind = 'text' | 'stt' | 'image' | 'render' | 'tts' | 'voice';
-export type UsageContext = { file?: string; task: string; profile: EngineProfile; apiTextModel: string };
+export type UsageContext = { file?: string; task: string; profile: EngineProfile; apiTextModel: string;
+  /** Made overnight (owner, 2026-12-15): Claude API calls until this moment (ms) go through the Batch API at half price. */
+  batchUntil?: number };
 export type UsageInput = {
   kind: UsageKind; provider: string; model?: string; task?: string;
   inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number;
@@ -25,6 +27,8 @@ export type UsageInput = {
   estimated?: boolean;
   /** A known dollar cost (Modal face clips: estimated at once, then corrected from Modal's bill). Wins over every price rule. */
   usd?: number;
+  /** Claude Message Batches API: half the token price. */
+  batch?: boolean;
   /** Modal face clips: which Modal account paid, and the run's app id on Modal's bill. */
   account?: string; appId?: string;
   /** A later entry that corrects an earlier estimate to the billed amount (adds the difference). */
@@ -113,9 +117,11 @@ export function priceUsage(input: UsageInput, apiTextModel = DEFAULT_API_TEXT_MO
     return { costUsd: cost, apiUsd: cost };
   }
   if (SUBSCRIPTION_TEXT_PROVIDERS.has(input.provider)) return { costUsd: 0, apiUsd: tokenCost(textPrice(apiTextModel, 'anthropic'), input) };
-  const cost = tokenCost(textPrice(input.model, input.provider), input);
+  const cost = tokenCost(textPrice(input.model, input.provider), input) * (input.batch ? BATCH_DISCOUNT : 1);
   return { costUsd: cost, apiUsd: cost };
 }
+/** The Batch API bills every token at half price. */
+export const BATCH_DISCOUNT = 0.5;
 
 /** Append one record to the current reel's usage file. Never throws: metering must not break a reel. */
 export async function recordUsage(input: UsageInput): Promise<UsageEntry | undefined> {
