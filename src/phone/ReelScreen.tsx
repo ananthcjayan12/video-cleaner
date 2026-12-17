@@ -88,6 +88,7 @@ export function ReelScreen({ id, me, onToast, onChanged, reel }: { id: string; m
           </li>
         ))}
       </ol></div>
+      {job.warnings?.map((warning) => <p key={warning} className="pr-error">⚠ {warning}</p>)}
       {stopping && <p className="pr-info">Stopping… the steps that were running are being ended. This takes a few seconds.</p>}
       {running && !stopping && <p className="pr-info">{job.queuePosition ? `Another reel is being finished first (${job.queuePosition} ahead). ` : ''}This usually takes 8–12 minutes. You can close the app; turn on notifications in Profile and we'll tell you when it's ready.</p>}
       {job.state === 'failed' && <div className="pr-error"><strong>The reel stopped.</strong> No reel was counted. {friendlyError(job.error)}</div>}
@@ -115,15 +116,25 @@ export const REDO_STEPS: Array<[string, string, string]> = [
   ['motion', 'Effects and captions', 'New titles, punch boxes, sounds and captions on the same cut.'],
   ['package', 'Cover and post caption', 'Only a new cover and post caption.'],
 ];
+/** Redo steps after which a face + pictures / AI reel's pictures are planned again: "Make all-new pictures" applies. */
+export const FRESH_PICTURES_FROM = ['transcribe', 'clean', 'review', 'hybrid-plan'];
+export const offersFreshPictures = (job: AutoJob, from: string) => Boolean((job.options as { hybrid?: unknown } | undefined)?.hybrid) && FRESH_PICTURES_FROM.includes(from);
+/** "Make all-new pictures" (owner, 2026-12-17; on by default): off keeps the pictures whose own line is still said. */
+export function FreshPicturesSwitch({ value, onChange }: { value: boolean; onChange: (value: boolean) => void }) {
+  return <label className="pr-field" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+    <span>Make all-new pictures<small style={{ display: 'block' }}>{value ? 'None of the pictures in this reel are used again.' : 'Pictures still right for their line are used again; the rest are made new.'}</small></span>
+    <input type="checkbox" checked={value} onChange={() => onChange(!value)} style={{ width: 22, height: 22 }} /></label>;
+}
 function RedoCard({ id, job, onToast }: { id: string; job: AutoJob; onToast: (text: string) => void }) {
   const [open, setOpen] = useState(false); const [from, setFrom] = useState(''); const [busy, setBusy] = useState(false);
+  const [fresh, setFresh] = useState(true);
   const [share, setShare] = useState<number | null>(job.options?.brollShare ?? null); // "New pictures": how much B-roll this time
   const steps = REDO_STEPS.filter(([step]) => (job.stages ?? []).some((s) => s.id === step && (s.state !== 'skipped' || step === 'review')));
   if (!steps.length) return null;
   if (!open) return <button type="button" className="pr-btn block" onClick={() => setOpen(true)}>↺ Redo a step</button>;
   async function redo() {
     setBusy(true);
-    try { await api.redoAuto(id, from, from === 'broll-plan' ? share ?? 0 : undefined); onToast('Redoing from that step'); window.location.reload(); }
+    try { await api.redoAuto(id, from, from === 'broll-plan' ? share ?? 0 : undefined, offersFreshPictures(job, from) && fresh); onToast('Redoing from that step'); window.location.reload(); }
     catch (err) { onToast(err instanceof Error ? err.message : String(err)); setBusy(false); }
   }
   return (
@@ -135,6 +146,7 @@ function RedoCard({ id, job, onToast }: { id: string; job: AutoJob; onToast: (te
           <span><b>{title}</b><small>{help}</small></span></label>
       ))}</div>
       {from === 'broll-plan' && <BrollShareSlider value={share} onChange={setShare} />}
+      {offersFreshPictures(job, from) && <FreshPicturesSwitch value={fresh} onChange={setFresh} />}
       <div className="pr-grid2"><button type="button" className="pr-btn primary" disabled={!from || busy} onClick={() => void redo()}>{busy ? 'Starting…' : 'Redo from here'}</button>
         <button type="button" className="pr-btn" onClick={() => { setOpen(false); setFrom(''); }}>Cancel</button></div>
     </div>
@@ -444,6 +456,7 @@ function ReadyPanel({ id, job, project, me, onJob, onProject, onToast, onChanged
       <div className="pr-top"><h1>Your reel is ready</h1>{project?.postedAt && <span className="pr-pill posted">✓ Posted</span>}</div>
       <small>{project?.name}{job.sourceSeconds && job.finalSeconds ? ` · ${clock(job.sourceSeconds)} of talking → ${clock(job.finalSeconds)} reel` : ''}</small>
       {job.previewUrl && <RetryVideo src={job.previewUrl} poster={pkg?.thumbnailUrl} />}
+      {job.warnings?.map((warning) => <p key={warning} className="pr-error">⚠ {warning}</p>)}
       <div className="pr-grid2">
         {job.downloadUrl ? <SaveFile url={job.downloadUrl} type="video/mp4" label="Save video" primary onToast={onToast} /> : <span />}
         {pkg?.thumbnailDownloadUrl ? <SaveFile key={pkg.thumbnailDownloadUrl} url={pkg.thumbnailDownloadUrl} type="image/jpeg" label="Save cover" onToast={onToast} /> : <span />}

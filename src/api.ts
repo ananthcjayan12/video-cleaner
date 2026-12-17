@@ -387,7 +387,7 @@ export type FreeGuide = {
 export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; note: string }> };
 /** A reel's free PDF and its page on catalogue.srshti.co.in (server/catalogue.ts). */
 export type ReelGuide = { hasPdf: boolean; commonKeyword?: string; status?: 'making' | 'ready' | 'failed'; hasOriginal?: boolean; title?: string; keyword?: string; uploaded?: boolean; pdfUrl?: string; link?: string; pdfLink?: string; hubUrl?: string; stale?: boolean; error?: string };
-export type AutoJob = { editing?: { at: number; by?: string }; editFailed?: string; stopRequested?: boolean; look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
+export type AutoJob = { editing?: { at: number; by?: string }; editFailed?: string; /** Went wrong without stopping the reel: someone looks before it posts. */ warnings?: string[]; stopRequested?: boolean; look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
 export type YouTubePrivacy = 'public' | 'unlisted' | 'private';
 export type YouTubePost = { postId?: string; channelId: string; channelTitle: string; status: InstagramPost['status']; scheduledFor?: string; url?: string; error?: string; videoId?: string; title: string; privacy: YouTubePrivacy; waitingForQuota?: boolean; updatedAt: string };
@@ -597,7 +597,7 @@ export const api = {
   stickThumbnailPhoto: (id: string, uploadId: string, restyle: boolean, note?: string) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail/photo`, { method: 'POST', body: JSON.stringify({ uploadId, restyle, note }) }),
   redoScenes: (id: string, changes: Array<{ id: string; action: SceneAction; note?: string }>) => request<AutoJob>(`/api/projects/${id}/auto/scenes/redo`, { method: 'POST', body: JSON.stringify({ changes }) }),
   /** brollShare (with "broll-plan"): percent of the reel as B-roll; 0 = the usual amount. */
-  redoAuto: (id: string, from: string, brollShare?: number) => request<AutoJob>(`/api/projects/${id}/auto/redo`, { method: 'POST', body: JSON.stringify({ from, ...(brollShare !== undefined ? { brollShare } : {}) }) }),
+  redoAuto: (id: string, from: string, brollShare?: number, freshPictures?: boolean) => request<AutoJob>(`/api/projects/${id}/auto/redo`, { method: 'POST', body: JSON.stringify({ from, ...(brollShare !== undefined ? { brollShare } : {}), ...(freshPictures ? { freshPictures: true } : {}) }) }),
   status: () => request<SystemStatus>('/api/system/status'),
   settings: () => request<SystemStatus>('/api/settings'),
   agyModels: () => request<{ models: ModelOption[] }>('/api/models/agy'),

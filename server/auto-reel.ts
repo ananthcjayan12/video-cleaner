@@ -60,6 +60,12 @@ export type AutoJob = {
   editing?: { at: number; by?: string };
   /** The last phone edit could not be made (why); the reel is the one from before it. Cleared by the next edit or redo. */
   editFailed?: string;
+  /** The next director step makes every picture new instead of reusing the reel's earlier ones (a redo asked for "all-new
+   *  pictures": the doctor did not like them). Cleared once the director has planned. */
+  freshPictures?: boolean;
+  /** Things that went wrong without stopping the reel, shown on the reel screen so someone looks before it posts
+   *  (owner, 2026-12-17: exact word timing failed, a step made no progress for a long time). */
+  warnings?: string[];
 };
 
 /** The render steps that go to a render computer in one trip: captions and the final step together (no hub step between them). */

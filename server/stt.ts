@@ -191,24 +191,60 @@ export async function transcribeAudio(audioPath: string, config: SttConfig & { o
     config.onNote?.(`ElevenLabs timed ${timed.matched} of ${transcript.words.length} words`);
     return { ...transcript, words: timed.words, aligned: 'elevenlabs' as const };
   } catch (error) {
-    config.onNote?.(`ElevenLabs word timing failed, using Gemini's times: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
-    return transcript;
+    const why = error instanceof Error ? error.message.slice(0, 200) : String(error);
+    config.onNote?.(`ElevenLabs word timing failed, using Gemini's times: ${why}`);
+    return { ...transcript, alignFailed: why };
   }
 }
 
 const normWord = (text: string) => text.toLowerCase().normalize('NFC').replace(/[\s.,!?;:"'“”‘’()\[\]…-]+/g, '');
 
-/** Pairs Gemini's words with the aligner's words in order; a word the aligner split or merged keeps its Gemini times. */
+/**
+ * Pairs Gemini's words with the aligner's words. The aligner is given Gemini's own text, so their letters (without
+ * spaces and punctuation) are almost always the same and only the word breaks differ: Gemini sometimes returns two
+ * words as one ("അവസ്ഥ എന്ന്"), the aligner splits them. Then every Gemini word takes the times of the aligner words
+ * that cover its letters (exact, whatever the word breaks). Otherwise the words are paired in order (a Gemini word may
+ * match up to 3 aligner words in a row); a word that matches nothing keeps its Gemini times.
+ * Athira's IMG_1598 (2026-12-17): 7 joined words and the in-order pairing lost its place at the 4th word, so only 3 of
+ * 272 words lined up and the reel was cut and pictured on Gemini's rougher times.
+ */
 export function mergeAlignedTimes(words: Word[], aligned: Array<{ text: string; start: number; end: number }>) {
   const out: Word[] = words.map((word) => ({ ...word })); let matched = 0;
+  const mine = words.map((word) => normWord(word.text)); const theirs = aligned.map((word) => normWord(word.text));
   if (aligned.length === words.length) {
     aligned.forEach((a, i) => { out[i].start = a.start; out[i].end = a.end; }); matched = words.length;
+  } else if (mine.join('') && mine.join('') === theirs.join('')) {
+    // Letter by letter: the aligner word each letter is in, then each Gemini word spans its letters' aligner words.
+    const owner: number[] = []; const firstLetter: number[] = [];
+    theirs.forEach((text, k) => { firstLetter.push(owner.length); for (let c = 0; c < text.length; c += 1) owner.push(k); });
+    let at = 0;
+    mine.forEach((text, i) => {
+      if (!text) return; // punctuation only: keeps its times (made to run forward below)
+      const from = at; at += text.length;
+      const first = owner[from]; const last = owner[at - 1]; const a = aligned[first];
+      let start = a.start; let end = aligned[last].end;
+      // Inside one aligner word that also holds the next or previous Gemini word (the aligner joined them): its time is
+      // shared out by letters.
+      if (first === last && theirs[first].length > text.length) {
+        const span = a.end - a.start; const total = theirs[first].length; const before = from - firstLetter[first];
+        start = a.start + (span * before) / total; end = a.start + (span * (before + text.length)) / total;
+      }
+      out[i].start = start; out[i].end = end; matched += 1;
+    });
   } else {
     let j = 0;
     for (let i = 0; i < words.length && j < aligned.length; i += 1) {
-      const want = normWord(words[i].text);
-      let k = j; while (k < Math.min(aligned.length, j + 4) && normWord(aligned[k].text) !== want) k += 1;
-      if (k < aligned.length && k < j + 4 && normWord(aligned[k].text) === want) { out[i].start = aligned[k].start; out[i].end = aligned[k].end; matched += 1; j = k + 1; }
+      const want = mine[i]; if (!want) continue;
+      let found = -1; let through = -1;
+      for (let k = j; k < Math.min(aligned.length, j + 8) && found < 0; k += 1) {
+        let joined = '';
+        for (let m = k; m < Math.min(aligned.length, k + 3); m += 1) {
+          joined += theirs[m];
+          if (joined === want) { found = k; through = m; break; }
+          if (!want.startsWith(joined)) break;
+        }
+      }
+      if (found >= 0) { out[i].start = aligned[found].start; out[i].end = aligned[through].end; matched += 1; j = through + 1; }
     }
   }
   // Times must run forward and every word must have some length.

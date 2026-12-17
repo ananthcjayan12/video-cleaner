@@ -127,6 +127,7 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
       {job.speeding && <Notice><p><Spinner /> Making the {job.speeding}x version… about a minute.</p></Notice>}
       {pkg?.state === 'failed' && <Notice tone="error" action={<Button small kind="secondary" onClick={remakePackage}>Try again</Button>}>The cover and caption could not be made.</Notice>}
       <PostStatus posting={posting} />
+      {job.warnings?.map((warning) => <Notice key={warning} tone="warning">{warning}</Notice>)}
       {job.editFailed && <Notice tone="warning">{job.editFailed === 'Stopped' ? 'You stopped your edit.' : 'Your last edit could not be made.'} This is the reel as it was before it.</Notice>}
       <List>
         {canEditVideo(me, job) && !done && <Row lead={<IconTile name="cut" />} title="Edit video" pill={<Pill status="tag">New</Pill>}

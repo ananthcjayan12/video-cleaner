@@ -7,10 +7,16 @@
  * and after planning every picture beat whose words match a library picture gets that picture, so it is not made again.
  *
  * Files: <reel>/picture-library.json (entries) and <reel>/picture-library/ (archived copies of earlier plans' pictures).
+ *
+ * A picture is found again by the WORDS it shows, never by word ids alone (owner, 2026-12-17): "Listen again"
+ * transcribes the talk anew and renumbers every word, and Athira's IMG_1598 got its pictures back on the old numbers,
+ * up to 20 words (a line or two) away from what they show. Each picture keeps its line (`said`: the words, and a few
+ * words either side); anchorLibrary finds that line in the transcript as it is now, and a picture whose line is gone,
+ * changed or said twice the same way is not reused (a new one is made). Pictures saved without their line are never reused.
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { HybridPlan, HybridSegment } from './hybrid-reel.js';
+import type { HybridPlan, HybridSegment, SaidLine } from './hybrid-reel.js';
 
 type Word = { id: string; text: string; start: number; end: number };
 export type LibraryPicture = {
@@ -23,6 +29,8 @@ export type LibraryPicture = {
   shows: string;
   look?: 'photo' | 'screenshot';
   source: 'broll' | 'plan';
+  /** The line it shows, by its words (see the top of this file). Without it the picture is never reused. */
+  said?: SaidLine;
 };
 
 const libraryFile = (workDir: string) => path.join(workDir, 'picture-library.json');
@@ -44,7 +52,9 @@ async function brollPictures(workDir: string): Promise<LibraryPicture[]> {
     const named = typeof scene.imageFile === 'string' && scene.imageFile ? scene.imageFile : `broll/${scene.id}.png`;
     const file = path.isAbsolute(named) ? named : path.join(workDir, named);
     if (!(await usable(file))) continue;
-    out.push({ id: `broll-${scene.id}`, file, from: scene.startWordId, to: scene.endWordId, shows: short(`${scene.title ?? ''}: ${scene.imagePrompt ?? scene.keyPoint ?? ''}`, 220), source: 'broll' });
+    // A scene's narration is the exact words it was planned on.
+    const said = typeof scene.narration === 'string' && scene.narration.trim() ? { text: scene.narration.trim(), before: '', after: '' } : undefined;
+    out.push({ id: `broll-${scene.id}`, file, from: scene.startWordId, to: scene.endWordId, shows: short(`${scene.title ?? ''}: ${scene.imagePrompt ?? scene.keyPoint ?? ''}`, 220), source: 'broll', ...(said ? { said } : {}) });
   }
   return out;
 }
@@ -82,12 +92,14 @@ export async function archivePlanPictures(workDir: string, autoDir: string, word
       const current = await usable(own) ? own : pictureOf(seg);
       if (!current || !(await usable(current))) continue;
       const ids = seg.wordIds?.length === 2 ? seg.wordIds : (() => { const spoken = segmentWordIds(seg, words); return spoken.length ? [spoken[0], spoken[spoken.length - 1]] : undefined; })();
-      if (!ids) continue;
+      // Only with the words it was made for (a plan saved before lines were kept, or after the talk was transcribed
+      // again, cannot say which words they were: its pictures are not kept for reuse).
+      if (!ids || !seg.said?.text) continue;
       // A picture that already lives in the library (reused, or B-roll) is not copied again.
       if (current.startsWith(libraryDir(workDir) + path.sep) || current.startsWith(path.join(workDir, 'broll') + path.sep)) continue;
       const file = path.join(libraryDir(workDir), `${stamp}-${seg.id}${path.extname(current) || '.png'}`);
       await fs.copyFile(current, file);
-      saved.push({ id: `plan-${stamp}-${seg.id}`, file, from: ids[0], to: ids[1], shows: short(seg.prompt, 220), ...(seg.look ? { look: seg.look } : {}), source: 'plan' });
+      saved.push({ id: `plan-${stamp}-${seg.id}`, file, from: ids[0], to: ids[1], shows: short(seg.prompt, 220), ...(seg.look ? { look: seg.look } : {}), source: 'plan', said: seg.said });
       added++;
     }
     if (added) await fs.writeFile(libraryFile(workDir), JSON.stringify(saved, null, 1));
@@ -112,27 +124,105 @@ export function libraryForDirector(library: LibraryPicture[], words: Word[], tra
   ].join('\n');
 }
 
+/* ---------- Finding a line again by its words ---------- */
+
+// Malayalam chillu letters are also written as consonant + virama ("ൽ" / "ല്"): transcripts mix both.
+const CHILLU: Record<string, string> = { 'ൺ': 'ണ്', 'ൻ': 'ന്', 'ർ': 'ര്', 'ൽ': 'ല്', 'ൾ': 'ള്', 'ൿ': 'ക്' };
+/** Letters only: no spaces, punctuation or joiners, one spelling of each Malayalam letter. */
+export function lettersOf(text: string) {
+  return text.normalize('NFC').toLowerCase().replace(/[ൺൻർൽൾൿ]/g, (c) => CHILLU[c]).replace(/[\u200b-\u200d\s.,!?;:"'“”‘’()[\]…\-–—|/]+/g, '');
+}
+const pairsOf = (letters: string) => { const out = new Map<string, number>(); for (let i = 0; i + 1 < letters.length; i++) { const p = letters.slice(i, i + 2); out.set(p, (out.get(p) ?? 0) + 1); } return out; };
+/** How alike two texts are, 0-1 (shared letter pairs). */
+export function alike(a: string, b: string) {
+  const x = pairsOf(lettersOf(a)); const y = pairsOf(lettersOf(b));
+  let sizeX = 0; let sizeY = 0; let both = 0;
+  for (const n of x.values()) sizeX += n; for (const n of y.values()) sizeY += n;
+  if (!sizeX && !sizeY) return 1; if (!sizeX || !sizeY) return 0;
+  for (const [pair, n] of x) both += Math.min(n, y.get(pair) ?? 0);
+  return (2 * both) / (sizeX + sizeY);
+}
+/** How much of `part` is inside `whole`, 0-1 (a beat shows part of a picture's line). */
+export function within(part: string, whole: string) {
+  const x = pairsOf(lettersOf(part)); const y = pairsOf(lettersOf(whole)); let size = 0; let inside = 0;
+  for (const [pair, n] of x) { size += n; inside += Math.min(n, y.get(pair) ?? 0); }
+  return size ? inside / size : 0;
+}
+const CONTEXT_WORDS = 6;
+/** The line words[first..last] by its words, with the words either side. */
+export function saidLine(words: Word[], first: number, last: number): SaidLine {
+  const text = (from: number, to: number) => words.slice(Math.max(0, from), Math.max(0, to)).map((word) => word.text).join(' ');
+  return { text: text(first, last + 1), before: text(first - CONTEXT_WORDS, first), after: text(last + 1, last + 1 + CONTEXT_WORDS) };
+}
+/** Too short to find again with confidence (a word or two that is said all over the talk). */
+const MIN_LETTERS = 6;
+/** A window is the line when its words are this alike (spelling may differ a little between two transcripts). */
+const SAME_LINE = 0.72;
+
+/**
+ * Where a line is in the transcript now: the first and last word index, or null when it is not there, not said the
+ * same way any more, or said twice so it is unclear which (then the picture is made again instead of guessed).
+ */
+export function findLine(said: SaidLine, transcript: Word[]): [number, number] | null {
+  if (lettersOf(said.text).length < MIN_LETTERS || !transcript.length) return null;
+  const n = Math.max(1, said.text.split(/\s+/).filter(Boolean).length);
+  const found: Array<{ first: number; last: number; same: number; score: number }> = [];
+  for (let first = 0; first < transcript.length; first++) {
+    let best: { last: number; same: number } | null = null;
+    for (let length = Math.max(1, n - 2); length <= n + 3 && first + length <= transcript.length; length++) {
+      const last = first + length - 1;
+      const same = alike(said.text, transcript.slice(first, last + 1).map((word) => word.text).join(' '));
+      if (!best || same > best.same + 1e-9 || (Math.abs(same - best.same) < 1e-9 && Math.abs(length - n) < Math.abs(best.last - first + 1 - n))) best = { last, same };
+    }
+    if (!best || best.same < SAME_LINE) continue;
+    const near = saidLine(transcript, first, best.last);
+    const context = (said.before ? alike(said.before, near.before) : 0) + (said.after ? alike(said.after, near.after) : 0);
+    found.push({ first, last: best.last, same: best.same, score: best.same + 0.15 * context });
+  }
+  if (!found.length) return null;
+  found.sort((a, b) => b.score - a.score);
+  const top = found[0];
+  // The same line said again elsewhere, just as alike: unclear which one the picture was made for.
+  const other = found.find((f) => f.last < top.first || f.first > top.last);
+  if (other && other.score > top.score - 0.08) return null;
+  return [top.first, top.last];
+}
+
+/**
+ * The library placed on the transcript as it is now: each picture's line found again by its words, its from/to set to
+ * the words that say it now. Pictures without their line, or whose line is not found, are left out (made again).
+ */
+export function anchorLibrary(library: LibraryPicture[], transcript: Word[]): LibraryPicture[] {
+  return library.flatMap((picture) => {
+    if (!picture.said?.text) return [];
+    const at = findLine(picture.said, transcript);
+    return at ? [{ ...picture, from: transcript[at[0]].id, to: transcript[at[1]].id }] : [];
+  });
+}
+
 /**
  * After planning: every picture beat gets a library picture whose words cover most of the beat's words (each picture
- * used once), and every picture beat remembers its word range (for the next archive). Returns how many were reused.
+ * used once), and every picture beat remembers its word range and its line (for the next archive). `library` must be
+ * anchored on `transcript` (anchorLibrary). A picture is only given when the words the beat shows are the picture's
+ * own line (checked by their words, not only their ids). Returns how many were reused.
  */
 export function reuseLibraryPictures(segments: HybridSegment[], words: Word[], library: LibraryPicture[], transcript: Word[] = words) {
-  const order = orderOf(transcript); const used = new Set<string>(); let reused = 0;
+  const order = orderOf(transcript); const at = orderOf(words); const used = new Set<string>(); let reused = 0;
   for (const seg of segments.filter(takesPicture)) {
     const spoken = segmentWordIds(seg, words);
-    if (spoken.length) seg.wordIds = [spoken[0], spoken[spoken.length - 1]];
+    if (spoken.length) { seg.wordIds = [spoken[0], spoken[spoken.length - 1]]; seg.said = saidLine(words, at.get(spoken[0])!, at.get(spoken[spoken.length - 1])!); }
     if (pictureOf(seg) || !spoken.length) continue;
     let best: LibraryPicture | undefined; let bestShare = 0;
     for (const picture of library) {
       if (used.has(picture.file)) continue;
       const from = order.get(picture.from); const to = order.get(picture.to);
       if (from === undefined || to === undefined) continue;
-      const inside = spoken.filter((id) => { const at = order.get(id); return at !== undefined && at >= from && at <= to; }).length;
+      const inside = spoken.filter((id) => { const i = order.get(id); return i !== undefined && i >= from && i <= to; }).length;
       const share = inside / spoken.length;
       if (share > bestShare) { best = picture; bestShare = share; }
     }
-    // Most of the beat's words are what the picture shows.
-    if (!best || bestShare < 0.5) continue;
+    // Most of the beat's words are what the picture shows, and they really are its line's words.
+    if (!best || bestShare < 0.5 || !best.said?.text || within(seg.said!.text, best.said.text) < 0.6) continue;
     used.add(best.file); reused++;
     if (seg.kind === 'broll') seg.file = best.file; else seg.picture = best.file;
   }

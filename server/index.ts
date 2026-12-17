@@ -35,7 +35,7 @@ import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, sti
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
-import { archivePlanPictures, libraryForDirector, pictureLibrary, reuseLibraryPictures } from './picture-library.js';
+import { anchorLibrary, archivePlanPictures, libraryForDirector, pictureLibrary, reuseLibraryPictures } from './picture-library.js';
 import { addNode, computersView, configureHub, loadRegistry, machineInfo, NodeLostError, nodeInfo, nodeName, nodeRoutes, pool as renderPool, remadeBy, renderChoices, runOnNode, toReal, toVirtual, updateRegistry, type Roots } from './nodes.js';
 import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
@@ -937,6 +937,7 @@ async function ensureAnalysisAudio(project: Project) {
   if (project.audioPath) { const exists = await fs.stat(project.audioPath).catch(() => null); if (exists?.isFile()) return project.audioPath; }
   await prepareProjectMedia(project, false); if (!project.audioPath) throw new Error('Analysis audio was not created'); return project.audioPath;
 }
+const TIMING_WARNING = 'The exact word timing could not be made for this talk.';
 async function transcribeProject(project: Project) {
   if (project.transcript?.words.length) return project.transcript;
   const settings = await resolvedSettings();
@@ -950,7 +951,9 @@ async function transcribeProject(project: Project) {
   const words = result.words;
   project.transcript = { text: result.text, words };
   project.edl = { keepRanges: [{ startWordId: words[0].id, endWordId: words.at(-1)!.id, reason: 'Original recording' }], notes: [] }; await invalidateBroll(project);
-  await Promise.all([atomicWriteJson(path.join(project.workDir, 'transcript.json'), { ...project.transcript, language: result.language, provider: result.provider, model: result.model, aligned: result.aligned }), touchProject(project)]);
+  // alignFailed: the exact word timing could not be made, so cuts and pictures sit on Gemini's rougher times (the reel says so).
+  const alignFailed = 'alignFailed' in result ? result.alignFailed : undefined;
+  await Promise.all([atomicWriteJson(path.join(project.workDir, 'transcript.json'), { ...project.transcript, language: result.language, provider: result.provider, model: result.model, aligned: result.aligned, ...(alignFailed ? { alignFailed } : {}) }), touchProject(project)]);
   return project.transcript;
 }
 
@@ -2796,6 +2799,34 @@ app.get('/api/projects/:id/usage', route(async (req, res) => {
 /** The running reels' stop switches (startAutoRun), by project id. */
 const reelAborts = new Map<string, AbortController>();
 /** Run (or resume) a reel in its account's context, and tell the phone how it ended. */
+/**
+ * A reel step that shows no progress for STALL_MINUTES (owner, 2026-12-17: Athira's IMG_1598 sat 2 hours after its
+ * pictures with nothing in the log or on the phone, and was stopped and started again as a plain talking video): the
+ * log and the reel screen say which step, since when and what it last said. Waiting for her check is not a stall.
+ */
+const STALL_MINUTES = 30; const STALL_WARNING = 'No progress on';
+function watchForStall(project: Project, job: AutoJob) {
+  const look = () => JSON.stringify([job.state, job.queuePosition, job.stages.filter((s) => s.state === 'running').map((s) => [s.id, s.detail])]);
+  if (job.warnings?.some((w) => w.startsWith(STALL_WARNING))) job.warnings = job.warnings.filter((w) => !w.startsWith(STALL_WARNING)); // a new run
+  let last = look(); let since = Date.now(); let told = false;
+  const timer = setInterval(() => {
+    const now = look();
+    // Waiting its turn in the queue (overnight reels wait for a free slot) is not a stall: only a running step is watched.
+    if (now !== last || job.state !== 'running' || !job.stages.some((s) => s.state === 'running')) {
+      last = now; since = Date.now();
+      if (told) { told = false; job.warnings = (job.warnings ?? []).filter((w) => !w.startsWith(STALL_WARNING)); void persistAutoJob(project, job); }
+      return;
+    }
+    const minutes = Math.round((Date.now() - since) / 60_000); if (minutes < STALL_MINUTES) return;
+    const step = job.stages.find((s) => s.state === 'running');
+    const warning = `${STALL_WARNING} "${step!.label}" for ${minutes} min${step?.detail ? ` (last: ${step.detail.slice(0, 120)})` : ''}. It may be stuck; tell the owner before stopping it.`;
+    job.warnings = [...(job.warnings ?? []).filter((w) => !w.startsWith(STALL_WARNING)), warning];
+    if (!told || minutes % 30 === 0) console.warn(`[reel ${project.id}] ${warning}`);
+    told = true; void persistAutoJob(project, job);
+  }, 60_000);
+  timer.unref();
+  return timer;
+}
 function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnType<typeof projectUsageContext>>) {
   autoJobs.set(project.id, job);
   // Stop really stops: the programs this run starts end when it is stopped (server/child-stop.ts).
@@ -2809,6 +2840,7 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
     restored = await restoreReelEdit(project, job, why).then(() => true, (error) => { console.error(`[edit ${project.id}] could not put the reel back:`, error); return false; });
     return restored;
   };
+  const watchdog = watchForStall(project, job);
   void runWithUsage({ ...context, ...(job.options.batchUntil ? { batchUntil: job.options.batchUntil } : {}) }, () => stoppable(abort.signal, () => workLane('reel', () => runAutoReel(project, job), { rank: job.startedAt || Date.now(), label: project.name })))
     .then(async () => {
       if (job.stopRequested && await putBack('Stopped')) return;
@@ -2821,6 +2853,7 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
       job.state = job.stopRequested ? 'stopped' : 'failed'; job.error = why;
     })
     .finally(async () => {
+      clearInterval(watchdog);
       if (reelAborts.get(project.id) === abort) reelAborts.delete(project.id);
       reelLine.release(project.id);
       job.finishedAt = Date.now(); job.queuePosition = undefined; job.cost = await reelCost(project).catch(() => undefined); void persistAutoJob(project, job);
@@ -2984,13 +3017,18 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
       ...(fewerFaces !== switches.talking.count ? { talking: { ...switches.talking, count: fewerFaces } } : {}) };
     // Pictures already made for this reel (its B-roll, earlier plans' pictures) are reused, not drawn again
     // (owner, 2026-12-12; server/picture-library.ts). The old plan's pictures go into the library first.
+    // Each library picture is placed by the words it shows, found again in the transcript as it is now (word ids change
+    // when the talk is transcribed again). "All-new pictures" (a redo for pictures she did not like): none are reused.
     const archived = await archivePlanPictures(project.workDir, dir, words);
-    const pictures = switches.broll.on ? await pictureLibrary(project.workDir) : [];
-    if (archived || pictures.length) note(`${pictures.length} picture${pictures.length === 1 ? '' : 's'} already made for this reel${archived ? ` (${archived} from the last plan)` : ''}`);
+    const fresh = Boolean(job.freshPictures);
+    const pictures = switches.broll.on && !fresh ? anchorLibrary(await pictureLibrary(project.workDir), project.transcript!.words) : [];
+    if (fresh) note('Making all-new pictures (none of the earlier ones are reused)');
+    else if (archived || pictures.length) note(`${pictures.length} picture${pictures.length === 1 ? '' : 's'} already made for this reel fit its lines${archived ? ` (${archived} from the last plan)` : ''}`);
     note('The director is choosing face, pictures and stick scenes…');
     plan = await planHybridReel({ textConfig: settings, choice: stepText(settings, 'hybrid-plan'), workDir: dir, words, duration, switches: planned, artDirection: pack.artDirection, field: pack.label, onLine: note,
       notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined, ready: libraryForDirector(pictures, words, project.transcript!.words) || undefined });
     const reused = reuseLibraryPictures(plan.segments, words, pictures, project.transcript!.words);
+    if (fresh) { job.freshPictures = undefined; void persistAutoJob(project, job); }
     await saveHybridPlan(dir, plan);
     if (library.length) await noteClipUses(project, plan, library).catch((error) => console.error(`[clip-library] ${project.id}:`, error));
     if (reused) console.log(`[reel ${project.id}] ${reused} pictures reused from the reel's library`);
@@ -3811,7 +3849,14 @@ async function runAutoReel(project: Project, job: AutoJob) {
     }
   };
   await stage('audio', async (note) => { await ensureAnalysisAudio(project); note(`${Math.round(project.media.duration)} s of audio`); });
-  await stage('transcribe', async (note) => { const t = await transcribeProject(project); note(`${t.words.length} words`); });
+  await stage('transcribe', async (note) => {
+    const t = await transcribeProject(project);
+    // Exact word timing failed (owner, 2026-12-17: it only went to the log): the reel screen asks for a look at the cuts and pictures.
+    const failed = await fs.readFile(path.join(project.workDir, 'transcript.json'), 'utf8').then((text) => (JSON.parse(text) as { alignFailed?: string }).alignFailed, () => undefined);
+    job.warnings = (job.warnings ?? []).filter((w) => !w.startsWith(TIMING_WARNING));
+    if (failed) job.warnings.push(`${TIMING_WARNING} Watch it before it posts: cuts and pictures may be a little early or late.`);
+    note(`${t.words.length} words${failed ? ' · exact word timing failed' : ''}`);
+  });
   await stage('clean', async (note) => { const r = await cleanProject(project, 'aggressive', job.options.targetDurationSec); job.sourceSeconds = r.sourceSeconds; note(`${r.sourceSeconds} s → ${r.keptSeconds} s`); });
   // "Also make a PDF guide": the PDF the reel promises, written from the kept talk and laid out as a field manual
   // (server/reel-guide.ts). Saved as the reel's freebie: the motion plan finds where she talks about it and the reel
@@ -6401,6 +6446,13 @@ async function startStickRender(project: Project, input?: unknown, options: { he
 const FACE_SHARE: Record<string, number> = { none: 0, less: 0.3, half: 0.5, more: 0.65 };
 /** Pictures as cards over her blurred video vs full screen (owner, 2026-12-10: half and half by default, so she stays seen). */
 const CARD_SHARE: Record<string, number> = { few: 0.25, half: 0.5, many: 0.75 };
+/** The "Face + pictures" choices a camera reel was made with, read back from its switches (for "Start again"). */
+function faceStyleOf(raw: unknown) {
+  const sw = (raw && typeof raw === 'object' ? raw : {}) as { talking?: { on?: boolean; share?: number }; stick?: { on?: boolean; maxScenes?: number }; broll?: { faceBg?: boolean; cardShare?: number } };
+  const nearest = (table: Record<string, number>, value: number) => Object.entries(table).sort((a, b) => Math.abs(a[1] - value) - Math.abs(b[1] - value))[0][0];
+  return { face: sw.talking?.on === false ? 'none' : nearest(FACE_SHARE, sw.talking?.share ?? 0.5), sticks: sw.stick?.on ? sw.stick.maxScenes ?? 0 : 0,
+    faceBg: sw.broll?.faceBg !== false, cards: nearest(CARD_SHARE, sw.broll?.cardShare ?? 0.5) };
+}
 function cameraFaceSwitches(raw: unknown) {
   const body = (raw && typeof raw === 'object' ? raw : {}) as { face?: unknown; sticks?: unknown; faceBg?: unknown; cards?: unknown };
   const share = FACE_SHARE[String(body.face ?? 'half')] ?? 0.5; const sticks = Math.max(0, Math.min(1, Math.round(Number(body.sticks ?? 0)) || 0));
@@ -6432,7 +6484,19 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
   };
   // Hybrid AI reel (owner only for now): a narration, no camera. Modal and the director run on the hub; ChatGPT, the stick
   // drawing and the render steps run on the computer the owner picked (else the hub).
-  if (req.body?.hybrid && isAdmin(res)) Object.assign(options, { hybrid: hybridSwitchesFrom(req.body.hybrid), broll: false, review: false, imageProvider: 'chatgpt', renderOn: options.renderOn ?? 'hub' });
+  // "Start again" on a stopped or failed reel sends the options it had (owner, 2026-12-17: a "Face + pictures" camera reel
+  // started again from a doctor's login lost its hybrid switches and came out a talking video with no pictures, and from
+  // the owner's it would have been made as a voice-over reel): a camera reel's face + pictures choices are read back.
+  const restartFace = req.body?.cameraFace === true && req.body?.hybrid && typeof req.body.hybrid === 'object' && !req.body?.faceStyle ? faceStyleOf(req.body.hybrid) : null;
+  if (restartFace && context.profile === 'in-house' && req.body?.narrated !== true) {
+    const hybrid = cameraFaceSwitches(restartFace);
+    // Her clips and photos from the first start stay in it (as her own media for the director), as in "face-style".
+    const pictures = (await loadDirectorNotes(project.workDir))?.pictures ?? [];
+    const own: OwnMedia[] = pictures.map((p) => ({ id: p.id, kind: p.kind === 'video' ? 'video' : 'image', file: p.file, name: p.name, note: p.note ?? '', ...(p.seconds ? { seconds: p.seconds } : {}) }));
+    if (own.length) hybrid.own = own;
+    Object.assign(options, { hybrid, cameraFace: true, broll: false, imageProvider: 'chatgpt' });
+  }
+  else if (req.body?.hybrid && isAdmin(res)) Object.assign(options, { hybrid: hybridSwitchesFrom(req.body.hybrid), broll: false, review: false, imageProvider: 'chatgpt', renderOn: options.renderOn ?? 'hub' });
   // "Face + pictures" (owner, 2026-12-10): her talk cleaned and checked as usual, then edited like a face + voice reel
   // with her real face a few times (Codex pictures, so in-house accounts; no Pixar).
   else if (req.body?.faceStyle && typeof req.body.faceStyle === 'object' && context.profile === 'in-house' && req.body?.narrated !== true) {
@@ -6854,9 +6918,12 @@ app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
     project.transcript = undefined; project.edl = undefined; await touchProject(project);
   }
   if (order.indexOf(from) <= order.indexOf('broll-plan')) brollPlans.delete(project.id);
+  // "Make all-new pictures" (owner, 2026-12-17; on by default on the phone): the director reuses none of the reel's
+  // earlier pictures. Off: only pictures whose own line is still said are reused (server/picture-library.ts).
+  job.freshPictures = req.body?.freshPictures === true && order.indexOf(from) <= order.indexOf('hybrid-plan') ? true : undefined;
   await persistAutoJob(project, job);
   startAutoRun(project, job, await projectUsageContext(project));
-  console.log(`[reel ${project.id}] redo from ${from}`);
+  console.log(`[reel ${project.id}] redo from ${from}${job.freshPictures ? ' (all-new pictures)' : ''}`);
   res.json(job);
 }));
 // ---- "Edit video" on the phone (owner, 2026-12-17; server/reel-edit.ts) ----
@@ -7135,6 +7202,8 @@ app.post('/api/projects/:id/auto/feedback/apply', route(async (req, res) => {
     if (!resetStagesFrom(job, plan.from)) return void res.status(400).json({ error: 'This reel does not have that step.' });
     for (const id of stages) if (order.indexOf(id) < order.indexOf(plan.from)) resetStages(job, [id]);
     if (order.indexOf(plan.from) <= order.indexOf('broll-plan')) brollPlans.delete(project.id);
+    // The reel directed again for her comment: its pictures are all made new (the comment is why they were redone).
+    if (plan.from === 'hybrid-plan') job.freshPictures = true;
   } else if (!resetStages(job, [...stages])) return void res.status(400).json({ error: 'This reel has nothing to remake.' });
   await persistAutoJob(project, job);
   await fs.rename(feedbackFile(project.workDir), path.join(project.workDir, 'auto', `feedback-applied-${Date.now()}.json`)).catch(() => undefined);

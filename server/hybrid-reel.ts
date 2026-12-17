@@ -87,7 +87,12 @@ export type HybridSegment = { id: string; kind: HybridKind; mode?: HybridBrollMo
   /** Set when the director said this line is about a real, named person or clinic (server/real-people.ts). */
   realPerson?: string;
   /** Picture beats: first and last word id they show (server/picture-library.ts keeps the picture for a later plan). */
-  wordIds?: string[] };
+  wordIds?: string[];
+  /** Picture beats: the words they show, with a few words either side, so a later plan finds the line again by its
+   *  words: word ids are renumbered when the talk is transcribed again (server/picture-library.ts). */
+  said?: SaidLine };
+/** A line of the talk by its words: what is said, and up to 6 words before and after it. */
+export type SaidLine = { text: string; before: string; after: string };
 export type HybridPlan = { beats: HybridBeat[]; segments: HybridSegment[]; stickBrief?: string;
   /** What the creator's rules came to (server/real-people.ts): the real names protected, and "no AI pictures at all". */
   realNames?: string[];

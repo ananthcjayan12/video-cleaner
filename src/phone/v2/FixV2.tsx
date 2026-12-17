@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { api, type AutoJob, type FeedbackPlan, type Me, type ReelScene, type SceneAction } from '../../api';
 import { USUAL_BROLL_SHARE } from '../BrollShare';
 import { useVoiceNote } from '../DirectorNotes';
-import { actionLabel, canRedo, FEEDBACK_ACTION, FEEDBACK_STEP, REDO_STEPS, SCENE_KIND, sceneClock } from '../ReelScreen';
+import { actionLabel, canRedo, FEEDBACK_ACTION, FEEDBACK_STEP, FreshPicturesSwitch, offersFreshPictures, REDO_STEPS, SCENE_KIND, sceneClock } from '../ReelScreen';
 import { ActionBar, Button, Chips, Empty, IconTile, List, Notice, Pill, Row, Sheet, Spinner, Title, TopBar, cx } from '../ui/blocks';
 import { Icon, type IconName } from '../ui/icons';
 import { isAiReel } from './BeatsV2';
@@ -102,11 +102,12 @@ export function RedoSheet({ id, job, preset, onClose, onJob, onToast }: { id: st
   const steps = REDO_STEPS.filter(([step]) => (job.stages ?? []).some((s) => s.id === step && (s.state !== 'skipped' || step === 'review')));
   const [from, setFrom] = useState(preset && steps.some(([step]) => step === preset) ? preset : '');
   const [share, setShare] = useState<number | null>(job.options?.brollShare ?? null);
+  const [fresh, setFresh] = useState(true);
   const [busy, setBusy] = useState(false);
   const ids = useId();
   async function redo() {
     setBusy(true);
-    try { const next = await api.redoAuto(id, from, from === 'broll-plan' ? share ?? 0 : undefined); onToast('Redoing from that step'); onJob(next); }
+    try { const next = await api.redoAuto(id, from, from === 'broll-plan' ? share ?? 0 : undefined, offersFreshPictures(job, from) && fresh); onToast('Redoing from that step'); onJob(next); }
     catch (err) { onToast(errorText(err)); setBusy(false); }
   }
   const shown = share ?? USUAL_BROLL_SHARE;
@@ -126,6 +127,7 @@ export function RedoSheet({ id, job, preset, onClose, onJob, onToast }: { id: st
       <small>How much of the reel shows B-roll instead of you talking. Your own clips are used first, then pictures.</small>
       {share !== null && <Button small onClick={() => setShare(null)}>Back to the usual</Button>}
     </div>}
+    {offersFreshPictures(job, from) && <FreshPicturesSwitch value={fresh} onChange={setFresh} />}
   </Sheet>;
 }
 
