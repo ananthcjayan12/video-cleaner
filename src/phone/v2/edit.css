@@ -32,6 +32,8 @@
 .prx .ed-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .prx .ed-pic.is-off { opacity: .4; border-style: dashed; }
 .prx .ed-pic.is-gone { opacity: .25; }
+.prx .ed-pic.is-new { border: 2px dashed var(--teal); background: var(--teal-soft); color: var(--teal); display: grid; place-items: center; z-index: 1; }
+.prx .ed-pic.is-new svg { width: 22px; height: 22px; }
 .prx .ed-line img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .prx .ed-line span { position: absolute; left: 4px; right: 4px; bottom: 4px; padding: 2px 6px; border-radius: 6px; background: rgb(255 255 255 / .92); color: var(--ink); font-size: var(--caption); font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prx .ed-line.is-some { box-shadow: inset 0 -4px 0 var(--amber); }
@@ -43,10 +45,13 @@
 .prx .ed-panel { padding: var(--s16) var(--s16) 0; display: grid; gap: var(--s8); }
 .prx .ed-hint, .prx .ed-note { margin: 0; color: var(--muted); font-size: var(--sub); }
 .prx .ed-hint svg { width: 16px; height: 16px; vertical-align: -3px; }
-.prx .ed-panel-head { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s8); }
+.prx .ed-panel-head { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: var(--s8); flex-wrap: wrap; }
+.prx .ed-panel-head .ui-seg { flex: 0 1 auto; }
 .prx .ed-panel-head span { color: var(--muted); font-size: var(--caption); }
 .prx .ed-words { display: flex; flex-wrap: wrap; gap: 6px; }
 .prx .ed-word { min-height: 40px; padding: 6px 12px; border-radius: var(--control); border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: var(--body); cursor: pointer; }
+.prx .ed-word.is-fixed { border-color: var(--teal); box-shadow: inset 0 -3px 0 var(--teal-soft); }
+.prx .ed-add-line { margin: 0 0 var(--s8); color: var(--muted); font-size: var(--sub); }
 .prx .ed-word.is-cut { color: var(--red); background: var(--red-soft); border-color: var(--red-soft); text-decoration: line-through; text-decoration-thickness: 2px; }
 .prx .ed-picture { display: grid; grid-template-columns: 72px 1fr; gap: var(--s12); align-items: center; }
 .prx .ed-picture img { width: 72px; aspect-ratio: 1; object-fit: cover; border-radius: var(--control); }

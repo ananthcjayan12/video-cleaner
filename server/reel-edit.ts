@@ -206,3 +206,68 @@ export function remapMoment(start: number, end: number, pieces: CutPiece[]): Arr
   }
   return out;
 }
+
+// ---- Caption fixes and added pictures (owner, 2026-12-17, part 2) ----
+export const MAX_TEXT_FIXES = 200;
+export const MAX_ADDS = 12;
+
+/** Spelling fixes for caption words: word index -> new text (one word or a few, no line breaks); unchanged ones dropped. */
+export function checkTexts(words: EditWord[], raw: unknown): { ok: true; texts: Record<number, string> } | { ok: false; error: string } {
+  const texts: Record<number, string> = {};
+  if (raw === undefined || raw === null) return { ok: true, texts };
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'Bad word fixes.' };
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > MAX_TEXT_FIXES) return { ok: false, error: `At most ${MAX_TEXT_FIXES} word fixes at a time.` };
+  for (const [key, value] of entries) {
+    const i = Number(key);
+    if (!Number.isInteger(i) || i < 0 || i >= words.length || typeof value !== 'string') return { ok: false, error: 'Bad word fixes.' };
+    const text = value.replace(/\s+/g, ' ').trim();
+    if (!text) return { ok: false, error: `"${words[i].text}" cannot be empty. Cut the word instead.` };
+    if (text.length > 40) return { ok: false, error: `"${text.slice(0, 20)}…" is too long for one word.` };
+    if (text !== words[i].text) texts[i] = text;
+  }
+  return { ok: true, texts };
+}
+
+export type EditAdd = { first: number; last: number; to: 'ai' | 'own'; note?: string; mediaId?: string };
+/** Pictures added on lines: a new AI picture (with what it should show) or one of her uploads; never two on one word. */
+export function checkAdds(words: EditWord[], raw: unknown, media: string[]): { ok: true; adds: EditAdd[] } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, adds: [] };
+  if (!Array.isArray(raw)) return { ok: false, error: 'Bad added pictures.' };
+  if (raw.length > MAX_ADDS) return { ok: false, error: `At most ${MAX_ADDS} added pictures at a time.` };
+  const adds: EditAdd[] = [];
+  for (const item of raw as Array<Record<string, unknown>>) {
+    const first = Number(item?.first); const last = Number(item?.last); const to = item?.to;
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last < first || last >= words.length || (to !== 'ai' && to !== 'own')) return { ok: false, error: 'Bad added picture.' };
+    const note = typeof item.note === 'string' ? item.note.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+    const mediaId = typeof item.mediaId === 'string' ? item.mediaId : undefined;
+    if (to === 'own' && (!mediaId || !media.includes(mediaId))) return { ok: false, error: 'That photo or clip is not uploaded any more. Add it again.' };
+    if (adds.some((a) => first <= a.last && last >= a.first)) return { ok: false, error: 'Two added pictures are on the same line. Keep one.' };
+    adds.push({ first, last, to, ...(note ? { note } : {}), ...(to === 'own' ? { mediaId } : {}) });
+  }
+  return { ok: true, adds: adds.sort((a, b) => a.first - b.first) };
+}
+
+/** A moment of an AI reel (face, picture, stick scene, her photo or clip) as far as splitting it is concerned. */
+export type SplitMoment = { id: string; kind: string; mode?: string; start: number; end: number; file?: string; ownVideo?: boolean; clipStart?: number };
+export const MIN_MOMENT = 0.6;
+/**
+ * Make room for a new picture at start..end (narration seconds) inside one moment: the moment before it and the rest
+ * after it keep what they show (her clip carries on where it was), leftovers shorter than MIN_MOMENT go to the new
+ * one. Returns the new list and the new moment's id; null when it is not inside one moment or that moment is a face.
+ */
+export function splitMoment<T extends SplitMoment>(segments: T[], start: number, end: number, newId: string): { segments: T[]; id: string } | { error: string } {
+  const index = segments.findIndex((seg) => start >= seg.start - 1e-6 && start < seg.end);
+  if (index < 0) return { error: 'That line is not in the reel.' };
+  const seg = segments[index];
+  if (seg.kind === 'talking') return { error: 'This line is on the AI face. Swap the face for a picture in Change pictures.' };
+  let from = onFrame(start); let to = onFrame(Math.min(end, seg.end));
+  if (from - seg.start < MIN_MOMENT) from = seg.start;
+  if (seg.end - to < MIN_MOMENT) to = seg.end;
+  if (to - from < MIN_MOMENT) return { error: 'That line is too short for a picture of its own.' };
+  const parts: T[] = [];
+  if (from > seg.start) parts.push({ ...seg, end: from });
+  parts.push({ ...seg, id: newId, start: from, end: to, file: undefined, clipStart: undefined, ownVideo: undefined });
+  if (to < seg.end) parts.push({ ...seg, id: `${seg.id}-r${Math.round(to * 10)}`, start: to, ...(seg.kind === 'own' && seg.ownVideo ? { clipStart: (seg.clipStart ?? 0) + (to - seg.start) } : {}) });
+  return { segments: [...segments.slice(0, index), ...parts, ...segments.slice(index + 1)], id: newId };
+}

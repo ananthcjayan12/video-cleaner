@@ -36,6 +36,22 @@ const PATHS = {
   trash: <path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   cut: <><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8 8 12 12M8 16 20 4" /></>,
   captions: <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M7 11h4m2 0h4M7 15h10" /></>,
+  split: <path d="M12 3v18M5 8l-3 4 3 4m14-8 3 4-3 4M2 12h6m8 0h6" />,
+  speed: <><path d="M4 18a9 9 0 1 1 16 0" /><path d="m12 14 4-5" /></>,
+  volume: <path d="M4 9v6h4l5 4V5L8 9zm12 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12" />,
+  mute: <path d="M4 9v6h4l5 4V5L8 9zm12 1 5 5m0-5-5 5" />,
+  music: <><circle cx="7" cy="17" r="3" /><circle cx="17" cy="15" r="3" /><path d="M10 17V5l10-2v12" /></>,
+  text: <path d="M5 6V4h14v2M12 4v16m-3 0h6" />,
+  look: <><circle cx="9" cy="10" r="5" /><circle cx="15" cy="10" r="5" /><circle cx="12" cy="15" r="5" /></>,
+  crop: <path d="M6 2v16h16M2 6h16v16" />,
+  copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></>,
+  swap: <path d="M4 8h13l-3-3m6 11H7l3 3" />,
+  freeze: <path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 2 3-2m-6 16 3-2 3 2" />,
+  transition: <><rect x="2" y="6" width="9" height="12" rx="2" /><rect x="13" y="6" width="9" height="12" rx="2" /><path d="M9 12h6" /></>,
+  left: <path d="m14 6-6 6 6 6" />,
+  right: <path d="m10 6 6 6-6 6" />,
+  layers: <path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5" />,
+  flip: <path d="M12 3v18M8 7l-5 10h5zm8 0 5 10h-5z" />,
 } as const;
 export type IconName = keyof typeof PATHS;
 

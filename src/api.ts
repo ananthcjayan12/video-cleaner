@@ -7,6 +7,7 @@ import type { ReelSource, SourceJob } from '../server/stick-source';
 import type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
 import type { ListedReel, ReelGroup, ReelPage } from '../server/reel-list';
 import type { PlanGroup, PlanTopicsPage } from '../server/plan-topics';
+import type { ClipTimeline } from '../server/reel-clips';
 export type { ReelSource };
 export type { ContentPlan, PlanItem, VideoType } from '../server/content-plan';
 export type StickPlanState = { state: 'running' | 'failed'; error?: string } | null;
@@ -342,11 +343,21 @@ export type BeatChange = { id: string; to: BeatTo; note?: string; ownId?: string
 /** "Edit video": one B-roll picture of the reel (at/end: where it shows in the current reel, seconds). */
 /** A B-roll picture, or (AI reels, locked) a moment of the reel: face, picture, stick scene or her own clip, swapped in Change pictures. */
 export type EditorPicture = { id: string; title: string; first: number; last: number; on: boolean; image: string; at?: number; end?: number; kind?: 'talking' | 'broll' | 'stick' | 'own'; locked?: boolean };
+/** A picture added on a line in the editor: a new AI picture (what it should show) or one of her uploads. */
+export type EditorAdd = { first: number; last: number; to: 'ai' | 'own'; note?: string; mediaId?: string };
+export type EditorMediaItem = { id: string; kind: 'image' | 'video' | 'audio'; name: string; seconds?: number; hasAudio?: boolean; url?: string };
+/** "Edit video" → Clips (server/reel-clips.ts): the made reel on a clip timeline. */
+export type ReelClips = { editable: false; why?: string } | {
+  editable: true; version: number; clipVersion: number; failed?: string; ai: boolean;
+  reel: { url?: string; seconds: number; tail: number };
+  cuts: number[]; words: Array<{ text: string; start: number; end: number }>; timeline: ClipTimeline | null;
+  media: Array<EditorMediaItem & { url: string }>; lines: boolean; lineWhy?: string; slot?: { at: string; planTrial: boolean; kept: boolean };
+};
 export type ReelEditor = { editable: false; why?: string } | {
-  editable: true; version: number; previewUrl?: string; seconds?: number; speed: number; outro: number; ai?: boolean;
+  editable: true; version: number; previewUrl?: string; seconds?: number; speed: number; outro: number; ai?: boolean; canAdd?: boolean; addWhy?: string;
   words: Array<{ id: string; text: string; start: number; end: number }>; keep: Array<[number, number]>;
   play: Array<{ words: [number, number]; start: number; end: number }>; pictures: EditorPicture[]; sourceFrames: boolean;
-  editFailed?: string; slot?: { at: string; planTrial: boolean; kept: boolean };
+  editFailed?: string; slot?: { at: string; planTrial: boolean; kept: boolean }; clipEdits?: number;
 };
 export type ReelScene = { id: string; kind: 'cartoon' | 'stick' | 'picture'; start?: number; end?: number; line: string; state: 'clip' | 'still' | 'picture' | 'removed'; actions: SceneAction[] };
 export type ShareSetup = {
@@ -387,7 +398,7 @@ export type FreeGuide = {
 export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; note: string }> };
 /** A reel's free PDF and its page on catalogue.srshti.co.in (server/catalogue.ts). */
 export type ReelGuide = { hasPdf: boolean; commonKeyword?: string; status?: 'making' | 'ready' | 'failed'; hasOriginal?: boolean; title?: string; keyword?: string; uploaded?: boolean; pdfUrl?: string; link?: string; pdfLink?: string; hubUrl?: string; stale?: boolean; error?: string };
-export type AutoJob = { editing?: { at: number; by?: string }; editFailed?: string; /** Went wrong without stopping the reel: someone looks before it posts. */ warnings?: string[]; stopRequested?: boolean; look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
+export type AutoJob = { editing?: { at: number; by?: string }; editFailed?: string; clipping?: { at: number }; clipFailed?: string; clipEdit?: { at: number; clips: number }; /** Went wrong without stopping the reel: someone looks before it posts. */ warnings?: string[]; stopRequested?: boolean; look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
 export type YouTubePrivacy = 'public' | 'unlisted' | 'private';
 export type YouTubePost = { postId?: string; channelId: string; channelTitle: string; status: InstagramPost['status']; scheduledFor?: string; url?: string; error?: string; videoId?: string; title: string; privacy: YouTubePrivacy; waitingForQuota?: boolean; updatedAt: string };
@@ -586,9 +597,14 @@ export const api = {
   reelScenes: (id: string) => request<{ scenes: ReelScene[] }>(`/api/projects/${id}/auto/scenes`),
   /** "Edit video" (server/reel-edit.ts): the reel's talk, keep decision and pictures; editable false says why not. */
   reelEditor: (id: string) => request<ReelEditor>(`/api/projects/${encodeURIComponent(id)}/auto/editor`),
-  saveReelEdit: (id: string, body: { version: number; keep: Array<[number, number]>; pictures: Record<string, boolean>; normal?: boolean }) =>
+  saveReelEdit: (id: string, body: { version: number; keep: Array<[number, number]>; pictures: Record<string, boolean>; normal?: boolean; texts?: Record<number, string>; adds?: EditorAdd[] }) =>
     request<AutoJob>(`/api/projects/${encodeURIComponent(id)}/auto/editor`, { method: 'POST', body: JSON.stringify(body) }),
+  addEditorMedia: (id: string, uploadId: string) => request<{ item: EditorMediaItem }>(`/api/projects/${encodeURIComponent(id)}/auto/editor/media`, { method: 'POST', body: JSON.stringify({ uploadId }) }),
   editorFrameUrl: (id: string, from: 'reel' | 'source', at: number) => `/api/projects/${encodeURIComponent(id)}/auto/editor/frame?from=${from}&at=${Math.max(0, Math.round(at * 10) / 10)}`,
+  mediaFrameUrl: (id: string, mediaId: string, at: number) => `/api/projects/${encodeURIComponent(id)}/auto/editor/frame?from=media&media=${encodeURIComponent(mediaId)}&at=${Math.max(0, Math.round(at * 10) / 10)}`,
+  reelClips: (id: string) => request<ReelClips>(`/api/projects/${encodeURIComponent(id)}/auto/clips`),
+  saveReelClips: (id: string, body: { version: number; clipVersion: number; timeline?: ClipTimeline; reset?: boolean; normal?: boolean }) =>
+    request<AutoJob>(`/api/projects/${encodeURIComponent(id)}/auto/clips`, { method: 'POST', body: JSON.stringify(body) }),
   reelFeedback: (id: string, comment: string) => request<FeedbackPlan>(`/api/projects/${id}/auto/feedback`, { method: 'POST', body: JSON.stringify({ comment }) }),
   applyFeedback: (id: string) => request<AutoJob>(`/api/projects/${id}/auto/feedback/apply`, { method: 'POST', body: '{}' }),
   reelBeats: (id: string) => request<{ beats: ReelBeat[]; own: OwnItem[] }>(`/api/projects/${id}/auto/beats`),

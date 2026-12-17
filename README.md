@@ -38,7 +38,22 @@ The runner reuses completed voice takes, saves an editable stick draft and capti
 
 ## Edit video on the phone
 
-A finished camera reel that has not gone out yet shows **Edit video** on its Ready screen (always for the owner; for a client, switch on **Edit video** under Reel types in the owner console). The editor is a CapCut-style timeline: the reel on top, then its pictures and her talk split into lines, with the playhead in the middle.
+A finished reel that has not gone out yet shows **Edit video** on its Ready screen (always for the owner; for a client, switch on **Edit video** under Reel types in the owner console). It opens the **clip timeline** (any reel: camera, AI face, montages, face + pictures); its **Words** tool opens the word editor below.
+
+### Clip timeline (Edits/CapCut-style)
+
+The made reel is cut into clips at its picture changes (from the picture plan, shot joins and AI moments; FFmpeg scene detection when there are none; kept in `auto/clip-edit/cuts.json`). The playhead stays in the middle; zoom the timeline with − / +; undo and redo; the draft is kept on the phone until saved.
+
+- Clips: split at the playhead (snaps to the nearest word gap), delete (the rest closes up), trim by dragging a clip's ends, move left/right, duplicate, replace with a photo or clip, freeze frame, speed (0.5×–3×), volume and mute, filters (warm, cool, vivid, B&W, fade, vintage), adjust (brightness, contrast, saturation, warmth), crop and zoom (fill/fit, pan, flip, rotate), transitions at each join (fade, dip to black, flash, slide, slide up, zoom, wipe, circle).
+- Add clips from the phone (photos and videos; a talking clip can get the reel's captions, worked out on save), or clips added before.
+- Text (styles, colours, fonts, animations; Malayalam works; emoji are left out because the reel's font cannot draw them), picture-in-picture or full overlays, and music (the reel's own music or an uploaded song, with fade and ducking under the voice).
+- The phone preview plays the edit with its filters, crop, text, overlays and music, and shows transitions as a quick fade. **Save** makes the reel in a few minutes (the reel's captions are baked in, so they move with their clips; the ending card is kept). Clips are rendered once and cached in `auto/clip-edit/segments/`; neighbouring untouched clips render as one piece. FFmpeg work goes through the CPU queue's quick lane.
+- The made reel is kept (`job.clipEdit.base`). A later speed, sound, cover or ending change is made on it and the clip edit is put back on top (scaled to the new speed). The word editor or a remake makes the reel again, and the clip edit is then taken off (the screen says so first). **Start over** puts the made reel back.
+- Same rules as the word editor for automatic reels: an edited one posts as a normal reel unless the Save screen says trial, the autopilot and Post wait for an edit being made, and a failed edit leaves the reel from before. Logic: `server/reel-clips.ts` (shared with the phone, tests in `server/reel-clips.test.ts`), screen `src/phone/v2/TimelineV2.tsx`.
+
+### Word editor
+
+The reel on top, then its pictures and her talk split into lines, with the playhead in the middle.
 
 - Tap a line to delete it or to cut single words; a cut line stays as a small striped block so it can be put back (lines the cleaner removed can be put back too).
 - Tap a picture to switch it off or on.
@@ -47,7 +62,9 @@ A finished camera reel that has not gone out yet shows **Edit video** on its Rea
 - An automatic mentor reel that is edited posts at its time as a normal reel (the Save screen's switch; off = trial; it starts off only when the mentor planned a trial). The autopilot waits for an edit still being made. If the edit fails, the old reel goes out as it would have.
 - AI-face reels (face + voice) can have lines cut too: the made picture and voice are cut at the same word gaps after the moments are stitched, so no face, picture or voice is made again and the lips stay in time. The cut is kept in `auto/hybrid-cut.json` (tied to that narration, so a new voice never gets an old cut) and applied again whenever the cutting step runs, e.g. after Change pictures. Where a cut leaves only a sliver of a moment that is otherwise gone, the neighbouring moment's frame is held instead of flashing it. The moments show on the timeline to look at; they are swapped in Change pictures, which then lists only the moments still in the reel.
 - The reel from before an edit (every file at the top of `auto/`, a few dozen MB) is kept until the edit is made, then only its small plan files stay.
-- Not yet: face + pictures reels made from a camera recording, clip montages, adding new pictures or clips, and caption text. Logic: `server/reel-edit.ts`, `src/reel-edit-view.ts`, screen `src/phone/v2/EditV2.tsx`; mock-ups in `docs/video-editor-2026-12`.
+- **Fix spelling**: in a line, switch to Fix spelling and tap a word to change how it reads in the captions (and the AI split-screen subtitles); the voice is not changed. The fix goes into the reel's transcript.
+- **Add picture** on a line: a photo or clip from the phone (uploads go to `own/`, listed in `auto/phone-edit-media.json`) or a new AI picture, with what it should show (optional). Camera reels get a new B-roll picture over that line (a picture already there makes way; an AI one is made in the picture step; a clip plays from its start). AI reels split the moment at that line and give the new part the picture through Change pictures' code (only it is made); lines on the AI face are refused (swap the face in Change pictures). Camera reels made without pictures cannot take added ones.
+- Not in the word editor: face + pictures reels made from a camera recording, and clip montages (use the clip timeline). Logic: `server/reel-edit.ts`, `src/reel-edit-view.ts`, screen `src/phone/v2/EditV2.tsx`; mock-ups in `docs/video-editor-2026-12`.
 
 ## Post to each account's Instagram (PostPilot)
 

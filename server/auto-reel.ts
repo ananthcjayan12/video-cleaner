@@ -66,6 +66,14 @@ export type AutoJob = {
   /** Things that went wrong without stopping the reel, shown on the reel screen so someone looks before it posts
    *  (owner, 2026-12-17: exact word timing failed, a step made no progress for a long time). */
   warnings?: string[];
+  /** Clip edits on the made reel (server/reel-clips.ts): `output` is the edited reel the job points at, `base` the reel
+   *  as made (what music, speed and effect changes work on; the edit is put on again after them). Stale (ignored) once
+   *  outputPath is no longer `output`, e.g. after the reel was made again. */
+  clipEdit?: { base: { output: string; seconds: number }; output: string; seconds: number; at: number; by?: string; clips: number };
+  /** Clip edits being saved now (the autopilot waits for them). */
+  clipping?: { at: number; by?: string };
+  /** The last clip edit could not be saved (why); the reel is as it was before it. */
+  clipFailed?: string;
 };
 
 /** The render steps that go to a render computer in one trip: captions and the final step together (no hub step between them). */

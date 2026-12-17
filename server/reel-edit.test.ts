@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkKeep, checkPictures, cutPlayRanges, cutWords, flagsToIndexRanges, keepSpans, keptFlags, keptSeconds, reelTime, remapSpan, remapTime, cutPieces, remapMoment, spansSeconds, splitLines, type EditWord } from './reel-edit.js';
+import { checkKeep, checkPictures, cutPlayRanges, cutWords, flagsToIndexRanges, keepSpans, keptFlags, keptSeconds, reelTime, remapSpan, remapTime, cutPieces, remapMoment, checkTexts, checkAdds, splitMoment, spansSeconds, splitLines, type EditWord } from './reel-edit.js';
 
 // Three sentences, one second a word, with a long pause before the third.
 const words: EditWord[] = ['Brushing', 'harder', 'hurts.', 'um', 'so', 'basically,', 'use', 'a', 'soft', 'brush.']
@@ -104,3 +104,28 @@ test('AI reels: a sliver of a cut moment at a join is covered by its neighbour, 
   assert.deepEqual(cutPieces([[2, 5]], [10]), [{ start: 2, end: 5, from: 2, to: 5, lead: 0, tail: 0 }]);
 });
 const onFrameTest = (t: number) => Math.round(t * 30) / 30;
+
+test('caption fixes: trimmed, unchanged dropped, empty and long refused', () => {
+  assert.deepEqual(checkTexts(words, { 0: ' Brushing ', 1: 'harder!' }), { ok: true, texts: { 1: 'harder!' } });
+  assert.equal(checkTexts(words, { 0: '  ' }).ok, false);
+  assert.equal(checkTexts(words, { 0: 'x'.repeat(41) }).ok, false);
+  assert.equal(checkTexts(words, { 99: 'x' }).ok, false);
+  assert.deepEqual(checkTexts(words, undefined), { ok: true, texts: {} });
+});
+
+test('added pictures: known uploads only, never two on one word', () => {
+  assert.deepEqual(checkAdds(words, [{ first: 6, last: 9, to: 'own', mediaId: 'E1' }, { first: 0, last: 2, to: 'ai', note: ' a soft brush ' }], ['E1']),
+    { ok: true, adds: [{ first: 0, last: 2, to: 'ai', note: 'a soft brush' }, { first: 6, last: 9, to: 'own', mediaId: 'E1' }] });
+  assert.equal(checkAdds(words, [{ first: 0, last: 2, to: 'own', mediaId: 'E9' }], ['E1']).ok, false);
+  assert.equal(checkAdds(words, [{ first: 0, last: 3, to: 'ai' }, { first: 3, last: 4, to: 'ai' }], []).ok, false);
+});
+
+test('AI reels: a picture added inside a moment splits it; her clip carries on after it; faces are not split', () => {
+  const segs = [{ id: 's1', kind: 'broll', start: 0, end: 6, file: 'a.png' }, { id: 's2', kind: 'own', start: 6, end: 14, file: 'c.mp4', ownVideo: true, clipStart: 1 }, { id: 's3', kind: 'talking', start: 14, end: 18, file: 'f.mp4' }];
+  const a = splitMoment(segs, 8, 10, 'add-1');
+  assert.ok('segments' in a);
+  assert.deepEqual(a.segments.map((s) => [s.id, s.start, s.end, s.file, s.clipStart]), [['s1', 0, 6, 'a.png', undefined], ['s2', 6, 8, 'c.mp4', 1], ['add-1', 8, 10, undefined, undefined], ['s2-r100', 10, 14, 'c.mp4', 5], ['s3', 14, 18, 'f.mp4', undefined]]);
+  const b = splitMoment(segs, 0.3, 5.8, 'add-2'); // leftovers under 0.6 s go to the new picture
+  assert.ok('segments' in b); assert.deepEqual(b.segments.slice(0, 2).map((s) => [s.id, s.start, s.end]), [['add-2', 0, 6], ['s2', 6, 14]]);
+  assert.ok('error' in splitMoment(segs, 15, 16, 'add-3'));
+});

@@ -44,7 +44,7 @@ export function useReel(id: string | null) {
     const poll = async () => {
       try {
         const next = await api.autoStatus(id); if (cancelled) return; setJob(next); setError('');
-        const busy = next.state === 'running' || next.state === 'review' || next.package?.state === 'running' || Boolean(next.speeding);
+        const busy = next.state === 'running' || next.state === 'review' || next.package?.state === 'running' || Boolean(next.speeding) || Boolean(next.clipping);
         if (busy) timer.current = window.setTimeout(poll, next.state === 'review' ? 4000 : 2500);
       } catch (err) { if (!cancelled) { setError(err instanceof Error ? err.message : String(err)); timer.current = window.setTimeout(poll, 6000); } }
     };

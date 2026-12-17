@@ -1,7 +1,8 @@
 import { stoppable } from './child-stop.js'; // first: ties the programs a reel starts to its Stop button
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
-import { checkKeep, checkPictures, cutPlayRanges, cutWords, flagsToIndexRanges, cutPieces, keepSpans, keptFlags, remapMoment, remapTime, spansSeconds, type CutPiece } from './reel-edit.js';
+import { checkTimeline, clipLength, isUntouched, joinArgs, layoutClips, mergeRuns, scaleTimeline, segmentArgs, textsAss, transitionSeconds, type ClipTimeline, type MediaInfo as ClipMediaInfo, type TimelineClip } from './reel-clips.js';
+import { checkAdds, checkKeep, checkPictures, checkTexts, splitMoment, type EditAdd, cutPlayRanges, cutWords, flagsToIndexRanges, cutPieces, keepSpans, keptFlags, remapMoment, remapTime, spansSeconds, type CutPiece } from './reel-edit.js';
 import { LONG_CLIP, askGemini, prepareOwnMedia } from './own-media-prep.js';
 import { cleanupStep, hasObject, linkFor, loadR2, nightlyBackup, putFile, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS } from './media-store.js';
 import { PACK_NAMES, SCENES, addClip, asOwnMedia, checkPrompt, cleanCheck, faceCountWithClips, filmNext, loadIndex, packsFor, pickCandidates, recordUses, referenceFile, referencePrompt, removeClip, sampleFile, samplePrompt, saveIndex, sceneByCode, type Scene } from './clip-library.js';
@@ -74,6 +75,7 @@ import {
   updateBrollSettings,
   type BrollDisplayTemplate,
   type BrollPlan,
+  type BrollScene,
   type BrollPlanSettings,
   type ImageProvider,
   type VideoProvider,
@@ -104,7 +106,7 @@ import { buildEditorRender } from './editor-render.js';
 import { formatMetaFinding, metaTextGuidelinesPrompt, scanMetaText } from './meta-guidelines.js';
 import { availableAgyModels, availableCodexModels, DEFAULT_ANTHROPIC_MODEL, generateStructuredText, listProviderModels, setClaudeViaApi, type ModelKind, TEXT_PROVIDERS, type TextModelChoice, type TextProvider } from './text-models.js';
 import { findClaims } from './claims.js';
-import { addReelSound, mixReelSound, reelSoundPlan, scaleSoundPlan, soundPlanPath, type ReelSoundCue, type ReelSoundPlan } from './reel-sound.js';
+import { REEL_MUSIC, addReelSound, mixReelSound, reelSoundPlan, scaleSoundPlan, soundPlanPath, type ReelSoundCue, type ReelSoundPlan } from './reel-sound.js';
 import { loadReelMotion, pdfWindow, planReelMotion, timeTheMotion, type HybridVisual } from './reel-motion.js';
 import { loadBrandTheme, loadFreebies, loadMascots } from './brand-theme.js';
 import { clipSections, clipSectionsPrompt, keepEveryClip, reorderWords } from './clip-order.js';
@@ -2609,6 +2611,7 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
   if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) throw refuse(previous.status === 'published' ? 'This reel is already on Instagram.' : 'This reel is being posted now.');
   const job = await readAutoJob(project);
   if (job?.state !== 'completed' || !job.outputPath) throw refuse('The reel is not finished yet.');
+  if (clipRuns.has(project.id)) throw refuse('Your edit is still being saved. Post it in a minute or two.');
   if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) throw refuse('The finished video file is missing. Make the reel again.');
   const ai = options.ai ?? previous?.ai ?? await aiLabelDefault(project, job);
   const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
@@ -3464,10 +3467,12 @@ async function buildHybridBase(project: Project, dir: string, python: string, ff
 const HYBRID_CUT = 'hybrid-cut.json';
 /** The kept words of a cut AI reel; null when it plays its whole narration, or the cut no longer matches its words (a new voice). */
 /** Which narration a cut belongs to: a new voice or script (same word ids, other words) never gets an old cut. */
-const narrationMark = (words: Word[]) => createHash('sha1').update(words.map((word) => `${word.text}@${word.start.toFixed(2)}`).join(' ')).digest('hex').slice(0, 16);
+// Times only, so a spelling fix in the editor keeps the cut; cuts saved with the first mark (word text too) still count.
+const narrationMark = (words: Word[]) => createHash('sha1').update(words.map((word) => `${word.id}@${word.start.toFixed(2)}-${word.end.toFixed(2)}`).join(' ')).digest('hex').slice(0, 16);
+const firstNarrationMark = (words: Word[]) => createHash('sha1').update(words.map((word) => `${word.text}@${word.start.toFixed(2)}`).join(' ')).digest('hex').slice(0, 16);
 async function hybridCutFlags(dir: string, words: Word[]) {
   const raw = await fs.readFile(path.join(dir, HYBRID_CUT), 'utf8').then((text) => JSON.parse(text) as { keep?: KeepRange[]; narration?: string }, () => null);
-  if (!raw?.keep?.length || raw.narration !== narrationMark(words)) return null;
+  if (!raw?.keep?.length || (raw.narration !== narrationMark(words) && raw.narration !== firstNarrationMark(words))) return null;
   const ids = new Set(words.map((word) => word.id));
   if (raw.keep.some((range) => !ids.has(range.startWordId) || !ids.has(range.endWordId))) return null;
   const flags = keptFlags(words, raw.keep);
@@ -4156,6 +4161,7 @@ async function loadAutoJob(project: Project) {
   const saved = await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
   if (!saved || saved.state === 'running' || saved.state === 'review') return null;
   if (saved.package?.state === 'running') { saved.package.state = 'failed'; saved.package.error = 'Interrupted by a restart of the app.'; }
+  if (saved.clipping) { saved.clipping = undefined; saved.clipFailed = 'Stopped (the app restarted). Save your edit again.'; }
   autoJobs.set(project.id, saved); return saved;
 }
 // ---- Stick studio ("write it for me"): settings, AI script, AI narration. Owner login only.
@@ -4855,6 +4861,7 @@ async function autopilotFollow(record: AutopilotRecord) {
     const job = autoJobs.get(project.id) ?? await readAutoJob(project);
     if (job?.state === 'failed') return fail(job.error || 'The reel could not be made.');
     if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
+    if (clipRuns.has(project.id)) return; // a clip edit is being saved: it goes out once that is done
     if (record.previous && (await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) return fail('an AI face could not be made');
     const slotAt = postMoment(record);
     // Made overnight with a face moment that became a picture: it waits in "Needs you" (said in the 7 am summary).
@@ -6716,7 +6723,7 @@ app.get('/api/projects/:id/auto/scenes/:sceneId/thumb', route(async (req, res) =
   const scene = (await reelScenes(project)).find((item) => item.id === id); if (!scene || !settings.ffmpegBin) return void res.status(404).json({ error: 'No such scene' });
   const job = await loadAutoJob(project); const dir = path.join(autoDir, 'scene-thumbs'); await fs.mkdir(dir, { recursive: true });
   let input: string | undefined; let at: number | undefined;
-  if (scene.state !== 'removed' && job?.outputPath && scene.start !== undefined) { input = job.outputPath; at = (scene.start + (scene.end ?? scene.start)) / 2; }
+  if (scene.state !== 'removed' && job?.outputPath && scene.start !== undefined) { input = madeReel(job).output; at = (scene.start + (scene.end ?? scene.start)) / 2; }
   else if (scene.kind === 'cartoon') input = path.join(cutawayDir(project), 'keyframes', `${id}.png`);
   else if (scene.kind === 'picture') input = (await loadBrollPlan(project.workDir))?.scenes.find((s) => s.id === id)?.imageFile;
   const stat = input ? await fs.stat(input).catch(() => null) : null; if (!input || !stat) return void res.status(404).json({ error: 'No picture' });
@@ -6800,7 +6807,10 @@ async function beatEditState(project: Project) {
   const dir = path.join(project.workDir, 'auto');
   const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
   const plan = job?.options?.hybrid ? await loadHybridPlan(dir).catch(() => null) : null;
-  const words = JSON.parse(await fs.readFile(path.join(dir, 'edited-words.json'), 'utf8').catch(() => '{"words":[]}')).words as Array<{ text: string; start: number; end: number }>;
+  // A reel cut in the phone editor: its moments are on the narration's clock, so their lines come from the narration.
+  const cut = plan && project.transcript?.words?.length ? await hybridCutFlags(dir, project.transcript.words) : null;
+  const words = cut ? project.transcript!.words.map(({ text, start, end }) => ({ text, start, end }))
+    : JSON.parse(await fs.readFile(path.join(dir, 'edited-words.json'), 'utf8').catch(() => '{"words":[]}')).words as Array<{ text: string; start: number; end: number }>;
   return { dir, job, plan, words, own: job?.options?.hybrid?.own ?? [] };
 }
 const ownView = (item: OwnMedia) => ({ id: item.id, kind: item.kind, name: item.name, ...(item.seconds ? { seconds: Math.round(item.seconds) } : {}) });
@@ -6932,7 +6942,7 @@ app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
 // auto/before-edit/; if the edit fails or is stopped it is put back (startAutoRun), so a reel waiting for its posting time
 // always has a video. An automatic mentor reel that is edited posts at its slot as the Save screen said (normal or trial).
 const EDIT_BACKUP_DIR = (project: Project) => path.join(project.workDir, 'auto', 'before-edit');
-const EDIT_ROOT_FILES = ['edl.json', 'broll-plan.json', 'reel-package.json', 'reel-motion-plan.json'];
+const EDIT_ROOT_FILES = ['edl.json', 'broll-plan.json', 'reel-package.json', 'reel-motion-plan.json', 'transcript.json'];
 const EDIT_NOTE = 'Edited on the phone';
 const canEditVideo = async (res: express.Response, project: Project) => isAdmin(res) || Boolean((await workspaceFor(projectWorkspaceId(project))).videoEditor);
 /** The reel's play speed now: a reel sped up after it was made plays its 1x timeline faster. */
@@ -6988,6 +6998,8 @@ async function restoreReelEdit(project: Project, job: AutoJob, why: string) {
   for (const name of EDIT_NEW_FILES) if (!files.includes(name)) await fs.rm(path.join(autoDir, name), { force: true });
   const edl = await fs.readFile(path.join(project.workDir, 'edl.json'), 'utf8').then((text) => JSON.parse(text) as Project['edl'], () => null); // AI reels have none
   if (edl) project.edl = edl;
+  const transcript = await fs.readFile(path.join(project.workDir, 'transcript.json'), 'utf8').then((text) => JSON.parse(text) as Project['transcript'], () => null);
+  if (transcript?.words?.length) project.transcript = { ...project.transcript!, words: transcript.words };
   brollPlans.delete(project.id); await touchProject(project);
   for (const key of Object.keys(job) as Array<keyof AutoJob>) delete job[key];
   Object.assign(job, saved, { editFailed: why.slice(0, 300) });
@@ -7002,6 +7014,31 @@ async function autopilotRecordFor(projectId: string) {
   return [...(await loadAutopilotRecords()).values()].find((record) => record.projectId === projectId && !['posting', 'posted'].includes(record.state));
 }
 
+/** Photos and clips she added in the editor (auto/editor-media.json), kept in own/ like her other uploads. */
+type EditorMedia = { id: string; kind: 'image' | 'video' | 'audio'; file: string; name: string; seconds?: number; width?: number; height?: number; hasAudio?: boolean };
+const EDITOR_MEDIA = 'phone-edit-media.json';
+const loadPhoneEditMedia = (project: Project) => fs.readFile(path.join(project.workDir, 'auto', EDITOR_MEDIA), 'utf8').then((text) => (JSON.parse(text) as { items?: EditorMedia[] }).items ?? [], () => [] as EditorMedia[]);
+app.post('/api/projects/:id/auto/editor/media', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
+  const why = await clipEditBlock(project, job); if (why) return void res.status(409).json({ error: why });
+  const items = await loadPhoneEditMedia(project);
+  if (items.length >= 40) return void res.status(400).json({ error: 'This reel already has 40 of your photos, clips and sounds.' });
+  const uploads = await uploadsDir(); const meta = await readUpload(uploads, String(req.body?.uploadId ?? ''));
+  if (meta.kind !== 'video' && meta.kind !== 'image' && meta.kind !== 'audio') return void res.status(400).json({ error: `${meta.name} is not a video, a photo or a sound.` });
+  const source = await completedUploadPath(uploads, meta.id, meta.kind);
+  const id = `E${Math.max(0, ...items.map((m) => Number(/^E(\d+)$/.exec(m.id)?.[1] ?? 0))) + 1}`;
+  const ownDir = path.join(project.workDir, 'own'); await fs.mkdir(ownDir, { recursive: true });
+  const file = path.join(ownDir, `${id}${path.extname(meta.name).toLowerCase() || (meta.kind === 'image' ? '.jpg' : '.mp4')}`);
+  await fs.rm(file, { force: true }); await fs.link(source, file).catch(() => fs.copyFile(source, file));
+  const media = await probe(file).catch(() => null);
+  if (!media || (meta.kind !== 'image' && !(media.duration > 0.5)) || (meta.kind === 'audio' && !media.audioCodec)) return void res.status(400).json({ error: `${meta.name} could not be read. Try a JPG photo, an MP4 / MOV clip or an MP3 / M4A sound.` });
+  const item: EditorMedia = { id, kind: meta.kind, file, name: meta.name.slice(0, 80), ...(meta.kind !== 'image' ? { seconds: Math.round(media.duration * 1000) / 1000 } : {}), width: media.width, height: media.height, ...(meta.kind === 'video' ? { hasAudio: Boolean(media.audioCodec) } : {}) };
+  await atomicWriteJson(path.join(project.workDir, 'auto', EDITOR_MEDIA), { items: [...items, item] });
+  res.json({ item: { id, kind: item.kind, name: item.name, ...(item.seconds ? { seconds: item.seconds } : {}), hasAudio: item.kind === 'video' ? item.hasAudio !== false : item.kind === 'audio', url: mediaUrl(project, id) } });
+}));
+
 app.get('/api/projects/:id/auto/editor', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id));
   if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
@@ -7012,7 +7049,7 @@ app.get('/api/projects/:id/auto/editor', route(async (req, res) => {
   const { ranges } = await editedRanges(project); const speed = editSpeed(job);
   const record = await autopilotRecordFor(project.id); const slot = record ? postMoment(record) : null;
   const common = {
-    editable: true, version: job.finishedAt, previewUrl: job.previewUrl, seconds: job.finalSeconds, speed, outro: (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0),
+    editable: true, version: job.finishedAt, previewUrl: madePreviewUrl(project, job), seconds: madeReel(job).seconds, speed, outro: (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0), clipEdits: clipEditActive(job) ? job.clipEdit!.clips : 0,
     words: words.map(({ id, text, start, end }) => ({ id, text, start, end })),
     play: ranges.map(({ words: span, start, end }) => ({ words: span, start, end })), editFailed: job.editFailed,
     // planTrial: the mentor planned it as a trial reel (the Save screen's switch starts off); otherwise an edit posts it as a normal reel.
@@ -7034,7 +7071,7 @@ app.get('/api/projects/:id/auto/editor', route(async (req, res) => {
         image: shown ? `/api/projects/${encodeURIComponent(project.id)}/auto/editor/frame?from=reel&at=${(((shown[0] + shown[1]) / 2) / speed).toFixed(1)}` : '',
         ...(shown ? { at: shown[0] / speed, end: shown[1] / speed } : {}) }];
     });
-    return void res.json({ ...common, ai: true, keep: flagsToIndexRanges(flags), pictures: moments, sourceFrames: false });
+    return void res.json({ ...common, ai: true, canAdd: true, keep: flagsToIndexRanges(flags), pictures: moments, sourceFrames: false });
   }
   const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir);
   const placed = new Map((JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')).scenes as Array<{ id: string; start: number; end: number }>).map((scene) => [scene.id, scene]));
@@ -7044,7 +7081,10 @@ app.get('/api/projects/:id/auto/editor', route(async (req, res) => {
       image: `/api/projects/${encodeURIComponent(project.id)}/broll/scenes/${encodeURIComponent(scene.id)}/image?v=${encodeURIComponent(scene.generatedAt ?? '')}`,
       ...(at ? { at: at.start / speed, end: at.end / speed } : {}) };
   });
-  res.json({ ...common, keep: flagsToIndexRanges(keptFlags(words, project.edl!.keepRanges)), pictures, sourceFrames: Boolean(project.proxyPath || projectClips(project).length <= 1) });
+  // Pictures can be added where the reel has B-roll; a reel made without pictures has no picture step to make them.
+  const canAdd = Boolean(job.options.broll && plan);
+  res.json({ ...common, canAdd, ...(canAdd ? {} : { addWhy: 'This reel was made without pictures, so pictures cannot be added here.' }),
+    keep: flagsToIndexRanges(keptFlags(words, project.edl!.keepRanges)), pictures, sourceFrames: Boolean(project.proxyPath || projectClips(project).length <= 1) });
 }));
 
 // One small frame of the reel (from=reel, reel seconds) or of her recording (from=source, recording seconds) for the timeline.
@@ -7060,15 +7100,20 @@ app.get('/api/projects/:id/auto/editor/frame', route(async (req, res) => {
   const from = req.query.from === 'source' ? 'source' : 'reel'; const at = Math.max(0, Math.round(Number(req.query.at) * 10) / 10);
   if (!Number.isFinite(at)) return void res.status(400).json({ error: 'Which second?' });
   const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
-  const input = from === 'reel'
-    ? job?.outputPath && await fs.stat(previewPathFor(job.outputPath)).then(() => previewPathFor(job.outputPath!), () => job.outputPath)
+  const made = job?.outputPath ? madeReel(job).output : undefined;
+  const media = req.query.from === 'media' ? (await loadPhoneEditMedia(project)).find((m) => m.id === String(req.query.media ?? '') && m.kind !== 'audio') : undefined;
+  const input = req.query.from === 'media' ? media?.file
+    : from === 'reel' ? made && await fs.stat(previewPathFor(made)).then(() => previewPathFor(made), () => made)
     : project.proxyPath ?? (projectClips(project).length <= 1 ? project.sourcePath : undefined);
   if (!input) return void res.status(404).json({ error: 'No video for that frame.' });
   const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found');
   const dir = path.join(project.workDir, 'auto', 'editor-frames'); await fs.mkdir(dir, { recursive: true });
-  const tag = createHash('sha1').update(`${input}:${at}`).digest('hex').slice(0, 16); const file = path.join(dir, `${from}-${tag}.jpg`);
+  const tag = createHash('sha1').update(`${input}:${at}`).digest('hex').slice(0, 16); const file = path.join(dir, `${req.query.from === 'media' ? 'media' : from}-${tag}.jpg`);
   if (!(await fs.stat(file).catch(() => null))?.size) {
-    await editorFrameSlot(() => run(settings.ffmpegBin!, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', input, '-frames:v', '1', '-vf', 'scale=180:-2', '-q:v', '6', `${file}.part.jpg`], undefined, 30_000));
+    // a photo has no seconds to seek in (FFmpeg writes nothing for -ss on a JPEG); a clip's last frame is the furthest
+    const seekArgs = media?.kind === 'image' ? [] : ['-ss', String(media?.seconds ? Math.min(at, Math.max(0, media.seconds - 0.1)) : at)];
+    await editorFrameSlot(() => run(settings.ffmpegBin!, ['-hide_banner', '-v', 'error', '-y', ...seekArgs, '-i', input, '-frames:v', '1', '-vf', 'scale=180:-2', '-q:v', '6', `${file}.part.jpg`], undefined, 30_000));
+    if (!(await fs.stat(`${file}.part.jpg`).catch(() => null))) return void res.status(404).json({ error: 'No frame there.' });
     await fs.rename(`${file}.part.jpg`, file);
   }
   res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
@@ -7092,29 +7137,392 @@ app.post('/api/projects/:id/auto/editor', route(async (req, res) => {
   const plan = ai ? null : await loadBrollPlan(project.workDir);
   const pictures = Object.entries(checkPictures(plan?.scenes.map((scene) => scene.id) ?? [], req.body?.pictures))
     .filter(([id, on]) => (plan!.scenes.find((scene) => scene.id === id)!.enabled !== false) !== on);
-  if (!check.changed && !pictures.length) return void res.status(400).json({ error: 'Nothing was changed.' });
+  const fixes = checkTexts(words, req.body?.texts);
+  if (!fixes.ok) return void res.status(400).json({ error: fixes.error });
+  const media = await loadPhoneEditMedia(project);
+  const added = checkAdds(words, req.body?.adds, media.filter((m) => m.kind !== 'audio').map((m) => m.id));
+  if (!added.ok) return void res.status(400).json({ error: added.error });
+  const kept = keptFlags(words, check.keepRanges);
+  if (added.adds.some((add) => !kept.slice(add.first, add.last + 1).some(Boolean))) return void res.status(400).json({ error: 'A picture is added on a line that is cut. Put the line back or take the picture off.' });
+  if (added.adds.length && !ai && !(job.options.broll && plan)) return void res.status(400).json({ error: 'This reel was made without pictures, so pictures cannot be added here.' });
+  const fixCount = Object.keys(fixes.texts).length;
+  if (!check.changed && !pictures.length && !fixCount && !added.adds.length) return void res.status(400).json({ error: 'Nothing was changed.' });
   const by = userOf(res)?.username;
+  // Pictures added inside AI moments: the moments are split first, so a line on the AI face is refused before anything changes.
+  const hybridPlan = ai && added.adds.length ? await loadHybridPlan(autoDir) : null;
+  let hybridSegments = hybridPlan?.segments; const newMoments: Array<{ id: string; add: EditAdd }> = [];
+  for (const [k, add] of added.adds.entries()) {
+    if (!hybridSegments) break;
+    const end = words[add.last + 1]?.start ?? project.media.duration;
+    const split = splitMoment(hybridSegments, words[add.first].start, end, `add-${Date.now().toString(36)}-${k + 1}`);
+    if ('error' in split) return void res.status(400).json({ error: `"${words.slice(add.first, add.last + 1).map((w) => w.text).join(' ').slice(0, 40)}": ${split.error}` });
+    hybridSegments = split.segments; newMoments.push({ id: split.id, add });
+  }
   await saveReelEditBackup(project, job);
+  if (fixCount) { // spelling fixes go into the transcript, which the captions (and AI split-screen subtitles) are made from
+    for (const [i, text] of Object.entries(fixes.texts)) words[Number(i)].text = text;
+    const saved = await fs.readFile(path.join(project.workDir, 'transcript.json'), 'utf8').then((t) => JSON.parse(t) as Record<string, unknown>, () => ({}));
+    await atomicWriteJson(path.join(project.workDir, 'transcript.json'), { ...saved, ...project.transcript, words }); await touchProject(project);
+  }
+  const remakeStages: AutoStageId[] = []; let longClips: OwnMedia[] = [];
+  if (hybridPlan && newMoments.length) { // AI reels: the new moments get her photo or clip, or a new AI picture, like Change pictures
+    hybridPlan.segments = hybridSegments!;
+    // a new moment starts blank: with no words from her, its AI picture is made from its own line, not the old moment's prompt
+    for (const { id } of newMoments) { const seg = hybridPlan.segments.find((item) => item.id === id); if (seg) Object.assign(seg, { prompt: undefined, label: undefined, picture: undefined }); }
+    const own = job.options.hybrid!.own ?? [];
+    for (const { add } of newMoments) {
+      const item = add.mediaId ? media.find((m) => m.id === add.mediaId) : undefined;
+      if (item && item.kind !== 'audio' && !own.some((m) => m.id === item.id)) own.push({ id: item.id, kind: item.kind, file: item.file, name: item.name, note: '', ...(item.seconds ? { seconds: item.seconds } : {}), width: item.width, height: item.height });
+    }
+    job.options.hybrid!.own = own;
+    const names = [...new Set([...protectedNames(directorNotesPrompt(await loadDirectorNotes(project.workDir))), ...(hybridPlan.realNames ?? [])])];
+    const result = applyBeatChanges(hybridPlan, newMoments.map(({ id, add }) => ({ id, to: add.to, ...(add.note ? { note: add.note } : {}), ...(add.mediaId ? { ownId: add.mediaId } : {}) })), own,
+      { words: words.map(({ text, start, end }) => ({ text, start, end })), dir: autoDir, names });
+    await Promise.all(result.remove.filter((file) => path.resolve(file).startsWith(path.resolve(autoDir) + path.sep)).map((file) => fs.rm(file, { force: true })));
+    hybridPlan.remake = result.done.map((c) => c.id); longClips = result.longClips;
+    await saveHybridPlan(autoDir, hybridPlan); remakeStages.push('hybrid-make');
+  }
   if (ai) await atomicWriteJson(path.join(autoDir, HYBRID_CUT), { keep: check.keepRanges, narration: narrationMark(words), at: new Date().toISOString(), by });
   else {
     project.edl = { ...project.edl!, keepRanges: check.keepRanges, notes: [...(project.edl!.notes ?? []).filter((note) => note !== EDIT_NOTE), EDIT_NOTE] };
     await atomicWriteJson(path.join(project.workDir, 'edl.json'), project.edl); await touchProject(project);
   }
-  if (plan && pictures.length) {
-    for (const [id, on] of pictures) plan.scenes.find((scene) => scene.id === id)!.enabled = on;
-    await saveBrollPlan(project.workDir, plan); brollPlans.set(project.id, plan);
+  if (plan && pictures.length) for (const [id, on] of pictures) plan.scenes.find((scene) => scene.id === id)!.enabled = on;
+  if (plan && added.adds.length) { // camera reels: new B-roll on those lines; a picture already there makes way
+    const settings = await resolvedSettings(); const modes = plan.scenes.map((scene) => scene.visualMode).filter(Boolean);
+    const mode = modes.sort((a, b) => modes.filter((m) => m === b).length - modes.filter((m) => m === a).length)[0] ?? 'hyperreal-clinical';
+    for (const [k, add] of added.adds.entries()) {
+      const first = words[add.first]; const last = words[add.last]; const line = words.slice(add.first, add.last + 1).map((w) => w.text).join(' ');
+      for (const scene of plan.scenes) if (scene.enabled !== false && scene.sourceStart < last.end - 0.05 && scene.sourceEnd > first.start + 0.05) scene.enabled = false;
+      const id = `add-${Date.now().toString(36)}-${k + 1}`; const item = add.mediaId ? media.find((m) => m.id === add.mediaId) : undefined;
+      const scene: BrollScene = { id, title: (add.note || line).slice(0, 60), startWordId: first.id, endWordId: last.id, sourceStart: first.start, sourceEnd: last.end, narration: line,
+        visualIntent: add.note || line, shotType: item ? 'own' : 'added', imagePrompt: `A picture for this line of the reel: "${line}".${add.note ? ` It must show: ${add.note}.` : ''}`, enabled: true, visualMode: mode, imageStatus: 'none' };
+      if (item?.kind === 'image') {
+        const out = path.join(project.workDir, 'own', `${id}.jpg`);
+        await normalizeImage(item.file, out, 'portrait' === plan.orientation ? '9:16' : '16:9', settings.ffmpegBin, false);
+        Object.assign(scene, { imageFile: out, imageStatus: 'ready', provider: 'manual', generatedAt: new Date().toISOString() });
+      } else if (item?.kind === 'video') {
+        const clipEnd = Math.min(item.seconds ?? 0, Math.max(2, last.end - first.start + 0.6), 15);
+        const cut = await cutOwnVideoPart(settings.ffmpegBin!, { id: item.id, file: item.file, name: item.name, note: '', seconds: item.seconds ?? 0 },
+          { videoId: item.id, clipStart: 0, clipEnd, startWordId: first.id, endWordId: last.id, shows: item.name }, path.join(project.workDir, 'auto', 'own-videos'));
+        Object.assign(scene, { imageFile: cut.still, imageStatus: 'ready', provider: 'manual', own: { video: cut.clip, seconds: cut.seconds, from: item.id } });
+      } else remakeStages.push('broll-images');
+      plan.scenes.push(scene);
+    }
+    plan.scenes.sort((a, b) => a.sourceStart - b.sourceStart);
   }
+  if (plan && (pictures.length || added.adds.length)) { await saveBrollPlan(project.workDir, plan); brollPlans.set(project.id, plan); }
   // An automatic reel waiting for its slot: a person checked it, so it posts as the Save screen said.
   const record = await autopilotRecordFor(project.id);
   if (record) await saveAutopilot({ ...record, checked: { at: new Date().toISOString(), by, normal: req.body?.normal !== false } });
   // Made again from the cutting step; the post caption, hashtags and cover text stay (only a new cover frame is picked).
   const text = job.package?.caption ? { caption: job.package.caption, hashtags: job.package.hashtags, lines: job.package.lines, label: job.package.label, badges: job.package.badges } : undefined;
   if (!resetStagesFrom(job, 'edit')) return void res.status(400).json({ error: 'This reel cannot be cut again.' });
+  if (remakeStages.length) resetStages(job, [...new Set(remakeStages)]); // the new pictures are made first
   Object.assign(job, { keepPackageText: text, editing: { at: Date.now(), by } });
   await persistAutoJob(project, job);
+  if (longClips.length) { // a long clip: Gemini picks the seconds of it that show the line, as in Change pictures
+    const settings = await resolvedSettings();
+    await pickOwnClipStarts({ segments: hybridPlan!.segments, own: longClips, words: words.map(({ text, start, end }) => ({ text, start, end })), ffmpegBin: settings.ffmpegBin!, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', workDir: autoDir })
+      .then(() => saveHybridPlan(autoDir, hybridPlan!)).catch((error) => console.error(`[edit ${project.id}] clip moments:`, error));
+  }
   startAutoRun(project, job, await projectUsageContext(project));
-  console.log(`[edit ${project.id}] by ${by ?? '?'}: ${check.removed} words cut, ${check.added} put back, ${pictures.length} picture${pictures.length === 1 ? '' : 's'} switched${record ? `; autopilot ${record.id} posts as ${req.body?.normal !== false ? 'normal' : 'trial'}` : ''}`);
+  console.log(`[edit ${project.id}] by ${by ?? '?'}: ${check.removed} words cut, ${check.added} put back, ${pictures.length} picture${pictures.length === 1 ? '' : 's'} switched, ${added.adds.length} added, ${fixCount} word${fixCount === 1 ? '' : 's'} fixed${record ? `; autopilot ${record.id} posts as ${req.body?.normal !== false ? 'normal' : 'trial'}` : ''}`);
   res.json(jobView(res, job));
+}));
+
+// ---- "Edit video" → Clips (server/reel-clips.ts): the made reel on a clip timeline, rendered from the made reel.
+const CLIP_EDIT_DIR = (project: Project) => path.join(project.workDir, 'auto', 'clip-edit');
+const CLIP_TIMELINE = (project: Project) => path.join(CLIP_EDIT_DIR(project), 'timeline.json');
+/** Clip edits being rendered now, by project id (in this process: one left over from before a restart is not running). */
+const clipRuns = new Set<string>();
+const clipEditActive = (job: AutoJob) => Boolean(job.clipEdit && job.outputPath && job.clipEdit.output === job.outputPath);
+/** The reel as made (before clip edits): what the Words editor, Change pictures and owner tools work on. */
+const madeReel = (job: AutoJob) => (clipEditActive(job) ? job.clipEdit!.base : { output: job.outputPath!, seconds: job.finalSeconds! });
+/** The phone preview of the reel as made. */
+function madePreviewUrl(project: Project, job: AutoJob) {
+  if (!clipEditActive(job)) return job.previewUrl;
+  const url = downloadUrlFor(project, previewPathFor(job.clipEdit!.base.output)) ?? downloadUrlFor(project, job.clipEdit!.base.output);
+  return url ? `${url}?inline=1` : undefined;
+}
+type SavedClipTimeline = { timeline: ClipTimeline; base: { output: string; seconds: number }; at: number };
+const loadClipTimeline = (project: Project) => fs.readFile(CLIP_TIMELINE(project), 'utf8').then((text) => JSON.parse(text) as SavedClipTimeline, () => null);
+/** Why the reel's clips cannot be edited now; null when they can (every kind of reel, as long as the made video is here). */
+async function clipEditBlock(project: Project, job: AutoJob | null) {
+  if (!job) return 'This reel is not finished.';
+  if (job.state === 'running' || job.state === 'review') return 'This reel is being made. Edit it when it is ready.';
+  if (job.state !== 'completed' || !job.outputPath || !job.finalSeconds) return 'This reel is not finished.';
+  if (clipRuns.has(project.id)) return 'Your last edit is still being saved. Open it again in a minute or two.';
+  if (job.speeding || effectsRuns.has(project.id)) return 'This reel is being changed now. Try again in a minute or two.';
+  if (project.postedAt) return 'It is already posted. Instagram does not let a posted reel be changed.';
+  const sent = (status?: string) => Boolean(status && !['failed', 'draft', 'cancelled'].includes(status));
+  if (sent(project.instagramPost?.status)) return project.instagramPost!.status === 'scheduled' ? 'It is scheduled on Instagram. Cancel the schedule first, then edit it.' : 'It is already on its way to Instagram.';
+  if (sent(project.youtubePost?.status)) return 'It is already scheduled or posted on YouTube.';
+  if (!(await fs.stat(madeReel(job).output).catch(() => null))) return 'The reel\'s video is missing. Make it again to edit it.';
+  return null;
+}
+/** A clip edit whose reel was made again meanwhile is forgotten (its files go). */
+async function settleClipEdit(project: Project, job: AutoJob) {
+  if (!job.clipEdit || clipEditActive(job)) return;
+  const stale = job.clipEdit; job.clipEdit = undefined; await persistAutoJob(project, job);
+  for (const file of [stale.output, previewPathFor(stale.output)]) if (file !== job.outputPath) await fs.rm(file, { force: true });
+  await fs.rm(CLIP_TIMELINE(project), { force: true });
+}
+/** Where the made reel's pictures change (reel seconds): its B-roll, shots and AI moments, else what FFmpeg sees. */
+async function reelCutPoints(project: Project, job: AutoJob, base: { output: string; seconds: number }) {
+  const cache = path.join(CLIP_EDIT_DIR(project), 'cuts.json');
+  const saved = await fs.readFile(cache, 'utf8').then((text) => JSON.parse(text) as { output: string; seconds: number; cuts: number[] }, () => null);
+  if (saved?.output === base.output && saved.seconds === base.seconds) return saved.cuts;
+  const autoDir = path.join(project.workDir, 'auto'); const speed = editSpeed(job); const points: number[] = [];
+  const placed = JSON.parse(await fs.readFile(path.join(autoDir, 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')) as { scenes: Array<{ start: number; end: number }> };
+  for (const scene of placed.scenes ?? []) points.push(scene.start / speed, scene.end / speed);
+  const edit = await editedRanges(project).catch(() => null); let at = 0;
+  for (const shot of edit?.shots ?? []) { at += shot.end - shot.start; points.push(at / speed); }
+  if (job.options.hybrid) for (const visual of await hybridVisuals(project).catch(() => undefined) ?? []) points.push(visual.start / speed, visual.end / speed);
+  if (points.length < 2) { // montages and reels without plans: the picture changes FFmpeg finds
+    const settings = await resolvedSettings(); const preview = previewPathFor(base.output);
+    const input = (await fs.stat(preview).catch(() => null))?.size ? preview : base.output;
+    const found = await run(settings.ffmpegBin!, ['-hide_banner', '-v', 'info', '-t', String(base.seconds), '-i', input, '-an', '-vf', "scale=144:-2,select='gt(scene,0.3)',showinfo", '-f', 'null', '-'], undefined, 120_000)
+      .then(({ stderr }) => [...stderr.matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1])), () => [] as number[]);
+    points.push(...found);
+  }
+  const cuts = [...new Set(points.filter((t) => Number.isFinite(t) && t > 0 && t < base.seconds).map((t) => Math.round(t * 30) / 30))].sort((a, b) => a - b);
+  await fs.mkdir(CLIP_EDIT_DIR(project), { recursive: true }); await atomicWriteJson(cache, { output: base.output, seconds: base.seconds, cuts });
+  return cuts;
+}
+/** Her photos, clips and sounds for the editor (and the checks: kind, length, sound). */
+async function clipMedia(project: Project) {
+  const items = await loadPhoneEditMedia(project);
+  return { items, map: new Map<string, ClipMediaInfo>(items.map((m) => [m.id, { kind: m.kind, seconds: m.seconds, hasAudio: m.kind === 'video' ? m.hasAudio !== false : m.kind === 'audio' }])) };
+}
+const mediaUrl = (project: Project, id: string) => `/api/projects/${encodeURIComponent(project.id)}/auto/editor/media/${encodeURIComponent(id)}`;
+
+app.get('/api/projects/:id/auto/clips', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
+  if (job) await settleClipEdit(project, job);
+  const why = await clipEditBlock(project, job);
+  if (why || !job) return void res.json({ editable: false, why });
+  const base = madeReel(job); const autoDir = path.join(project.workDir, 'auto'); const speed = editSpeed(job);
+  const info = await probe(base.output); const preview = previewPathFor(base.output);
+  const url = downloadUrlFor(project, (await fs.stat(preview).catch(() => null))?.size ? preview : base.output);
+  const edited = JSON.parse(await fs.readFile(path.join(autoDir, 'edited-words.json'), 'utf8').catch(() => '{"words":[]}')) as { words?: CaptionWordIn[] };
+  const words = (edited.words ?? []).map((w) => ({ text: w.text, start: Math.round((w.start / speed) * 1000) / 1000, end: Math.round((w.end / speed) * 1000) / 1000 })).filter((w) => w.start < base.seconds);
+  const saved = clipEditActive(job) ? await loadClipTimeline(project) : null;
+  const { items } = await clipMedia(project);
+  const record = await autopilotRecordFor(project.id); const slot = record ? postMoment(record) : null;
+  const lineWhy = await reelEditBlock(project, job);
+  res.json({
+    editable: true, version: job.finishedAt, clipVersion: job.clipEdit?.at ?? 0, failed: job.clipFailed,
+    reel: { url: url ? `${url}?inline=1` : undefined, seconds: base.seconds, tail: Math.max(0, Math.round((info.duration - base.seconds) * 1000) / 1000) },
+    cuts: await reelCutPoints(project, job, base), words, timeline: saved?.base.output === base.output ? saved.timeline : null,
+    media: items.map((m) => ({ id: m.id, kind: m.kind, name: m.name, seconds: m.seconds, hasAudio: m.kind === 'video' ? m.hasAudio !== false : m.kind === 'audio', url: mediaUrl(project, m.id) })),
+    lines: !lineWhy, lineWhy: lineWhy ?? undefined, ai: Boolean(job.options.hybrid),
+    ...(record && slot ? { slot: { at: slot.toISOString(), planTrial: Boolean(record.trial), kept: Boolean(record.kept) } } : {}),
+  });
+}));
+// The reel's music bed ('bed' in a clip timeline), for the editor's preview.
+app.get('/api/editor/music-bed', (_req, res) => { res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(REEL_MUSIC); });
+// Her photos, clips and sounds, played in the editor's preview.
+app.get('/api/projects/:id/auto/editor/media/:mediaId', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  const item = (await loadPhoneEditMedia(project)).find((m) => m.id === routeParam(req.params.mediaId));
+  if (!item || !(await fs.stat(item.file).catch(() => null))) return void res.status(404).json({ error: 'That photo or clip is gone. Add it again.' });
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(item.file);
+}));
+
+/** Clip edits are waited for: their FFmpeg runs go in the shared CPU queue's quick lane (like exports). */
+const clipWork = <T>(cost: number | 'all', fn: () => Promise<T>) => cpuWork('clip edit', cost, fn, { lane: 'now' });
+/** Make one segment (cached by what it shows): the clip at 1080×1920, 30 fps, with its sound; captions when asked. */
+async function clipSegment(project: Project, clip: TimelineClip, input: { file: string; hasAudio: boolean }, size: [number, number], log: (line: string) => void) {
+  const settings = await resolvedSettings(); const dir = path.join(CLIP_EDIT_DIR(project), 'segments'); await fs.mkdir(dir, { recursive: true });
+  const stat = await fs.stat(input.file);
+  const { id: _id, transition: _t, ...shown } = clip;
+  const tag = createHash('sha1').update(JSON.stringify({ v: 1, shown, file: input.file, size: stat.size, mtime: stat.mtimeMs, W: size[0], H: size[1] })).digest('hex').slice(0, 20);
+  const file = path.join(dir, `${tag}.mp4`);
+  if ((await fs.stat(file).catch(() => null))?.size) return file;
+  const plain = clip.captions ? path.join(dir, `${tag}-plain.mp4`) : file;
+  await clipWork(1, () => run(settings.ffmpegBin!, segmentArgs(clip, input, size[0], size[1], `${plain}.part.mp4`), undefined, 900_000));
+  await fs.rename(`${plain}.part.mp4`, plain);
+  if (clip.captions) {
+    // her talk in the clip, captioned in the reel's style (the same caption renderer and glass card as the reel)
+    try {
+      const wav = path.join(dir, `${tag}.wav`);
+      await run(settings.ffmpegBin!, ['-hide_banner', '-v', 'error', '-y', '-i', plain, '-vn', '-ac', '1', '-ar', '16000', wav], undefined, 120_000);
+      const heard = await transcribeAudio(wav, { provider: settings.sttProvider, ffmpegBin: settings.ffmpegBin!, workDir: dir, geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiSttModel, elevenLabsApiKey: settings.elevenLabsApiKey, onNote: log });
+      await fs.rm(wav, { force: true });
+      const length = clipLength(clip);
+      if (heard.words.length) {
+        const python = await resolvePythonBin(); if (!python) throw new Error('Python was not found');
+        const captions = await renderCaptionLayer({ look: packLook(await projectPack(project)), phrases: buildCaptionPhrases(heard.words.map(({ text, start, end }) => ({ text, start, end })), length), duration: length, outputPath: path.join(dir, `${tag}-captions.txt`), chromeBin: await detectChromeBin(), workDir: dir });
+        const plan = path.join(dir, `${tag}-plan.json`); await fs.writeFile(plan, '{"scenes":[]}');
+        const composed = path.join(dir, `${tag}-captioned.mp4`);
+        await clipWork('all', () => runPython(python, AUTO_COMPOSITE_SCRIPT, [plain, plan, path.join(dir, `${tag}-broll`), captions, String(Math.round(size[1] * 0.651)), '-', composed, String(size[0]), String(size[1])]));
+        // back to the segment format (the joins copy or cross-fade segments of one format)
+        await clipWork(1, () => run(settings.ffmpegBin!, segmentArgs({ ...clip, id: 'c', src: 'reel', kind: 'video', from: 0, to: length, speed: 1, volume: 1, look: undefined, adjust: undefined, zoom: undefined, flip: undefined, rotate: undefined, fit: undefined, captions: undefined }, { file: composed, hasAudio: true }, size[0], size[1], `${file}.part.mp4`), undefined, 900_000));
+        await fs.rename(`${file}.part.mp4`, file);
+        for (const extra of [composed, plan, captions, `${captions.replace(/\.txt$/, '')}-frames`, path.join(dir, `${tag}-broll`)]) await fs.rm(extra, { recursive: true, force: true });
+        log(`captions on a clip of yours: ${heard.words.length} words`);
+      } else { await fs.rename(plain, file); log('no talk heard in a clip of yours, so no captions'); }
+    } catch (error) { // the clip still goes in, without captions
+      log(`captions on a clip of yours failed (it goes in without them): ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
+      if (!(await fs.stat(file).catch(() => null))) await fs.rename(plain, file);
+    }
+    await fs.rm(plain, { force: true });
+  }
+  return file;
+}
+/** Render a clip timeline from the made reel; returns the new reel (with its phone preview) and its talk length. */
+async function renderClipEdit(project: Project, base: { output: string; seconds: number }, timeline: ClipTimeline, log: (line: string) => void) {
+  const settings = await resolvedSettings(); const ffmpegBin = settings.ffmpegBin!;
+  const info = await probe(base.output); const size: [number, number] = [Math.round((info.width || 1080) / 2) * 2, Math.round((info.height || 1920) / 2) * 2];
+  const { items } = await clipMedia(project); const byId = new Map(items.map((m) => [m.id, m]));
+  const inputOf = (src: string) => {
+    if (src === 'reel') return { file: base.output, hasAudio: Boolean(info.audioCodec) };
+    const item = byId.get(src); if (!item) throw new Error('One of your clips or photos is missing. Add it again.');
+    return { file: item.file, hasAudio: item.kind === 'video' && item.hasAudio !== false };
+  };
+  const runs = mergeRuns(timeline.clips); // untouched neighbours render as one piece
+  const { lengths } = layoutClips(runs);
+  const segments: string[] = new Array(runs.length);
+  let done = 0; let next = 0;
+  const worker = async () => {
+    while (next < runs.length) {
+      const i = next++; const clip = runs[i];
+      segments[i] = await clipSegment(project, clip, inputOf(clip.src), size, log);
+      done += 1; log(`piece ${done} of ${runs.length} ready`);
+    }
+  };
+  await Promise.all([worker(), worker()]); // two at a time
+  const tailSeconds = info.duration - base.seconds;
+  const tail = tailSeconds > 0.05 ? await clipSegment(project, { id: 'tail', src: 'reel', kind: 'video', from: base.seconds, to: info.duration, speed: 1, volume: 1 }, inputOf('reel'), size, log) : null;
+  const tailLength = tail ? Math.round(tailSeconds * 30) / 30 : 0;
+  const output = await freshExportPath(project, 'clips-auto-reel.mp4'); const part = `${output}.part.mp4`;
+  const transitions = runs.map((clip, i) => (clip.transition && transitionSeconds(runs, i) > 0 ? { kind: clip.transition.kind, seconds: transitionSeconds(runs, i) } : null));
+  const plain = !timeline.texts.length && !timeline.overlays.length && !timeline.music.length && transitions.every((t) => !t);
+  let talkSeconds: number;
+  try {
+    if (plain) { // cuts only: the segments are joined as they are (seconds, not minutes)
+      const list = path.join(CLIP_EDIT_DIR(project), 'join.txt');
+      await fs.writeFile(list, [...segments, ...(tail ? [tail] : [])].map((file) => `file '${file.replace(/'/g, "'\\''")}'`).join('\n') + '\n');
+      await clipWork(1, () => run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', part], undefined, 900_000));
+      talkSeconds = Math.round(lengths.reduce((sum, n) => sum + Math.round(n * 30) / 30, 0) * 1000) / 1000;
+    } else {
+      const assFile = timeline.texts.length ? path.join(CLIP_EDIT_DIR(project), 'texts.ass') : null;
+      if (assFile) await fs.writeFile(assFile, textsAss(timeline.texts, size[0], size[1]));
+      const overlays = timeline.overlays.map((o) => ({ ...o, ...inputOf(o.src) }));
+      const music = timeline.music.map((m) => ({ ...m, file: m.src === 'bed' ? REEL_MUSIC : inputOf(m.src).file }));
+      log(`joining ${segments.length} pieces${transitions.filter(Boolean).length ? ` with ${transitions.filter(Boolean).length} transitions` : ''}${timeline.texts.length ? `, ${timeline.texts.length} texts` : ''}${overlays.length ? `, ${overlays.length} overlays` : ''}${music.length ? ', music' : ''}…`);
+      const joined = joinArgs({ segments: segments.map((file, i) => ({ file, length: Math.round(lengths[i] * 30) / 30 })), transitions: transitions.slice(0, -1), tail: tail ? { file: tail, length: tailLength } : null,
+        overlays, music, assFile, W: size[0], H: size[1], output: part, escape: (file) => file.replace(/[\\:',[\]]/g, (m) => `\\${m}`) });
+      await clipWork('all', () => run(ffmpegBin, joined.args, undefined, 1_800_000));
+      talkSeconds = joined.talkSeconds;
+    }
+    await fs.rename(part, output);
+  } catch (error) { await fs.rm(part, { force: true }); throw error; }
+  const preview = previewPathFor(output);
+  await clipWork(1, () => makePreviewVideo(ffmpegBin, output, `${preview}.part.mp4`)).then(() => fs.rename(`${preview}.part.mp4`, preview)).catch((error) => log(`preview: ${error instanceof Error ? error.message : error}`));
+  // segments this timeline does not use go (the cache stays small); the ones it uses make the next save quicker
+  const keep = new Set([...segments, ...(tail ? [tail] : [])].map((file) => path.basename(file)));
+  const segDir = path.join(CLIP_EDIT_DIR(project), 'segments');
+  for (const name of await fs.readdir(segDir).catch(() => [] as string[])) if (!keep.has(name)) await fs.rm(path.join(segDir, name), { recursive: true, force: true });
+  return { output, talkSeconds };
+}
+/**
+ * Save a clip edit in the background: the reel keeps pointing at what it was until the new one is ready (an automatic
+ * reel waits for it at its slot). A failed render leaves the reel as it was.
+ */
+function startClipRender(project: Project, job: AutoJob, timeline: ClipTimeline, base: { output: string; seconds: number }, by: string | undefined, checked: boolean) {
+  const log = (line: string) => console.log(`[clips ${project.id}] ${line}`);
+  clipRuns.add(project.id); job.clipping = { at: Date.now(), by }; job.clipFailed = undefined;
+  const started = Date.now();
+  return (async () => {
+    await persistAutoJob(project, job);
+    try {
+      const { output, talkSeconds } = await renderClipEdit(project, base, timeline, log);
+      if (job.state !== 'completed' || madeReel(job).output !== base.output) { // the reel changed meanwhile: this edit is for the old one
+        for (const file of [output, previewPathFor(output)]) await fs.rm(file, { force: true });
+        throw new Error('The reel changed while your edit was being saved. Edit it again.');
+      }
+      const old = clipEditActive(job) ? job.clipEdit!.output : null;
+      await atomicWriteJson(CLIP_TIMELINE(project), { timeline, base, at: Date.now() } satisfies SavedClipTimeline);
+      await pointReelAt(project, job, output, talkSeconds);
+      job.clipEdit = { base, output, seconds: talkSeconds, at: Date.now(), by, clips: timeline.clips.length };
+      if (old && old !== output) for (const file of [old, previewPathFor(old)]) await fs.rm(file, { force: true });
+      log(`saved in ${Math.round((Date.now() - started) / 1000)} s: ${timeline.clips.length} clips, ${talkSeconds.toFixed(1)} s → ${output}`);
+      void notify(projectWorkspaceId(project), { title: 'Your edit is saved', body: `${project.name}: the edited reel is ready.`, url: `/#reel-${project.id}`, tag: `reel-${project.id}` });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      job.clipFailed = why.slice(0, 300); log(`failed: ${why.slice(0, 500)}`);
+      if (checked) { const record = await autopilotRecordFor(project.id); if (record?.checked) { const { checked: _c, ...rest } = record; await saveAutopilot(rest as AutopilotRecord); } }
+      void notify(projectWorkspaceId(project), { title: 'Your edit could not be saved', body: `${project.name}: the reel is as it was before your edit.`, url: `/#reel-${project.id}`, tag: `reel-${project.id}` });
+    } finally {
+      job.clipping = undefined; clipRuns.delete(project.id); await persistAutoJob(project, job);
+    }
+  })();
+}
+/** Back to the reel as made (clip edits off). */
+async function dropClipEdit(project: Project, job: AutoJob) {
+  if (!clipEditActive(job)) return;
+  const edit = job.clipEdit!;
+  await pointReelAt(project, job, edit.base.output, edit.base.seconds); job.clipEdit = undefined;
+  await persistAutoJob(project, job);
+  for (const file of [edit.output, previewPathFor(edit.output)]) await fs.rm(file, { force: true });
+  await fs.rm(CLIP_TIMELINE(project), { force: true });
+}
+/**
+ * Music, speed, cover, ending and effect changes work on the reel as made; a clip edit on it is taken off first and
+ * put on the new reel again afterwards (in the background; its times follow a speed change). If the reel's length
+ * changed in another way, the clip edit is dropped and the phone says so.
+ */
+async function aroundClipEdit<T>(project: Project, job: AutoJob, work: () => Promise<T>, speedChange = false): Promise<T> {
+  if (!clipEditActive(job)) return work();
+  const edit = job.clipEdit!; const saved = await loadClipTimeline(project);
+  await pointReelAt(project, job, edit.base.output, edit.base.seconds); job.clipEdit = undefined; await persistAutoJob(project, job);
+  try { return await work(); }
+  finally {
+    const now = job.outputPath && job.finalSeconds ? { output: job.outputPath, seconds: job.finalSeconds } : null;
+    const factor = now ? now.seconds / edit.base.seconds : 0;
+    if (now && now.output === edit.base.output && (await fs.stat(edit.output).catch(() => null))) { // nothing changed: the edited reel again
+      await pointReelAt(project, job, edit.output, edit.seconds); job.clipEdit = edit; await persistAutoJob(project, job);
+    } else {
+      for (const file of [edit.output, previewPathFor(edit.output)]) await fs.rm(file, { force: true });
+      if (now && saved && job.state === 'completed' && (speedChange || Math.abs(factor - 1) < 0.004)) {
+        const check = checkTimeline(scaleTimeline(saved.timeline, factor), { reelSeconds: now.seconds, media: (await clipMedia(project)).map });
+        if (check.ok) { console.log(`[clips ${project.id}] putting the clip edit on the changed reel (×${factor.toFixed(3)})`); void startClipRender(project, job, check.timeline, now, edit.by, false); }
+        else { job.clipFailed = `Your clip edits were taken off: ${check.error}`; await persistAutoJob(project, job); }
+      } else if (saved) { job.clipFailed = 'The reel changed, so your clip edits were taken off. Edit it again.'; await persistAutoJob(project, job); }
+    }
+  }
+}
+
+app.post('/api/projects/:id/auto/clips', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
+  if (job) await settleClipEdit(project, job);
+  const why = await clipEditBlock(project, job);
+  if (why || !job) return void res.status(409).json({ error: why ?? 'This reel is not finished.' });
+  if (Number(req.body?.version) !== job.finishedAt || Number(req.body?.clipVersion ?? 0) !== (job.clipEdit?.at ?? 0)) return void res.status(409).json({ error: 'This reel changed since you opened the editor. Open it again.' });
+  const by = userOf(res)?.username; const base = madeReel(job);
+  const record = await autopilotRecordFor(project.id);
+  const untouched = req.body?.reset === true;
+  const check = untouched ? null : checkTimeline(req.body?.timeline, { reelSeconds: base.seconds, media: (await clipMedia(project)).map });
+  if (check && !check.ok) return void res.status(400).json({ error: check.error });
+  if (untouched || (check?.ok && isUntouched(check.timeline, base.seconds))) { // back to the reel as made
+    if (!clipEditActive(job)) return void res.status(400).json({ error: 'Nothing was changed.' });
+    await dropClipEdit(project, job); job.clipFailed = undefined; await persistAutoJob(project, job);
+    console.log(`[clips ${project.id}] by ${by ?? '?'}: clip edits taken off`);
+    return void res.json(jobView(res, job));
+  }
+  const timeline = (check as { ok: true; timeline: ClipTimeline }).timeline;
+  // An automatic reel waiting for its slot: a person checked it, so it posts as the Save screen said.
+  if (record) await saveAutopilot({ ...record, checked: { at: new Date().toISOString(), by, normal: req.body?.normal !== false } });
+  void startClipRender(project, job, timeline, base, by, Boolean(record));
+  console.log(`[clips ${project.id}] by ${by ?? '?'}: ${timeline.clips.length} clips, ${timeline.texts.length} texts, ${timeline.overlays.length} overlays, ${timeline.music.length} music${record ? `; autopilot ${record.id} posts as ${req.body?.normal !== false ? 'normal' : 'trial'}` : ''}`);
+  res.status(202).json(jobView(res, job));
 }));
 
 /**
@@ -7236,13 +7644,15 @@ app.post('/api/projects/:id/auto/effects', route(async (req, res) => {
   if (effectsRuns.has(project.id)) return void res.status(409).json({ error: 'Already redoing the effects for this reel.' });
   const settings = await resolvedSettings(); const python = await resolvePythonBin();
   if (!settings.ffmpegBin || !python) throw new Error('FFmpeg or Python was not found');
+  if (clipRuns.has(project.id)) return void res.status(409).json({ error: 'A clip edit is being saved for this reel.' });
   effectsRuns.add(project.id); res.status(202).json({ ok: true });
   const keepSpeed = job.speed ?? (job.builtSpeed ? 1 : await defaultReelSpeed(projectWorkspaceId(project))); // put back after the remake
-  const previous = [job.outputPath, previewPathFor(job.outputPath), ...(job.speedBase ? [job.speedBase.output, previewPathFor(job.speedBase.output)] : [])];
-  const duration = job.speedBase?.seconds ?? job.finalSeconds; const replan = req.body?.replan !== false; const recaption = req.body?.captions === true; const makeCover = req.body?.cover === true;
+  const made = madeReel(job); // a clip edit is taken off for the remake and put on the new reel again (aroundClipEdit)
+  const previous = [made.output, previewPathFor(made.output), ...(job.speedBase ? [job.speedBase.output, previewPathFor(job.speedBase.output)] : [])];
+  const duration = job.speedBase?.seconds ?? made.seconds; const replan = req.body?.replan !== false; const recaption = req.body?.captions === true; const makeCover = req.body?.cover === true;
   const voice = req.body?.voice === 'isolate' || req.body?.voice === 'plain' ? req.body.voice as 'isolate' | 'plain' : undefined; // DeepFilterNet-cleaned voice, or back to the plain one
   const coverStyle = isCoverStyle(req.body?.coverStyle) ? req.body.coverStyle as CoverStyle : undefined; // side | split | post (default: the clinic's)
-  void runWithUsage(await projectUsageContext(project), async () => {
+  void runWithUsage(await projectUsageContext(project), () => aroundClipEdit(project, job, async () => {
     const started = Date.now(); const log = (detail: string) => console.log(`[effects ${project.id}] ${detail}`);
     try {
       await heldFilesBack(project, job); // base.mp4 and the voice tracks, if a render computer still has them
@@ -7279,7 +7689,7 @@ app.post('/api/projects/:id/auto/effects', route(async (req, res) => {
       log(`done in ${Math.round((Date.now() - started) / 1000)} s → ${job.outputPath}`);
     } catch (error) { console.error(`[effects ${project.id}] failed:`, error); }
     finally { effectsRuns.delete(project.id); }
-  });
+  }));
 }));
 /**
  * Speed of a finished reel (owner, 2026-12-03): 1, 1.05, 1.1, 1.15 or 1.2. Always made from the 1x reel (job.speedBase), so
@@ -7357,6 +7767,9 @@ async function makeReelSpeed(project: Project, job: AutoJob, speed: number, ffmp
  * the reel had is put back afterwards.
  */
 async function atNormalSpeed<T>(project: Project, job: AutoJob, work: () => Promise<T>): Promise<T> {
+  return aroundClipEdit(project, job, () => atNormalSpeedNow(project, job, work));
+}
+async function atNormalSpeedNow<T>(project: Project, job: AutoJob, work: () => Promise<T>): Promise<T> {
   const speed = job.speed;
   await resetReelSpeed(project, job);
   const result = await work();
@@ -7396,10 +7809,11 @@ app.post('/api/projects/:id/auto/speed', route(async (req, res) => {
   const speed = reelSpeedValue(req.body?.speed);
   if (!speed) return void res.status(400).json({ error: `Speed must be one of ${REEL_SPEEDS.join(', ')}.` });
   const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found');
-  if (speed === 1) { await resetReelSpeed(project, job); return void res.json(jobView(res, job)); }
+  if (clipRuns.has(project.id)) return void res.status(409).json({ error: 'Your edit is still being saved. Change the speed in a minute or two.' });
+  if (speed === 1) { await aroundClipEdit(project, job, () => resetReelSpeed(project, job), true); return void res.json(jobView(res, job)); }
   job.speeding = speed; // the phone sees it straight away
   res.status(202).json(jobView(res, job));
-  void makeReelSpeed(project, job, speed, settings.ffmpegBin).catch((error) => console.error(`[speed ${project.id}] failed:`, error));
+  void aroundClipEdit(project, job, () => makeReelSpeed(project, job, speed, settings.ffmpegBin!), true).catch((error) => console.error(`[speed ${project.id}] failed:`, error));
 }));
 // Owner: add music and sound effects to a reel that was finished without them (sound only, no re-render).
 app.post('/api/projects/:id/auto/sound', route(async (req, res) => {
