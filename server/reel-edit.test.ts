@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkKeep, checkPictures, flagsToIndexRanges, keptFlags, keptSeconds, reelTime, splitLines, type EditWord } from './reel-edit.js';
+import { checkKeep, checkPictures, cutPlayRanges, cutWords, flagsToIndexRanges, keepSpans, keptFlags, keptSeconds, reelTime, remapSpan, remapTime, cutPieces, remapMoment, spansSeconds, splitLines, type EditWord } from './reel-edit.js';
 
 // Three sentences, one second a word, with a long pause before the third.
 const words: EditWord[] = ['Brushing', 'harder', 'hurts.', 'um', 'so', 'basically,', 'use', 'a', 'soft', 'brush.']
@@ -57,3 +57,50 @@ test('pictures: only this reel\'s scenes and only on/off', () => {
   assert.deepEqual(checkPictures(['a', 'b'], { a: false, b: true, c: false, d: 'no' }), { a: false, b: true });
   assert.deepEqual(checkPictures(['a'], null), {});
 });
+
+test('AI reels: kept spans pad the words, keep the whole start and end, and sit on whole frames', () => {
+  const flags = words.map((_, i) => !(i >= 3 && i <= 5)); // cut "um so basically," (words 3-5, 3.0-5.8 s)
+  const spans = keepSpans(words, flags, 12);
+  assert.equal(spans.length, 2);
+  assert.equal(spans[0][0], 0, 'the start of the narration stays');
+  assert.ok(spans[0][1] > 2.8 && spans[0][1] <= 3 - 0.01 + 1e-9, `first span ends in the gap before the cut: ${spans[0][1]}`);
+  assert.ok(spans[1][0] >= 5.8 && spans[1][0] <= 8, 'second span starts after the cut words');
+  assert.equal(spans[1][1], 12, 'the end of the narration stays');
+  for (const [a, b] of spans) for (const t of [a, b]) assert.ok(Math.abs(t * 30 - Math.round(t * 30)) < 1e-6, `${t} is on a frame`);
+  assert.deepEqual(keepSpans(words, words.map(() => true), 12), [[0, 12]]);
+});
+
+test('AI reels: moments, play ranges and caption words follow the cut', () => {
+  const flags = words.map((_, i) => !(i >= 3 && i <= 5));
+  const spans: Array<[number, number]> = [[0, 2.9], [7.9, 12]];
+  assert.ok(Math.abs(spansSeconds(spans) - 7) < 1e-9);
+  assert.deepEqual(remapSpan(1, 2, spans), [[1, 2]]);
+  assert.deepEqual(remapSpan(2, 9, spans).map(([a, b]) => [a, Math.round(b * 10) / 10]), [[2, 4]], 'a moment across the cut joins up');
+  assert.deepEqual(remapSpan(3.5, 5, spans), [], 'a moment wholly cut is gone');
+  assert.deepEqual(cutPlayRanges(words, flags, spans), [{ words: [0, 2], start: 0, end: 2.9 }, { words: [6, 9], start: 7.9, end: 12 }]);
+  const kept = cutWords(words, flags, spans);
+  assert.deepEqual(kept.map((w) => w.text), ['Brushing', 'harder', 'hurts.', 'use', 'a', 'soft', 'brush.']);
+  assert.ok(Math.abs(kept[3].start - 3) < 1e-9, '"use" (8 s) plays at 2.9 + 0.1');
+});
+
+test('AI reels: sound cues move with the cut, or go with a cut part', () => {
+  const spans: Array<[number, number]> = [[0, 2.9], [7.9, 12]];
+  assert.equal(remapTime(1, spans), 1);
+  assert.equal(remapTime(5, spans), null);
+  assert.ok(Math.abs(remapTime(9, spans)! - 4) < 1e-9);
+});
+
+test('AI reels: a sliver of a cut moment at a join is covered by its neighbour, not flashed', () => {
+  // moments: A 0-10, B 10-14 (cut away but for 0.07 s), C 14.07-20
+  const spans: Array<[number, number]> = [[0, 9], [14, 20]];
+  const pieces = cutPieces(spans, [10, 14.07]);
+  assert.deepEqual(pieces[0], { start: 0, end: 9, from: 0, to: 9, lead: 0, tail: 0 });
+  assert.equal(pieces[1].from, onFrameTest(14.07)); assert.equal(pieces[1].to, 20);
+  assert.ok(Math.abs(pieces[1].lead - (onFrameTest(14.07) - 14)) < 1e-9);
+  assert.deepEqual(remapMoment(10, 14.07, pieces), [], 'B does not show at all');
+  const c = remapMoment(14.07, 20, pieces); assert.equal(c.length, 1); assert.ok(Math.abs(c[0][0] - 9) < 1e-9 && Math.abs(c[0][1] - 15) < 1e-9, `C fills the whole second span: ${c}`);
+  assert.deepEqual(remapMoment(0, 10, pieces), [[0, 9]]);
+  // a span wholly inside one moment is left alone
+  assert.deepEqual(cutPieces([[2, 5]], [10]), [{ start: 2, end: 5, from: 2, to: 5, lead: 0, tail: 0 }]);
+});
+const onFrameTest = (t: number) => Math.round(t * 30) / 30;

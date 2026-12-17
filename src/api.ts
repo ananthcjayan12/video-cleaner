@@ -340,9 +340,10 @@ export type ReelBeat = { id: string; shows: 'stick' | 'ai' | 'own' | 'face' | 's
 export type OwnItem = { id: string; kind: 'image' | 'video'; name: string; seconds?: number };
 export type BeatChange = { id: string; to: BeatTo; note?: string; ownId?: string };
 /** "Edit video": one B-roll picture of the reel (at/end: where it shows in the current reel, seconds). */
-export type EditorPicture = { id: string; title: string; first: number; last: number; on: boolean; image: string; at?: number; end?: number };
+/** A B-roll picture, or (AI reels, locked) a moment of the reel: face, picture, stick scene or her own clip, swapped in Change pictures. */
+export type EditorPicture = { id: string; title: string; first: number; last: number; on: boolean; image: string; at?: number; end?: number; kind?: 'talking' | 'broll' | 'stick' | 'own'; locked?: boolean };
 export type ReelEditor = { editable: false; why?: string } | {
-  editable: true; version: number; previewUrl?: string; seconds?: number; speed: number; outro: number;
+  editable: true; version: number; previewUrl?: string; seconds?: number; speed: number; outro: number; ai?: boolean;
   words: Array<{ id: string; text: string; start: number; end: number }>; keep: Array<[number, number]>;
   play: Array<{ words: [number, number]; start: number; end: number }>; pictures: EditorPicture[]; sourceFrames: boolean;
   editFailed?: string; slot?: { at: string; planTrial: boolean; kept: boolean };

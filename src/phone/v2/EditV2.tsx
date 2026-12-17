@@ -18,20 +18,20 @@ type Draft = { kept: boolean[]; pictures: Record<string, boolean> };
 type Pick = { kind: 'line'; index: number } | { kind: 'picture'; id: string } | null;
 const ZOOMS = [24, 40, 64];
 
-export default function EditPage({ id, onBack, onJob, onToast }: { id: string; onBack: () => void; onJob: (job: AutoJob) => void; onToast: (text: string) => void }) {
+export default function EditPage({ id, onBack, onJob, onToast, onPictures }: { id: string; onBack: () => void; onJob: (job: AutoJob) => void; onToast: (text: string) => void; onPictures?: () => void }) {
   const [data, setData] = useState<ReelEditor | null>(null); const [error, setError] = useState('');
   useEffect(() => { void api.reelEditor(id).then(setData, (err) => setError(errorText(err))); }, [id]);
   if (error) return <Shell onBack={onBack}><Notice tone="error">{error}</Notice></Shell>;
   if (!data) return <Shell onBack={onBack}><Loading text="Opening the editor…" /></Shell>;
   if (!data.editable) return <Shell onBack={onBack}><Empty icon="cut" title="This reel can't be edited here" text={data.why} /></Shell>;
-  return <Editor id={id} data={data} onBack={onBack} onJob={onJob} onToast={onToast} />;
+  return <Editor id={id} data={data} onBack={onBack} onJob={onJob} onToast={onToast} onPictures={onPictures} />;
 }
 
 function Shell({ onBack, children }: { onBack: () => void; children: React.ReactNode }) {
   return <><TopBar className="is-back"><Button icon="back" onClick={onBack}>Your reel</Button></TopBar><div className="ui-content ui-frame-step">{children}</div></>;
 }
 
-function Editor({ id, data, onBack, onJob, onToast }: { id: string; data: Editable; onBack: () => void; onJob: (job: AutoJob) => void; onToast: (text: string) => void }) {
+function Editor({ id, data, onBack, onJob, onToast, onPictures }: { id: string; data: Editable; onBack: () => void; onJob: (job: AutoJob) => void; onToast: (text: string) => void; onPictures?: () => void }) {
   const { words, play, speed } = data;
   const lines = useMemo(() => splitLines(words), [words]);
   const start = useMemo<Draft>(() => {
@@ -47,7 +47,10 @@ function Editor({ id, data, onBack, onJob, onToast }: { id: string; data: Editab
   const views = useMemo(() => layoutLines(words, draft.kept, play, speed, pps, lines), [words, draft.kept, play, speed, pps, lines]);
   const skips = useMemo(() => skipSpans(words, draft.kept, play, speed), [words, draft.kept, play, speed]);
   const summary = editSummary(lines, start.kept, draft.kept, start.pictures, draft.pictures);
-  const seconds = draftSeconds(words, draft.kept, speed, data.outro);
+  // The reel's real length, moved by what the edit takes out or puts back (the word-based estimate alone misses the
+  // quiet at the start and end, so an untouched reel showed 0:37 for 0:38).
+  const startSeconds = useMemo(() => draftSeconds(words, start.kept, speed, data.outro), [words, start, speed, data.outro]);
+  const seconds = Math.max(0, (data.seconds ?? startSeconds) + draftSeconds(words, draft.kept, speed, data.outro) - startSeconds);
   const [pick, setPick] = useState<Pick>(null);
   const [sheet, setSheet] = useState<'' | 'save' | 'leave'>('');
 
@@ -121,7 +124,7 @@ function Editor({ id, data, onBack, onJob, onToast }: { id: string; data: Editab
               const w = v.state === 'cut' ? v.w : Math.max(44, Math.round(((p.at !== undefined && p.end !== undefined ? (p.end - p.at) * speed : 2.2)) * pps));
               return <button key={p.id} type="button" className={cx('ed-pic', !draft.pictures[p.id] && 'is-off', gone && 'is-gone', pick?.kind === 'picture' && pick.id === p.id && 'is-picked')}
                 style={{ left: x, width: w }} aria-label={`Picture: ${p.title}${draft.pictures[p.id] ? '' : ' (off)'}`} onClick={() => setPick({ kind: 'picture', id: p.id })}>
-                <img src={p.image} alt="" loading="lazy" />
+                {p.image ? <img src={p.image} alt="" loading="lazy" /> : <Icon name="cut" />}
               </button>;
             })}
           </div>
@@ -145,7 +148,7 @@ function Editor({ id, data, onBack, onJob, onToast }: { id: string; data: Editab
     </div>
 
     <div className="ed-panel">
-      {!pick && <p className="ed-hint">Tap a line to cut it, or a picture to switch it off. Cut lines stay as a small <Icon name="cut" /> so you can put them back.</p>}
+      {!pick && <p className="ed-hint">{data.ai ? 'Tap a line to cut it. The face, pictures and voice are cut together, so the lips stay in time.' : 'Tap a line to cut it, or a picture to switch it off.'} Cut lines stay as a small <Icon name="cut" /> so you can put them back.</p>}
       {line && <>
         <p className="ed-panel-head"><strong>{line.state === 'cut' ? 'Cut line' : 'This line'}</strong><span>Tap words to cut or keep them</span></p>
         <div className="ed-words">{words.slice(line.first, line.last + 1).map((word, k) => {
@@ -155,9 +158,9 @@ function Editor({ id, data, onBack, onJob, onToast }: { id: string; data: Editab
         {line.reelStart === undefined && line.state !== 'cut' && <p className="ed-note">Not in the reel yet: you'll see it after you save.</p>}
       </>}
       {picture && <div className="ed-picture">
-        <img src={picture.image} alt="" />
+        {picture.image ? <img src={picture.image} alt="" /> : <IconTile name="cut" />}
         <div><strong>{picture.title}</strong>
-          <span>{!draft.kept.slice(picture.first, picture.last + 1).some(Boolean) ? 'Its line is cut, so it will not show.' : draft.pictures[picture.id] ? 'Shows over this line.' : 'Switched off: her video shows instead.'}</span></div>
+          <span>{!draft.kept.slice(picture.first, picture.last + 1).some(Boolean) ? 'Its line is cut, so it will not show.' : picture.locked ? (picture.kind === 'talking' ? 'Cut with the voice when you cut its words.' : 'To swap it for another picture, your photo or the face, use Change pictures.') : draft.pictures[picture.id] ? 'Shows over this line.' : 'Switched off: her video shows instead.'}</span></div>
       </div>}
     </div>
 
@@ -168,7 +171,11 @@ function Editor({ id, data, onBack, onJob, onToast }: { id: string; data: Editab
           : <Button kind="danger" icon="trash" onClick={() => setWords(line.first, line.last, false)}>Delete line</Button>}
         <Button kind="secondary" onClick={() => setPick(null)}>Done</Button>
       </div>}
-      {picture && <div className="ui-actions">
+      {picture?.locked && <div className="ui-actions">
+        {onPictures && <Button kind="primary" icon="image" onClick={() => (summary.changed ? onToast('Save or undo your cuts first, then change pictures.') : onPictures())}>Change pictures</Button>}
+        <Button kind="secondary" onClick={() => setPick(null)}>Done</Button>
+      </div>}
+      {picture && !picture.locked && <div className="ui-actions">
         {draft.pictures[picture.id]
           ? <Button kind="danger" icon="trash" onClick={() => change({ ...draft, pictures: { ...draft.pictures, [picture.id]: false } })}>Switch off</Button>
           : <Button kind="primary" icon="image" onClick={() => change({ ...draft, pictures: { ...draft.pictures, [picture.id]: true } })}>Switch on</Button>}
@@ -210,7 +217,7 @@ function SaveSheet({ id, data, draft, seconds, summary, onClose, onJob, onToast 
     <List>
       {rows.map((row) => <Row key={row.text} lead={<IconTile name={row.icon} />} title={row.text} />)}
       <Row lead={<IconTile name="film" />} title={`New length about ${clock(seconds)}`} sub={data.seconds ? `Now ${clock(data.seconds)}` : undefined} />
-      <Row lead={<IconTile name="image" />} title="No new pictures are made" sub="Captions and effects are redone to fit" />
+      <Row lead={<IconTile name="image" />} title="No new pictures are made" sub={data.ai ? 'Face, pictures and voice are cut together; captions and effects are redone to fit' : 'Captions and effects are redone to fit'} />
       {data.slot && <Row lead={<IconTile name="clock" />} title={`Goes out ${slotLabel(data.slot.at)}`} sub={data.slot.kept ? 'Waits for you to post it' : 'It waits for this edit if needed'} />}
       {data.slot && <Row title="Post as a normal reel" sub={normal ? 'You checked it. Off = trial reel' : 'Goes out as a trial reel'} chevron={false}
         trail={<Toggle checked={normal} label="Post as a normal reel" onChange={setNormal} />} />}

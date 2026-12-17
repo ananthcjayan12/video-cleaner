@@ -45,7 +45,9 @@ A finished camera reel that has not gone out yet shows **Edit video** on its Rea
 - The preview jumps over what is cut straight away; **Save & make** makes the reel again from the cutting step. Pictures, the transcript, the post caption and the cover text are kept. The motion plan is made again (a small AI call) and a new cover frame is picked.
 - If making the edit fails or is stopped, the reel from before it is put back (kept in `auto/before-edit/`), so it still goes out.
 - An automatic mentor reel that is edited posts at its time as a normal reel (the Save screen's switch; off = trial; it starts off only when the mentor planned a trial). The autopilot waits for an edit still being made. If the edit fails, the old reel goes out as it would have.
-- Not yet: AI-face reels (use Change pictures), adding new pictures or clips, and caption text. Logic: `server/reel-edit.ts`, `src/reel-edit-view.ts`, screen `src/phone/v2/EditV2.tsx`; mock-ups in `docs/video-editor-2026-12`.
+- AI-face reels (face + voice) can have lines cut too: the made picture and voice are cut at the same word gaps after the moments are stitched, so no face, picture or voice is made again and the lips stay in time. The cut is kept in `auto/hybrid-cut.json` (tied to that narration, so a new voice never gets an old cut) and applied again whenever the cutting step runs, e.g. after Change pictures. Where a cut leaves only a sliver of a moment that is otherwise gone, the neighbouring moment's frame is held instead of flashing it. The moments show on the timeline to look at; they are swapped in Change pictures, which then lists only the moments still in the reel.
+- The reel from before an edit (every file at the top of `auto/`, a few dozen MB) is kept until the edit is made, then only its small plan files stay.
+- Not yet: face + pictures reels made from a camera recording, clip montages, adding new pictures or clips, and caption text. Logic: `server/reel-edit.ts`, `src/reel-edit-view.ts`, screen `src/phone/v2/EditV2.tsx`; mock-ups in `docs/video-editor-2026-12`.
 
 ## Post to each account's Instagram (PostPilot)
 

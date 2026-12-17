@@ -1,7 +1,7 @@
 import { stoppable } from './child-stop.js'; // first: ties the programs a reel starts to its Stop button
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
-import { checkKeep, checkPictures, flagsToIndexRanges, keptFlags } from './reel-edit.js';
+import { checkKeep, checkPictures, cutPlayRanges, cutWords, flagsToIndexRanges, cutPieces, keepSpans, keptFlags, remapMoment, remapTime, spansSeconds, type CutPiece } from './reel-edit.js';
 import { LONG_CLIP, askGemini, prepareOwnMedia } from './own-media-prep.js';
 import { cleanupStep, hasObject, linkFor, loadR2, nightlyBackup, putFile, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS } from './media-store.js';
 import { PACK_NAMES, SCENES, addClip, asOwnMedia, checkPrompt, cleanCheck, faceCountWithClips, filmNext, loadIndex, packsFor, pickCandidates, recordUses, referenceFile, referencePrompt, removeClip, sampleFile, samplePrompt, saveIndex, sceneByCode, type Scene } from './clip-library.js';
@@ -41,7 +41,7 @@ import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs } from 'node:fs';
 import { loadEditorMedia, importEditorMedia, resolveEditorMedia, type EditorMediaKind } from './editor-media.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -2813,7 +2813,7 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
     .then(async () => {
       if (job.stopRequested && await putBack('Stopped')) return;
       job.state = job.stopRequested ? 'stopped' : 'completed'; if (job.stopRequested) job.error = 'Stopped';
-      if (job.state === 'completed') job.editing = undefined;
+      if (job.state === 'completed' && job.editing) { job.editing = undefined; await trimReelEditBackup(project); }
     })
     .catch(async (error) => {
       const why = job.stopRequested ? 'Stopped' : error instanceof Error ? error.message : String(error);
@@ -3408,12 +3408,55 @@ async function buildHybridBase(project: Project, dir: string, python: string, ff
     await fs.copyFile(path.join(path.dirname(talk.speech), 'speech-raw.wav'), path.join(dir, 'speech-raw.wav')).catch(() => undefined);
   }
   else await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', project.sourcePath, '-af', 'highpass=f=70,loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '48000', '-ac', '1', path.join(dir, 'speech-master.wav')], undefined, 300_000);
+  // Lines cut in the phone editor (auto/hybrid-cut.json): the made picture and voice are cut at the same word gaps,
+  // so the face moments keep their lip sync; everything after this step reads the cut timeline.
+  const cut = talk ? null : await hybridCutSpans(project);
+  if (cut) { note(`Cutting out ${cut.flags.filter((kept) => !kept).length} words…`); await cutHybridFiles(ffmpegBin, dir, cut.spans, cut.pieces); }
+  const length = cut ? spansSeconds(cut.spans) : duration;
+  const shots = plan.segments.flatMap((seg) => (cut ? remapMoment(seg.start, seg.end, cut.pieces) : [[seg.start, seg.end] as [number, number]]).map(([start, end]) => ({ start, end })));
   // edit.json ranges map the source words onto the reel (motion plan): the kept passages for camera reels.
-  await fs.writeFile(path.join(dir, 'edit.json'), JSON.stringify({ ranges: talk ? talk.ranges : [{ words: [0, words.length - 1], start: 0, end: duration }], shots: plan.segments.map((seg) => ({ start: seg.start, end: seg.end })) }));
-  await fs.writeFile(path.join(dir, 'edited-words.json'), JSON.stringify({ words: words.map(({ id, text, start, end }) => ({ id, text, start, end })), duration })); // duration: the package step picks cover frames with it
+  await fs.writeFile(path.join(dir, 'edit.json'), JSON.stringify({ ranges: talk ? talk.ranges : cut ? cutPlayRanges(words, cut.flags, cut.spans) : [{ words: [0, words.length - 1], start: 0, end: duration }], shots }));
+  const shown = cut ? cutWords(words, cut.flags, cut.spans) : words;
+  await fs.writeFile(path.join(dir, 'edited-words.json'), JSON.stringify({ words: shown.map(({ id, text, start, end }) => ({ id, text, start, end })), duration: length })); // duration: the package step picks cover frames with it
   await muxBase(ffmpegBin, dir, true);
-  note(`${plan.segments.length} visuals · ${Math.round(duration)} s`);
-  return { duration };
+  note(`${plan.segments.length} visuals · ${Math.round(length)} s${cut ? ' · cut on the phone' : ''}`);
+  return { duration: length };
+}
+/** auto/hybrid-cut.json: the words an AI reel keeps after lines were cut in the phone editor (server/reel-edit.ts). */
+const HYBRID_CUT = 'hybrid-cut.json';
+/** The kept words of a cut AI reel; null when it plays its whole narration, or the cut no longer matches its words (a new voice). */
+/** Which narration a cut belongs to: a new voice or script (same word ids, other words) never gets an old cut. */
+const narrationMark = (words: Word[]) => createHash('sha1').update(words.map((word) => `${word.text}@${word.start.toFixed(2)}`).join(' ')).digest('hex').slice(0, 16);
+async function hybridCutFlags(dir: string, words: Word[]) {
+  const raw = await fs.readFile(path.join(dir, HYBRID_CUT), 'utf8').then((text) => JSON.parse(text) as { keep?: KeepRange[]; narration?: string }, () => null);
+  if (!raw?.keep?.length || raw.narration !== narrationMark(words)) return null;
+  const ids = new Set(words.map((word) => word.id));
+  if (raw.keep.some((range) => !ids.has(range.startWordId) || !ids.has(range.endWordId))) return null;
+  const flags = keptFlags(words, raw.keep);
+  return flags.every(Boolean) ? null : flags;
+}
+/** The narration seconds a cut AI reel keeps, its kept words, and the picture shown for each span; or null. */
+async function hybridCutSpans(project: Project) {
+  const words = project.transcript?.words; if (!words?.length) return null;
+  const dir = path.join(project.workDir, 'auto');
+  const flags = await hybridCutFlags(dir, words); if (!flags) return null;
+  const spans = keepSpans(words, flags, project.media.duration);
+  const plan = await loadHybridPlan(dir).catch(() => null);
+  return { flags, spans, pieces: cutPieces(spans, (plan?.segments ?? []).map((seg) => seg.start).filter((t) => t > 0)) };
+}
+/** Cut auto/video.mp4 (silent picture) and auto/speech-master.wav to the kept spans (whole frames, so they stay in sync). */
+async function cutHybridFiles(ffmpegBin: string, dir: string, spans: Array<[number, number]>, pieces: CutPiece[]) {
+  const video = path.join(dir, 'video.mp4'); const voice = path.join(dir, 'speech-master.wav');
+  // Each span's picture, with the neighbouring moment's frame held over a sliver of a cut moment (server/reel-edit.ts).
+  const v = pieces.map((p, i) => `[0:v]trim=start=${p.from.toFixed(4)}:end=${p.to.toFixed(4)},setpts=PTS-STARTPTS`
+    + (p.lead > 0.001 || p.tail > 0.001 ? `,tpad=start_mode=clone:start_duration=${p.lead.toFixed(4)}:stop_mode=clone:stop_duration=${p.tail.toFixed(4)}` : '') + `[v${i}]`).join(';');
+  await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', video, '-filter_complex', `${v};${spans.map((_, i) => `[v${i}]`).join('')}concat=n=${spans.length}:v=1:a=0[v]`, '-map', '[v]',
+    '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-an', `${video}.cut.mp4`], undefined, 600_000);
+  // A 10 ms fade at each join, so the voice never clicks where it was cut; 0.1 s of quiet at the end so the picture,
+  // not the voice, decides where the reel ends (base.mp4 is joined with -shortest: 2 frames went missing without it).
+  const a = spans.map(([s, e], i) => `[0:a]atrim=start=${s.toFixed(4)}:end=${e.toFixed(4)},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,afade=t=out:st=${Math.max(0, e - s - 0.01).toFixed(4)}:d=0.01[a${i}]`).join(';');
+  await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', voice, '-filter_complex', `${a};${spans.map((_, i) => `[a${i}]`).join('')}concat=n=${spans.length}:v=0:a=1,apad=pad_dur=0.1[a]`, '-map', '[a]', '-ar', '48000', '-ac', '1', `${voice}.cut.wav`], undefined, 300_000);
+  await fs.rename(`${video}.cut.mp4`, video); await fs.rename(`${voice}.cut.wav`, voice);
 }
 async function soundForReel(project: Project, ffmpegBin: string, duration: number, output: string, cues?: ReelSoundCue[], outro?: { start: number; end: number } | null) {
   return addReelSound({ ffmpegBin, ...await soundInputsForReel(project, duration, cues, outro), videos: [output, previewPathFor(output)], onlineSounds: (await resolvedSettings()).onlineSounds });
@@ -3434,7 +3477,10 @@ async function hybridStickSounds(project: Project): Promise<ReelSoundCue[]> {
   const windows = (plan?.segments ?? []).filter((seg) => seg.kind === 'stick').map(({ start, end }) => ({ start, end }));
   if (!windows.length) return [];
   const draft = await loadStickDraft(project).catch(() => null);
-  return draft ? stickBeatCues(draft, windows) : [];
+  const cues = draft ? stickBeatCues(draft, windows) : [];
+  // Lines cut in the phone editor: each sound moves with its moment, and goes when its moment was cut.
+  const cut = cues.length ? await hybridCutSpans(project) : null;
+  return cut ? cues.flatMap((cue) => { const at = remapTime(cue.at, cut.spans); return at === null ? [] : [{ ...cue, at }]; }) : cues;
 }
 const reelSize = (project: Project) => ((project.media.height || 1920) >= (project.media.width || 1080) ? [1080, 1920] : [1920, 1080]) as [number, number];
 type BrollSceneIn = { id: string; startWordId: string; endWordId?: string; sourceStart: number; sourceEnd: number; image?: string; title?: string; video?: string; seconds?: number };
@@ -3448,7 +3494,10 @@ const viewerCommentOf = (project: Project) => fs.readFile(path.join(project.work
 async function hybridVisuals(project: Project): Promise<HybridVisual[] | undefined> {
   const plan = await loadHybridPlan(path.join(project.workDir, 'auto'));
   // The owner's own clips/photos ('own') get no graphics or punch boxes on top (reel-motion.ts).
-  return plan?.segments.map(({ id, kind, mode, start, end }) => ({ id, kind, mode, start, end }));
+  // Lines cut in the phone editor: each moment where it plays in the cut reel (a moment wholly cut is gone).
+  const cut = plan ? await hybridCutSpans(project) : null;
+  return plan?.segments.flatMap(({ id, kind, mode, start, end }) => (cut ? remapMoment(start, end, cut.pieces) : [[start, end] as [number, number]])
+    .map(([from, to], n) => ({ id: n ? `${id}-${n + 1}` : id, kind, mode, start: from, end: to })));
 }
 
 /** AI motion & sound plan for an edited reel (hook, punch boxes, camera kicks, CTA, B-roll transitions, sounds). */
@@ -6696,7 +6745,14 @@ app.get('/api/projects/:id/auto/beats', route(async (req, res) => {
   if (!(await canRedoScenes(res, project))) return void res.status(403).json({ error: 'Changing pictures is not switched on for this account.' });
   const { plan, words, own } = await beatEditState(project);
   if (!plan) return void res.status(404).json({ error: 'This reel has no AI beats to change.' });
-  res.json({ beats: beatRows(plan, words), own: own.map(ownView) });
+  // Lines cut in the phone editor: moments cut out with their words are left out, the rest show their time in the cut reel.
+  const cut = await hybridCutSpans(project);
+  const beats = beatRows(plan, words).flatMap((row) => {
+    if (!cut) return [row];
+    const shown = remapMoment(row.start, row.end, cut.pieces)[0];
+    return shown ? [{ ...row, start: shown[0], end: shown[1] }] : [];
+  });
+  res.json({ beats, own: own.map(ownView) });
 }));
 /** A small picture of a beat: a frame of the finished (1x) reel in the middle of it. */
 app.get('/api/projects/:id/auto/beats/:segId/thumb', route(async (req, res) => {
@@ -6706,7 +6762,10 @@ app.get('/api/projects/:id/auto/beats/:segId/thumb', route(async (req, res) => {
   const seg = plan?.segments.find((item) => item.id === id); const input = job?.speedBase?.output ?? job?.outputPath;
   const stat = input ? await fs.stat(input).catch(() => null) : null;
   if (!seg || !input || !stat || !settings.ffmpegBin) return void res.status(404).json({ error: 'No picture' });
-  const at = (seg.start + seg.end) / 2; const thumbs = path.join(dir, 'beat-thumbs'); await fs.mkdir(thumbs, { recursive: true });
+  // Lines cut in the phone editor: the moment's place in the cut reel (none when it was cut out with its words).
+  const cut = await hybridCutSpans(project); const shown = cut ? remapMoment(seg.start, seg.end, cut.pieces)[0] : [seg.start, seg.end];
+  if (!shown) return void res.status(404).json({ error: 'This moment was cut out of the reel.' });
+  const at = (shown[0] + shown[1]) / 2; const thumbs = path.join(dir, 'beat-thumbs'); await fs.mkdir(thumbs, { recursive: true });
   const file = path.join(thumbs, `${id}-${Math.round(stat.mtimeMs)}-${at.toFixed(2)}.jpg`);
   if (!(await fs.stat(file).catch(() => null))) await run(settings.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-ss', at.toFixed(2), '-i', input, '-frames:v', '1', '-vf', 'scale=240:-2', '-q:v', '4', file], undefined, 60_000);
   res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
@@ -6816,8 +6875,10 @@ async function reelEditBlock(project: Project, job: AutoJob | null) {
   if (!job) return 'This reel is not finished.';
   if (job.state === 'running' || job.state === 'review') return 'This reel is being made. Edit it when it is ready.';
   if (job.state !== 'completed' || !job.outputPath) return 'This reel is not finished.';
-  if (job.options.hybrid || job.options.montage) return 'For now only reels made from your camera recording can be edited here. Use Change pictures for this one.';
-  if (!project.transcript?.words?.length || !project.edl?.keepRanges?.length) return 'This reel has no transcript to edit.';
+  if (job.options.montage) return 'Reels made from your clips cannot be cut here yet.';
+  if (job.options.hybrid && job.options.cameraFace) return 'Face + pictures reels from your recording cannot be cut here yet. Use Change pictures for this one.';
+  if (!project.transcript?.words?.length || (!job.options.hybrid && !project.edl?.keepRanges?.length)) return 'This reel has no transcript to edit.';
+  if (job.options.hybrid && !(await loadHybridPlan(path.join(project.workDir, 'auto')).catch(() => null))) return 'This reel has no director plan to edit.';
   if (project.mediaCleanedAt) return 'Its working files were cleared to save space, so it cannot be made again.';
   if (project.postedAt) return 'It is already posted. Instagram does not let a posted reel be changed.';
   const sent = (status?: string) => Boolean(status && !['failed', 'draft', 'cancelled'].includes(status));
@@ -6826,14 +6887,28 @@ async function reelEditBlock(project: Project, job: AutoJob | null) {
   if (!(await fs.stat(path.join(project.workDir, 'auto', 'edit.json')).catch(() => null))) return 'This reel was made before editing was possible. Redo it once to edit it.';
   return null;
 }
-/** The reel as it is now (its job and the small files the later steps read), to put back if the edit fails. */
+/** Files an edit makes that a reel from before it may not have: taken away again when it is put back. */
+const EDIT_NEW_FILES = ['hybrid-cut.json'];
+/**
+ * The reel as it is now, to put back if the edit fails: its job and every file at the top of auto/ (the plans and the
+ * base video, voice and caption layers the final step and later music, effects or speed changes are made from: put
+ * back with only the plans, a later music change mixed the old plans with the edit's half-made video).
+ */
 async function saveReelEditBackup(project: Project, job: AutoJob) {
   const dir = EDIT_BACKUP_DIR(project); const autoDir = path.join(project.workDir, 'auto');
   await fs.rm(dir, { recursive: true, force: true }); await fs.mkdir(path.join(dir, 'auto'), { recursive: true });
   for (const name of EDIT_ROOT_FILES) await fs.copyFile(path.join(project.workDir, name), path.join(dir, name)).catch(() => undefined);
-  for (const name of await fs.readdir(autoDir)) if (/\.(json|txt)$/.test(name) && name !== 'job.json') await fs.copyFile(path.join(autoDir, name), path.join(dir, 'auto', name)).catch(() => undefined);
+  for (const entry of await fs.readdir(autoDir, { withFileTypes: true })) {
+    if (!entry.isFile() || entry.name === 'job.json' || /\.part(\.|$)/.test(entry.name)) continue;
+    await fs.copyFile(path.join(autoDir, entry.name), path.join(dir, 'auto', entry.name), fsConstants.COPYFILE_FICLONE);
+  }
   const { review: _review, editing: _editing, editFailed: _failed, ...rest } = job;
   await atomicWriteJson(path.join(dir, 'job.json'), rest);
+}
+/** After an edit is made: the backup's big files go (the plans and job stay, a few kB). */
+async function trimReelEditBackup(project: Project) {
+  const dir = path.join(EDIT_BACKUP_DIR(project), 'auto');
+  for (const name of await fs.readdir(dir).catch(() => [] as string[])) if (!/\.(json|txt)$/.test(name)) await fs.rm(path.join(dir, name), { force: true });
 }
 /** Put the reel from before the edit back: its files, keep decision, pictures and finished job (why: shown on the phone). */
 async function restoreReelEdit(project: Project, job: AutoJob, why: string) {
@@ -6841,8 +6916,12 @@ async function restoreReelEdit(project: Project, job: AutoJob, why: string) {
   const saved = JSON.parse(await fs.readFile(path.join(dir, 'job.json'), 'utf8')) as AutoJob;
   if (saved.state !== 'completed' || !saved.outputPath || !(await fs.stat(saved.outputPath).catch(() => null))) throw new Error('The reel from before the edit is missing.');
   for (const name of EDIT_ROOT_FILES) await fs.copyFile(path.join(dir, name), path.join(project.workDir, name)).catch(() => undefined);
-  for (const name of await fs.readdir(path.join(dir, 'auto')).catch(() => [] as string[])) await fs.copyFile(path.join(dir, 'auto', name), path.join(autoDir, name));
-  project.edl = JSON.parse(await fs.readFile(path.join(project.workDir, 'edl.json'), 'utf8')); brollPlans.delete(project.id); await touchProject(project);
+  const files = await fs.readdir(path.join(dir, 'auto')).catch(() => [] as string[]);
+  for (const name of files) await fs.copyFile(path.join(dir, 'auto', name), path.join(autoDir, name));
+  for (const name of EDIT_NEW_FILES) if (!files.includes(name)) await fs.rm(path.join(autoDir, name), { force: true });
+  const edl = await fs.readFile(path.join(project.workDir, 'edl.json'), 'utf8').then((text) => JSON.parse(text) as Project['edl'], () => null); // AI reels have none
+  if (edl) project.edl = edl;
+  brollPlans.delete(project.id); await touchProject(project);
   for (const key of Object.keys(job) as Array<keyof AutoJob>) delete job[key];
   Object.assign(job, saved, { editFailed: why.slice(0, 300) });
   await persistAutoJob(project, job);
@@ -6864,6 +6943,32 @@ app.get('/api/projects/:id/auto/editor', route(async (req, res) => {
   if (why || !job) return void res.json({ editable: false, why });
   const words = project.transcript!.words; const index = new Map(words.map((word, i) => [word.id, i]));
   const { ranges } = await editedRanges(project); const speed = editSpeed(job);
+  const record = await autopilotRecordFor(project.id); const slot = record ? postMoment(record) : null;
+  const common = {
+    editable: true, version: job.finishedAt, previewUrl: job.previewUrl, seconds: job.finalSeconds, speed, outro: (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0),
+    words: words.map(({ id, text, start, end }) => ({ id, text, start, end })),
+    play: ranges.map(({ words: span, start, end }) => ({ words: span, start, end })), editFailed: job.editFailed,
+    // planTrial: the mentor planned it as a trial reel (the Save screen's switch starts off); otherwise an edit posts it as a normal reel.
+    ...(record && slot ? { slot: { at: slot.toISOString(), planTrial: Boolean(record.trial), kept: Boolean(record.kept) } } : {}),
+  };
+  if (job.options.hybrid) {
+    // AI reels: the whole narration is the reel; lines cut before stay in auto/hybrid-cut.json. Its moments (face,
+    // pictures, stick scenes) show on the timeline to look at; they are swapped in Change pictures.
+    const autoDir = path.join(project.workDir, 'auto'); const hybrid = (await loadHybridPlan(autoDir))!;
+    const flags = await hybridCutFlags(autoDir, words) ?? words.map(() => true);
+    const spans = keepSpans(words, flags, project.media.duration);
+    const pieces = cutPieces(spans, hybrid.segments.map((seg) => seg.start).filter((t) => t > 0));
+    const moments = hybrid.segments.flatMap((seg) => {
+      const inside = words.flatMap((word, i) => (word.start < seg.end && word.end > seg.start ? [i] : []));
+      if (!inside.length) return [];
+      const shown = remapMoment(seg.start, seg.end, pieces)[0];
+      const title = seg.kind === 'talking' ? 'AI face' : seg.kind === 'stick' ? 'Stick scene' : seg.kind === 'own' ? (seg.ownVideo ? 'Your clip' : 'Your photo') : seg.label || 'Picture';
+      return [{ id: seg.id, title, kind: seg.kind, first: inside[0], last: inside[inside.length - 1], on: true, locked: true,
+        image: shown ? `/api/projects/${encodeURIComponent(project.id)}/auto/editor/frame?from=reel&at=${(((shown[0] + shown[1]) / 2) / speed).toFixed(1)}` : '',
+        ...(shown ? { at: shown[0] / speed, end: shown[1] / speed } : {}) }];
+    });
+    return void res.json({ ...common, ai: true, keep: flagsToIndexRanges(flags), pictures: moments, sourceFrames: false });
+  }
   const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir);
   const placed = new Map((JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')).scenes as Array<{ id: string; start: number; end: number }>).map((scene) => [scene.id, scene]));
   const pictures = (job.options.broll ? plan?.scenes ?? [] : []).filter((scene) => scene.imageStatus === 'ready' && index.has(scene.startWordId)).map((scene) => {
@@ -6872,17 +6977,7 @@ app.get('/api/projects/:id/auto/editor', route(async (req, res) => {
       image: `/api/projects/${encodeURIComponent(project.id)}/broll/scenes/${encodeURIComponent(scene.id)}/image?v=${encodeURIComponent(scene.generatedAt ?? '')}`,
       ...(at ? { at: at.start / speed, end: at.end / speed } : {}) };
   });
-  const record = await autopilotRecordFor(project.id); const slot = record ? postMoment(record) : null;
-  res.json({
-    editable: true, version: job.finishedAt, previewUrl: job.previewUrl, seconds: job.finalSeconds, speed, outro: (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0),
-    words: words.map(({ id, text, start, end }) => ({ id, text, start, end })),
-    keep: flagsToIndexRanges(keptFlags(words, project.edl!.keepRanges)),
-    play: ranges.map(({ words: span, start, end }) => ({ words: span, start, end })),
-    pictures, sourceFrames: Boolean(project.proxyPath || projectClips(project).length <= 1),
-    editFailed: job.editFailed,
-    // planTrial: the mentor planned it as a trial reel (the Save screen's switch starts off); otherwise an edit posts it as a normal reel.
-    ...(record && slot ? { slot: { at: slot.toISOString(), planTrial: Boolean(record.trial), kept: Boolean(record.kept) } } : {}),
-  });
+  res.json({ ...common, keep: flagsToIndexRanges(keptFlags(words, project.edl!.keepRanges)), pictures, sourceFrames: Boolean(project.proxyPath || projectClips(project).length <= 1) });
 }));
 
 // One small frame of the reel (from=reel, reel seconds) or of her recording (from=source, recording seconds) for the timeline.
@@ -6919,17 +7014,25 @@ app.post('/api/projects/:id/auto/editor', route(async (req, res) => {
   const why = await reelEditBlock(project, job);
   if (why || !job) return void res.status(409).json({ error: why ?? 'This reel is not finished.' });
   if (Number(req.body?.version) !== job.finishedAt) return void res.status(409).json({ error: 'This reel changed since you opened the editor. Open it again.' });
-  const words = project.transcript!.words;
-  const check = checkKeep(words, project.edl!.keepRanges, req.body?.keep);
+  const words = project.transcript!.words; const ai = Boolean(job.options.hybrid); const autoDir = path.join(project.workDir, 'auto');
+  // AI reels: the cut so far (all words when none); the whole narration is the ranges to start from.
+  const before: KeepRange[] = ai
+    ? flagsToIndexRanges(await hybridCutFlags(autoDir, words) ?? words.map(() => true)).map(([a, b]) => ({ startWordId: words[a].id, endWordId: words[b].id, reason: 'Narration' }))
+    : project.edl!.keepRanges;
+  const check = checkKeep(words, before, req.body?.keep);
   if (!check.ok) return void res.status(400).json({ error: check.error });
-  const plan = await loadBrollPlan(project.workDir);
+  if (ai && keepSpans(words, keptFlags(words, check.keepRanges), project.media.duration).length > 40) return void res.status(400).json({ error: 'Too many small cuts. Cut whole lines instead of single words here and there.' });
+  const plan = ai ? null : await loadBrollPlan(project.workDir);
   const pictures = Object.entries(checkPictures(plan?.scenes.map((scene) => scene.id) ?? [], req.body?.pictures))
     .filter(([id, on]) => (plan!.scenes.find((scene) => scene.id === id)!.enabled !== false) !== on);
   if (!check.changed && !pictures.length) return void res.status(400).json({ error: 'Nothing was changed.' });
   const by = userOf(res)?.username;
   await saveReelEditBackup(project, job);
-  project.edl = { ...project.edl!, keepRanges: check.keepRanges, notes: [...(project.edl!.notes ?? []).filter((note) => note !== EDIT_NOTE), EDIT_NOTE] };
-  await atomicWriteJson(path.join(project.workDir, 'edl.json'), project.edl); await touchProject(project);
+  if (ai) await atomicWriteJson(path.join(autoDir, HYBRID_CUT), { keep: check.keepRanges, narration: narrationMark(words), at: new Date().toISOString(), by });
+  else {
+    project.edl = { ...project.edl!, keepRanges: check.keepRanges, notes: [...(project.edl!.notes ?? []).filter((note) => note !== EDIT_NOTE), EDIT_NOTE] };
+    await atomicWriteJson(path.join(project.workDir, 'edl.json'), project.edl); await touchProject(project);
+  }
   if (plan && pictures.length) {
     for (const [id, on] of pictures) plan.scenes.find((scene) => scene.id === id)!.enabled = on;
     await saveBrollPlan(project.workDir, plan); brollPlans.set(project.id, plan);

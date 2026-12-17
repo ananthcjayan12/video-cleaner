@@ -105,3 +105,104 @@ export function checkPictures(sceneIds: string[], raw: unknown): Record<string, 
   for (const [id, on] of Object.entries(raw as Record<string, unknown>)) if (known.has(id) && typeof on === 'boolean') out[id] = on;
   return out;
 }
+
+// ---- AI-face reels (owner, 2026-12-17, part 2): the made picture + voice is cut at word gaps, like a camera reel. ----
+const FPS = 30;
+const onFrame = (t: number) => Math.round(t * FPS) / FPS;
+
+/** Narration seconds to keep for the kept words: padded like the camera cutter but never into a cut word, the very
+ *  start and end kept whole when their words stay, on whole frames so picture and voice are cut at the same moment. */
+export function keepSpans(words: EditWord[], flags: boolean[], duration: number): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const [a, b] of flagsToIndexRanges(flags)) {
+    const prev = words[a - 1]; const next = words[b + 1];
+    const start = !prev ? 0 : Math.max(words[a].start - 0.08, Math.min(words[a].start, prev.end + 0.01));
+    const end = !next ? duration : Math.min(words[b].end + 0.12, Math.max(words[b].end, next.start - 0.01));
+    const span: [number, number] = [onFrame(Math.max(0, start)), onFrame(Math.min(duration, end))];
+    if (span[1] - span[0] < 1 / FPS) continue;
+    const last = spans[spans.length - 1];
+    if (last && span[0] <= last[1]) last[1] = Math.max(last[1], span[1]); else spans.push(span);
+  }
+  return spans;
+}
+
+/** Seconds of the cut narration. */
+export const spansSeconds = (spans: Array<[number, number]>) => spans.reduce((sum, [a, b]) => sum + (b - a), 0);
+
+/** A narration span (e.g. a face moment) through the cut: its parts on the edited timeline, joined where they meet. */
+export function remapSpan(start: number, end: number, spans: Array<[number, number]>): Array<[number, number]> {
+  const out: Array<[number, number]> = []; let offset = 0;
+  for (const [a, b] of spans) {
+    const s = Math.max(start, a); const e = Math.min(end, b);
+    if (e - s > 1e-6) {
+      const from = offset + s - a; const to = offset + e - a; const last = out[out.length - 1];
+      if (last && Math.abs(last[1] - from) < 1e-6) last[1] = to; else out.push([from, to]);
+    }
+    offset += b - a;
+  }
+  return out;
+}
+
+/** The play order of a cut narration (edit.json ranges): each kept span with the kept words in it. */
+export function cutPlayRanges(words: EditWord[], flags: boolean[], spans: Array<[number, number]>): EditPlayRange[] {
+  const out: EditPlayRange[] = [];
+  for (const [a, b] of spans) {
+    let first = -1; let last = -1;
+    words.forEach((word, i) => { if (flags[i] && word.start >= a - 1e-6 && word.start < b) { if (first < 0) first = i; last = i; } });
+    if (first >= 0) out.push({ words: [first, last], start: a, end: b });
+  }
+  return out;
+}
+
+/** The kept words with their times on the cut timeline (the captions are made from them). */
+export function cutWords<T extends EditWord>(words: T[], flags: boolean[], spans: Array<[number, number]>): T[] {
+  return words.flatMap((word, i) => {
+    if (!flags[i]) return [];
+    const at = remapSpan(word.start, word.end, spans)[0];
+    return at ? [{ ...word, start: at[0], end: at[1] }] : [];
+  });
+}
+
+/** A narration moment (a sound cue) on the cut timeline, or null when it falls in a cut part. */
+export function remapTime(t: number, spans: Array<[number, number]>): number | null {
+  let offset = 0;
+  for (const [a, b] of spans) { if (t >= a - 1e-6 && t < b) return offset + Math.max(0, t - a); offset += b - a; }
+  return null;
+}
+
+/** A kept narration span and the part of the made picture shown for it: start..end of the voice, video from..to, the
+ *  first frame held for `lead` s and the last for `tail` s (lead + to - from + tail = end - start). */
+export type CutPiece = { start: number; end: number; from: number; to: number; lead: number; tail: number };
+/**
+ * The picture cut for the kept spans: where a span starts or ends a moment (face, picture, stick) only a sliver in, that
+ * sliver of a moment that is otherwise cut would flash for a few frames; instead the next (or previous) moment's frame
+ * is held there. The voice is never changed, so the face keeps its lip sync.
+ */
+export function cutPieces(spans: Array<[number, number]>, boundaries: number[], sliver = 0.35): CutPiece[] {
+  return spans.map(([start, end]) => {
+    let from = start; let to = end;
+    const after = boundaries.filter((b) => b > start + 1e-6 && b < start + sliver).sort((a, b) => b - a)[0];
+    if (after !== undefined) from = onFrame(after);
+    const before = boundaries.filter((b) => b < end - 1e-6 && b > end - sliver && b > from + 1 / FPS).sort((a, b) => a - b)[0];
+    if (before !== undefined) to = onFrame(before);
+    if (to - from < 1 / FPS) { from = start; to = end; }
+    return { start, end, from, to, lead: from - start, tail: end - to };
+  });
+}
+/** Where a moment (narration start..end) shows in the cut reel, with the held frames counted. */
+export function remapMoment(start: number, end: number, pieces: CutPiece[]): Array<[number, number]> {
+  start = onFrame(start); end = onFrame(end); // the made video starts each moment on a whole frame (hybrid_base.py)
+  const out: Array<[number, number]> = []; let offset = 0;
+  for (const p of pieces) {
+    const s = Math.max(start, p.from); const e = Math.min(end, p.to);
+    if (e - s > 1e-6) {
+      let a = offset + p.lead + (s - p.from); let b = offset + p.lead + (e - p.from);
+      if (s <= p.from + 1e-6) a = offset; // its first frame is held over the lead
+      if (e >= p.to - 1e-6) b = offset + (p.end - p.start); // its last frame is held over the tail
+      const last = out[out.length - 1];
+      if (last && Math.abs(last[1] - a) < 1e-6) last[1] = b; else out.push([a, b]);
+    }
+    offset += p.end - p.start;
+  }
+  return out;
+}
