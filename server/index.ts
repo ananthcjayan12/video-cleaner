@@ -7236,6 +7236,31 @@ const CLIP_EDIT_DIR = (project: Project) => path.join(project.workDir, 'auto', '
 const CLIP_TIMELINE = (project: Project) => path.join(CLIP_EDIT_DIR(project), 'timeline.json');
 /** Clip edits being rendered now, by project id (in this process: one left over from before a restart is not running). */
 const clipRuns = new Set<string>();
+/**
+ * The phone editor previews a light copy of the made reel: 540p with a keyframe every 10 frames, so a jump to any clip is
+ * quick. The reel's own preview has a keyframe only every few seconds, and a phone decodes from the last one on each seek
+ * (owner, 2026-12-17: the preview lagged and showed the wrong frames). Made once per made reel, the first time the editor opens.
+ */
+const clipProxyPath = (project: Project, output: string) => path.join(CLIP_EDIT_DIR(project), `proxy-${path.basename(output, path.extname(output))}.mp4`);
+const clipProxyRuns = new Map<string, Promise<void>>();
+async function clipProxy(project: Project, output: string): Promise<'ready' | 'making'> {
+  const file = clipProxyPath(project, output);
+  if ((await fs.stat(file).catch(() => null))?.size) return 'ready';
+  if (!clipProxyRuns.has(file)) {
+    const settings = await resolvedSettings();
+    const making = (async () => {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await cpuWork('clip edit', 1, () => run(settings.ffmpegBin!, ['-hide_banner', '-v', 'error', '-y', '-i', output, '-vf', 'scale=540:-2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27',
+        '-g', '10', '-keyint_min', '10', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', `${file}.part.mp4`], undefined, 600_000), { lane: 'now' });
+      await fs.rename(`${file}.part.mp4`, file);
+      // copies of earlier made reels are not needed any more
+      for (const name of await fs.readdir(path.dirname(file)).catch(() => [] as string[])) if (name.startsWith('proxy-') && name !== path.basename(file)) await fs.rm(path.join(path.dirname(file), name), { force: true });
+    })().catch((error) => { console.warn(`[clips ${project.id}] editing copy: ${error instanceof Error ? error.message : error}`); return fs.rm(`${file}.part.mp4`, { force: true }); })
+      .finally(() => clipProxyRuns.delete(file));
+    clipProxyRuns.set(file, making);
+  }
+  return 'making';
+}
 const clipEditActive = (job: AutoJob) => Boolean(job.clipEdit && job.outputPath && job.clipEdit.output === job.outputPath);
 /** The reel as made (before clip edits): what the Words editor, Change pictures and owner tools work on. */
 const madeReel = (job: AutoJob) => (clipEditActive(job) ? job.clipEdit!.base : { output: job.outputPath!, seconds: job.finalSeconds! });
@@ -7306,7 +7331,9 @@ app.get('/api/projects/:id/auto/clips', route(async (req, res) => {
   if (why || !job) return void res.json({ editable: false, why });
   const base = madeReel(job); const autoDir = path.join(project.workDir, 'auto'); const speed = editSpeed(job);
   const info = await probe(base.output); const preview = previewPathFor(base.output);
-  const url = downloadUrlFor(project, (await fs.stat(preview).catch(() => null))?.size ? preview : base.output);
+  const proxy = await clipProxy(project, base.output);
+  const url = proxy === 'ready' ? `/api/projects/${encodeURIComponent(project.id)}/auto/clips/proxy?v=${encodeURIComponent(path.basename(base.output))}`
+    : downloadUrlFor(project, (await fs.stat(preview).catch(() => null))?.size ? preview : base.output);
   const edited = JSON.parse(await fs.readFile(path.join(autoDir, 'edited-words.json'), 'utf8').catch(() => '{"words":[]}')) as { words?: CaptionWordIn[] };
   const words = (edited.words ?? []).map((w) => ({ text: w.text, start: Math.round((w.start / speed) * 1000) / 1000, end: Math.round((w.end / speed) * 1000) / 1000 })).filter((w) => w.start < base.seconds);
   const saved = clipEditActive(job) ? await loadClipTimeline(project) : null;
@@ -7315,7 +7342,7 @@ app.get('/api/projects/:id/auto/clips', route(async (req, res) => {
   const lineWhy = await reelEditBlock(project, job);
   res.json({
     editable: true, version: job.finishedAt, clipVersion: job.clipEdit?.at ?? 0, failed: job.clipFailed,
-    reel: { url: url ? `${url}?inline=1` : undefined, seconds: base.seconds, tail: Math.max(0, Math.round((info.duration - base.seconds) * 1000) / 1000) },
+    reel: { url: url ? (proxy === 'ready' ? url : `${url}?inline=1`) : undefined, preparing: proxy === 'making' || undefined, seconds: base.seconds, tail: Math.max(0, Math.round((info.duration - base.seconds) * 1000) / 1000) },
     cuts: await reelCutPoints(project, job, base), words, timeline: saved?.base.output === base.output ? saved.timeline : null,
     media: items.map((m) => ({ id: m.id, kind: m.kind, name: m.name, seconds: m.seconds, hasAudio: m.kind === 'video' ? m.hasAudio !== false : m.kind === 'audio', url: mediaUrl(project, m.id) })),
     lines: !lineWhy, lineWhy: lineWhy ?? undefined, ai: Boolean(job.options.hybrid),
@@ -7323,6 +7350,14 @@ app.get('/api/projects/:id/auto/clips', route(async (req, res) => {
   });
 }));
 // The reel's music bed ('bed' in a clip timeline), for the editor's preview.
+app.get('/api/projects/:id/auto/clips/proxy', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
+  const file = job?.outputPath ? clipProxyPath(project, madeReel(job).output) : '';
+  if (!file || !(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'Not ready yet.' });
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
+}));
 app.get('/api/editor/music-bed', (_req, res) => { res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(REEL_MUSIC); });
 // Her photos, clips and sounds, played in the editor's preview.
 app.get('/api/projects/:id/auto/editor/media/:mediaId', route(async (req, res) => {

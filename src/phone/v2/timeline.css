@@ -92,7 +92,7 @@
 .prx .tl-look { flex: none; display: grid; gap: 4px; justify-items: center; padding: 0; border: 0; background: none; font-size: var(--caption); font-weight: 700; color: var(--ink); }
 .prx .tl-look img { width: 56px; height: 76px; object-fit: cover; border-radius: 8px; border: 2px solid transparent; }
 .prx .tl-look.is-on img { border-color: var(--teal); }
-.prx .tl-text-input { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--body); padding: var(--s8) var(--s12); border-radius: var(--control); border: 1px solid var(--line); resize: none; }
+.prx .tl-text-input { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--body); padding: var(--s8) var(--s12); border-radius: var(--control); border: 1px solid var(--line); resize: none; background: var(--card); color: var(--ink); }
 .prx .tl-swatches { display: flex; gap: var(--s8); flex-wrap: wrap; }
 .prx .tl-swatches button { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); padding: 0; }
 .prx .tl-swatches button.is-on { outline: 3px solid var(--teal); outline-offset: 2px; }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, uploadFile, type AutoJob, type EditorMediaItem, type ReelClips } from '../../api';
 import {
   CLIP_SPEEDS, LOOKS, MIN_CLIP, TEXT_ANIMS, TEXT_COLORS, TEXT_FONTS, TEXT_PX, TEXT_STYLES, TRANSITIONS, clipAt, clipLength, frameCss, initialClips,
@@ -42,6 +42,18 @@ const readDraft = (key: string) => { try { const text = localStorage.getItem(key
 export default function TimelinePage({ id, onBack, onJob, onToast, onWords }: { id: string; onBack: () => void; onJob: (job: AutoJob) => void; onToast: (text: string) => void; onWords?: () => void }) {
   const [data, setData] = useState<ReelClips | null>(null); const [error, setError] = useState('');
   useEffect(() => { void api.reelClips(id).then(setData, (err) => setError(errorText(err))); }, [id]);
+  // the light editing copy is made the first time: until then the reel's preview plays, then the copy takes over
+  const preparing = Boolean(data?.editable && data.reel.preparing);
+  useEffect(() => {
+    if (!preparing) return;
+    let tries = 0; let stop = false;
+    const look = () => { if (stop || tries++ > 40) return; void api.reelClips(id).then((next) => {
+      if (stop) return;
+      if (next.editable && !next.reel.preparing && next.reel.url) setData((d) => (d?.editable ? { ...d, reel: { ...d.reel, url: next.reel.url, preparing: false } } : d)); else timer = window.setTimeout(look, 4000);
+    }, () => { timer = window.setTimeout(look, 6000); }); };
+    let timer = window.setTimeout(look, 4000);
+    return () => { stop = true; window.clearTimeout(timer); };
+  }, [id, preparing]);
   const shell = (body: React.ReactNode) => <><TopBar className="is-back"><Button icon="back" onClick={onBack}>Your reel</Button></TopBar><div className="ui-content ui-frame-step">{body}</div></>;
   if (error) return shell(<Notice tone="error">{error}</Notice>);
   if (!data) return shell(<Loading text="Opening the editor…" />);
@@ -82,10 +94,11 @@ function Editor({ id, data, onBack, onJob, onToast, onWords }: { id: string; dat
   const stage = useRef<HTMLDivElement>(null); const strip = useRef<HTMLDivElement>(null);
   const layers = useRef(new Map<string, HTMLMediaElement>()); const boxes = useRef(new Map<string, HTMLDivElement>());
   const lastDrag = useRef(0); const justDragged = () => Date.now() - lastDrag.current < 350;
-  const eng = useRef({ t: 0, playing: false, last: 0, index: -1, el: 0, ui: 0, frame: 0, unlocked: false });
+  const eng = useRef({ t: 0, playing: false, last: 0, index: -1, el: 0, ui: 0, frame: 0, unlocked: false, silent: false, told: false });
   const live = useRef({ tl, lay, pps, total, byId }); live.current = { tl, lay, pps, total, byId };
   const [now, setNow] = useState(0); const [playing, setPlaying] = useState(false);
   const programmatic = useRef(false);
+  const timeText = useRef<HTMLSpanElement>(null); const textBoxes = useRef(new Map<string, HTMLDivElement>());
 
   const urlOf = (src: string) => (src === 'reel' ? data.reel.url ?? '' : live.current.byId.get(src)?.url ?? '');
   const videoFor = (url: string) => {
@@ -111,16 +124,23 @@ function Editor({ id, data, onBack, onJob, onToast, onWords }: { id: string; dat
     other.pause(); other.hidden = true; el.hidden = false; style(el);
     const want = sourceTime(clip, at.offset);
     el.playbackRate = clip.kind === 'video' ? clip.speed : 1;
-    el.muted = clip.kind === 'freeze' || clip.volume === 0; el.volume = clamp(clip.volume, 0, 1);
+    el.muted = eng.current.silent || clip.kind === 'freeze' || clip.volume === 0; el.volume = clamp(clip.volume, 0, 1);
     if (clip.kind === 'freeze' || !play) {
       el.pause(); if (Math.abs(el.currentTime - want) > 0.03) el.currentTime = want;
     } else {
-      if (changed || Math.abs(el.currentTime - want) > 0.35) el.currentTime = want;
-      if (el.paused) void el.play().catch(() => undefined);
+      // a join that just goes on in the same video needs no seek (a phone stalls on each one)
+      if (Math.abs(el.currentTime - want) > (changed ? 0.12 : 0.35)) el.currentTime = want;
+      if (el.paused) void el.play().catch((err: unknown) => {
+        // the phone would not start it with sound: play without (a picture that moves beats one that stands still)
+        if ((err as Error)?.name !== 'NotAllowedError' || el.muted || !eng.current.playing) return;
+        eng.current.silent = true; el.muted = true; void el.play().catch(() => undefined);
+        if (!eng.current.told) { eng.current.told = true; onToast('Playing without sound. Tap pause, then play, for sound.'); }
+      });
     }
   };
   const syncLayers = (t: number, play: boolean) => {
     const { tl: timeline } = live.current;
+    for (const x of timeline.texts) { const el = textBoxes.current.get(x.id); if (el) el.style.display = t >= x.start && t < x.end ? '' : 'none'; }
     for (const o of timeline.overlays) {
       const on = t >= o.start && t < o.end; const want = o.from + (t - o.start);
       const box = boxes.current.get(o.id); if (box) box.hidden = !on;
@@ -152,36 +172,43 @@ function Editor({ id, data, onBack, onJob, onToast, onWords }: { id: string; dat
   };
   const stopAll = () => { for (const el of [v0.current, v1.current, ...layers.current.values()]) el?.pause(); };
   const pause = () => { eng.current.playing = false; cancelAnimationFrame(eng.current.frame); stopAll(); setPlaying(false); setNow(eng.current.t); };
-  const tick = (stamp: number) => {
+  const tick = (frameAt: number) => {
     const e = eng.current; if (!e.playing) return;
     const { tl: { clips }, lay: layout, total: end } = live.current;
     const at = clipAt(clips, e.t); const clip = at ? clips[at.index] : null;
     const els = [v0.current!, v1.current!]; const el = els[e.el];
-    let t = e.t + (stamp - e.last) / 1000;
-    if (at && clip?.kind === 'video' && e.index === at.index && !el.paused && !el.seeking && el.dataset.src === urlOf(clip.src)) {
+    let t = e.t + (frameAt - e.last) / 1000;
+    // while the video is still seeking or loading the clock waits for it (else the picture falls behind and it seeks again and again)
+    if (at && clip?.kind === 'video' && e.index === at.index && el.dataset.src === urlOf(clip.src) && (el.seeking || el.readyState < 3 || el.paused)) t = e.t;
+    else if (at && clip?.kind === 'video' && e.index === at.index && !el.paused && !el.seeking && el.dataset.src === urlOf(clip.src)) {
       const byVideo = layout.starts[at.index] + (el.currentTime - clip.from) / clip.speed;
-      if (byVideo > e.t - 0.05 && byVideo < e.t + 0.5) t = byVideo; // the video is the clock while it plays
+      if (Math.abs(byVideo - e.t) < 1) t = byVideo; // the video is the clock while it plays (ahead or a little behind: never seek it to a clock of our own)
     }
-    e.last = stamp;
+    e.last = frameAt;
     if (t >= end) { e.t = end; pause(); seek(end); return; }
     e.t = t; showFrame(t, true); syncLayers(t, true); follow(t);
-    if (stamp - e.ui > 90) { e.ui = stamp; setNow(t); }
+    if (frameAt - e.ui > 90) { e.ui = frameAt; if (timeText.current) timeText.current.textContent = `${stamp(t)} / ${stamp(end)}`; }
     e.frame = requestAnimationFrame(tick);
   };
   const play = () => {
-    const e = eng.current;
-    if (!e.unlocked) { // phones only let a video or sound play from a tap: each one is started once here
+    const e = eng.current; e.silent = false;
+    // phones start a video with sound only from inside a tap: every element is started (and stopped) here once, and the
+    // one under the playhead is started for real here too, not a frame later
+    if (!e.unlocked) {
       e.unlocked = true;
-      for (const el of [v0.current, v1.current, ...layers.current.values()]) if (el) { const was = el.muted; el.muted = true; void el.play().then(() => { el.pause(); el.muted = was; }, () => { el.muted = was; }); }
+      for (const el of [v0.current, v1.current, ...layers.current.values()]) if (el && el.getAttribute('src')) { void el.play().catch(() => undefined); el.pause(); }
     }
     if (e.t >= live.current.total - 0.05) seek(0);
     e.playing = true; e.last = performance.now(); e.index = -1; setPlaying(true);
+    showFrame(e.t, true); syncLayers(e.t, true);
     cancelAnimationFrame(e.frame); e.frame = requestAnimationFrame(tick);
   };
   const toggle = () => (eng.current.playing ? pause() : play());
   useEffect(() => () => cancelAnimationFrame(eng.current.frame), []);
   // after any change the preview shows the frame under the playhead again
   useEffect(() => { if (!eng.current.playing) { const t = Math.min(eng.current.t, total); eng.current.t = t; showFrame(t, false); syncLayers(t, false); setNow(t); } }, [tl, media]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the time is written straight on the page (while playing too, without a React render)
+  useLayoutEffect(() => { if (timeText.current) timeText.current.textContent = `${stamp(now)} / ${stamp(total)}`; }, [now, total]);
   useEffect(() => { follow(eng.current.t); }, [pps]); // eslint-disable-line react-hooks/exhaustive-deps
   const onScroll = () => {
     if (programmatic.current) { programmatic.current = false; return; }
@@ -335,7 +362,6 @@ function Editor({ id, data, onBack, onJob, onToast, onWords }: { id: string; dat
 
   // ---------------------------------------------------------------- layout of the tracks
   const width = Math.max(1, total * pps);
-  const shownText = tl.texts.filter((x) => now >= x.start && now < x.end);
   const thumbs = (c: TimelineClip, w: number) => {
     const n = Math.max(1, Math.min(24, Math.round(w / 52))); const length = clipLength(c);
     return Array.from({ length: n }, (_, k) => {
@@ -373,9 +399,9 @@ function Editor({ id, data, onBack, onJob, onToast, onWords }: { id: string; dat
             : <img src={m?.url} alt="" draggable={false} />}
         </div>;
       })}
-      {shownText.map((x) => {
+      {tl.texts.map((x) => {
         const picked = sel?.kind === 'text' && sel.id === x.id;
-        return <div key={x.id} className={cx('tl-text', `is-${x.style}`, `anim-${x.anim}`, picked && 'is-picked')}
+        return <div key={x.id} ref={(el) => { if (!el) { textBoxes.current.delete(x.id); return; } textBoxes.current.set(x.id, el); el.style.display = eng.current.t >= x.start && eng.current.t < x.end ? '' : 'none'; }} className={cx('tl-text', `is-${x.style}`, `anim-${x.anim}`, picked && 'is-picked')}
           style={{ left: `${x.x * 100}%`, top: `${x.y * 100}%`, color: x.color, fontFamily: TEXT_FONTS.find((f) => f.id === x.font)?.css, fontSize: `calc(var(--tl-h) * ${(TEXT_PX * x.size) / 1920})`, ['--tl-edge' as string]: darkColor(x.color) ? '#fff' : '#000' }}
           onPointerDown={(e) => { if (picked) begin(e, { kind: 'place', what: 'text', id: x.id, x0: e.clientX, y0: e.clientY, orig: { x: x.x, y: x.y }, moved: false }); }}
           onClick={(e) => { e.stopPropagation(); if (justDragged()) return; if (picked) setTool('text'); else select({ kind: 'text', id: x.id }); }}>
@@ -388,7 +414,7 @@ function Editor({ id, data, onBack, onJob, onToast, onWords }: { id: string; dat
 
     <div className="tl-transport">
       <Button icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} onClick={toggle} />
-      <span>{stamp(now)} / {stamp(total)}</span>
+      <span ref={timeText} />
       <Button icon="undo" label="Undo" disabled={!history.past.length} onClick={undo} />
       <Button icon="redo" label="Redo" disabled={!history.future.length} onClick={redo} />
       <Button icon="minus" label="Zoom out" disabled={zoom === 0} onClick={() => setZoom((z) => Math.max(0, z - 1))} />

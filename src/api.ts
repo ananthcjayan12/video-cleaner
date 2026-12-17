@@ -349,7 +349,8 @@ export type EditorMediaItem = { id: string; kind: 'image' | 'video' | 'audio'; n
 /** "Edit video" → Clips (server/reel-clips.ts): the made reel on a clip timeline. */
 export type ReelClips = { editable: false; why?: string } | {
   editable: true; version: number; clipVersion: number; failed?: string; ai: boolean;
-  reel: { url?: string; seconds: number; tail: number };
+  /** preparing: the light editing copy is being made; the reel's preview plays until it is ready. */
+  reel: { url?: string; preparing?: boolean; seconds: number; tail: number };
   cuts: number[]; words: Array<{ text: string; start: number; end: number }>; timeline: ClipTimeline | null;
   media: Array<EditorMediaItem & { url: string }>; lines: boolean; lineWhy?: string; slot?: { at: string; planTrial: boolean; kept: boolean };
 };

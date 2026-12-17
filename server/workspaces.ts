@@ -195,6 +195,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (pathname === '/api/social' && method === 'GET') return { allowed: true }; // Posts tab (the server keeps a member to their own account)
   if (/^\/api\/uploads\/[^/]+$/.test(pathname) && (method === 'GET' || method === 'PUT')) return { allowed: true };
   if (pathname === '/api/projects' && method === 'GET') return { allowed: true };
+  if (pathname === '/api/editor/music-bed' && method === 'GET') return { allowed: true }; // Edit video: the reel's music (the same file for everyone)
   if (pathname === '/api/reels' && method === 'GET') return { allowed: true }; // the phone's reel list in pages (the server keeps a member to their own account)
   if (pathname === '/api/director/voice-note' && method === 'POST') return { allowed: true }; // "Tell the director" voice note
   if (pathname === '/api/projects/select' && method === 'POST') return { allowed: true };
@@ -228,6 +229,10 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
     || (/^\/auto\/(beats|beats\/[a-z0-9-]+\/thumb|own\/[a-z0-9-]+\/thumb)$/i.test(rest) && method === 'GET')
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
     || (rest === '/auto/review-audio' && method === 'GET') // "Hear the cut" on Check what stays
+    // Edit video (word editor and clip timeline): every route also checks the account's Edit video switch itself
+    || ((rest === '/auto/editor' || rest === '/auto/clips') && (method === 'GET' || method === 'POST'))
+    || (rest === '/auto/editor/media' && method === 'POST')
+    || (/^\/auto\/(editor\/frame|editor\/media\/[\w-]+|clips\/proxy)$/.test(rest) && method === 'GET')
     || (/^\/(instagram|youtube)$/.test(rest) && (method === 'GET' || method === 'POST')) || (/^\/(instagram|youtube)\/cancel$/.test(rest) && method === 'POST')
     || (/^\/exports\/[^/]+$/.test(rest) && method === 'GET')
     || (rest === '/guide.pdf' && method === 'GET')

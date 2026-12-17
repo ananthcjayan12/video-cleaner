@@ -28,6 +28,11 @@ test('accounts keep their Instagram channel; a bad handle is refused and "" unli
 test('customers may schedule their own reels on Instagram', () => {
   assert.deepEqual(memberRoute('GET', '/api/projects/abc/instagram'), { allowed: true, projectId: 'abc' });
   assert.deepEqual(memberRoute('POST', '/api/projects/abc/instagram'), { allowed: true, projectId: 'abc' });
+  for (const [method, path] of [['GET', '/auto/editor'], ['POST', '/auto/editor'], ['GET', '/auto/clips'], ['POST', '/auto/clips'], ['POST', '/auto/editor/media'], ['GET', '/auto/editor/frame'], ['GET', '/auto/editor/media/E2'], ['GET', '/auto/clips/proxy']]) {
+    assert.deepEqual(memberRoute(method, `/api/projects/abc${path}`), { allowed: true, projectId: 'abc' }, `${method} ${path}`);
+  }
+  assert.deepEqual(memberRoute('GET', '/api/editor/music-bed'), { allowed: true });
+  assert.equal(memberRoute('DELETE', '/api/projects/abc/auto/clips').allowed, false);
   assert.deepEqual(memberRoute('POST', '/api/projects/abc/instagram/cancel'), { allowed: true, projectId: 'abc' });
   assert.equal(memberRoute('DELETE', '/api/projects/abc/instagram').allowed, false);
   assert.equal(memberRoute('PUT', '/api/settings').allowed, false);
