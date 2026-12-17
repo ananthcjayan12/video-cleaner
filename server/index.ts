@@ -1,6 +1,7 @@
 import { stoppable } from './child-stop.js'; // first: ties the programs a reel starts to its Stop button
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
+import { checkKeep, checkPictures, flagsToIndexRanges, keptFlags } from './reel-edit.js';
 import { LONG_CLIP, askGemini, prepareOwnMedia } from './own-media-prep.js';
 import { cleanupStep, hasObject, linkFor, loadR2, nightlyBackup, putFile, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS } from './media-store.js';
 import { PACK_NAMES, SCENES, addClip, asOwnMedia, checkPrompt, cleanCheck, faceCountWithClips, filmNext, loadIndex, packsFor, pickCandidates, recordUses, referenceFile, referencePrompt, removeClip, sampleFile, samplePrompt, saveIndex, sceneByCode, type Scene } from './clip-library.js';
@@ -2801,15 +2802,31 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
   const abort = new AbortController(); reelAborts.get(project.id)?.abort(); reelAborts.set(project.id, abort);
   // The reel lane of the shared CPU queue, oldest reel first (server/governor.ts).
   // Made overnight: its Claude API calls go through the Batch API until job.options.batchUntil (half price).
+  // A phone edit that fails or is stopped puts the reel from before it back (finished), so its posting time is kept.
+  let restored = false;
+  const putBack = async (why: string) => {
+    if (!job.editing) return false;
+    restored = await restoreReelEdit(project, job, why).then(() => true, (error) => { console.error(`[edit ${project.id}] could not put the reel back:`, error); return false; });
+    return restored;
+  };
   void runWithUsage({ ...context, ...(job.options.batchUntil ? { batchUntil: job.options.batchUntil } : {}) }, () => stoppable(abort.signal, () => workLane('reel', () => runAutoReel(project, job), { rank: job.startedAt || Date.now(), label: project.name })))
-    .then(() => { job.state = job.stopRequested ? 'stopped' : 'completed'; if (job.stopRequested) job.error = 'Stopped'; })
-    .catch((error) => { job.state = job.stopRequested ? 'stopped' : 'failed'; job.error = job.stopRequested ? 'Stopped' : error instanceof Error ? error.message : String(error); })
+    .then(async () => {
+      if (job.stopRequested && await putBack('Stopped')) return;
+      job.state = job.stopRequested ? 'stopped' : 'completed'; if (job.stopRequested) job.error = 'Stopped';
+      if (job.state === 'completed') job.editing = undefined;
+    })
+    .catch(async (error) => {
+      const why = job.stopRequested ? 'Stopped' : error instanceof Error ? error.message : String(error);
+      if (await putBack(why)) return;
+      job.state = job.stopRequested ? 'stopped' : 'failed'; job.error = why;
+    })
     .finally(async () => {
       if (reelAborts.get(project.id) === abort) reelAborts.delete(project.id);
       reelLine.release(project.id);
       job.finishedAt = Date.now(); job.queuePosition = undefined; job.cost = await reelCost(project).catch(() => undefined); void persistAutoJob(project, job);
       const workspaceId = projectWorkspaceId(project); const url = `/#reel-${project.id}`;
-      if (job.state === 'completed') void notify(workspaceId, { title: 'Your reel is ready', body: `${project.name}: save it and post.`, url, tag: `reel-${project.id}` });
+      if (restored) void notify(workspaceId, { title: 'Your edit could not be made', body: `${project.name}: the reel is as it was before your edit${job.editFailed === 'Stopped' ? '' : ' and still goes out as planned'}.`, url, tag: `reel-${project.id}` });
+      else if (job.state === 'completed') void notify(workspaceId, { title: 'Your reel is ready', body: `${project.name}: save it and post.`, url, tag: `reel-${project.id}` });
       // Its PDF on the catalogue (catalogue.srshti.co.in/<who>/<slug>) with the reel's cover: the link for the comment DM.
       // Automatic for the owner's and Jithu's reels; a clinic's goes on with its "Get a link" button.
       if (job.state === 'completed' && (await fs.stat(guidePdf(project.workDir)).catch(() => null)) && await guidePersonaFor(project)) {
@@ -6783,6 +6800,153 @@ app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
   console.log(`[reel ${project.id}] redo from ${from}`);
   res.json(job);
 }));
+// ---- "Edit video" on the phone (owner, 2026-12-17; server/reel-edit.ts) ----
+// A finished camera reel is cut again: the phone sends which words stay and which pictures show, the reel is made again
+// from the cutting step (pictures, transcript and cover text kept). Before that, the reel as it is goes to
+// auto/before-edit/; if the edit fails or is stopped it is put back (startAutoRun), so a reel waiting for its posting time
+// always has a video. An automatic mentor reel that is edited posts at its slot as the Save screen said (normal or trial).
+const EDIT_BACKUP_DIR = (project: Project) => path.join(project.workDir, 'auto', 'before-edit');
+const EDIT_ROOT_FILES = ['edl.json', 'broll-plan.json', 'reel-package.json', 'reel-motion-plan.json'];
+const EDIT_NOTE = 'Edited on the phone';
+const canEditVideo = async (res: express.Response, project: Project) => isAdmin(res) || Boolean((await workspaceFor(projectWorkspaceId(project))).videoEditor);
+/** The reel's play speed now: a reel sped up after it was made plays its 1x timeline faster. */
+const editSpeed = (job: AutoJob) => (job.speedBase ? job.speed ?? 1 : 1);
+/** Why this reel cannot be edited now; null when it can. */
+async function reelEditBlock(project: Project, job: AutoJob | null) {
+  if (!job) return 'This reel is not finished.';
+  if (job.state === 'running' || job.state === 'review') return 'This reel is being made. Edit it when it is ready.';
+  if (job.state !== 'completed' || !job.outputPath) return 'This reel is not finished.';
+  if (job.options.hybrid || job.options.montage) return 'For now only reels made from your camera recording can be edited here. Use Change pictures for this one.';
+  if (!project.transcript?.words?.length || !project.edl?.keepRanges?.length) return 'This reel has no transcript to edit.';
+  if (project.mediaCleanedAt) return 'Its working files were cleared to save space, so it cannot be made again.';
+  if (project.postedAt) return 'It is already posted. Instagram does not let a posted reel be changed.';
+  const sent = (status?: string) => Boolean(status && !['failed', 'draft', 'cancelled'].includes(status));
+  if (sent(project.instagramPost?.status)) return project.instagramPost!.status === 'scheduled' ? 'It is scheduled on Instagram. Cancel the schedule first, then edit it.' : 'It is already on its way to Instagram.';
+  if (sent(project.youtubePost?.status)) return 'It is already scheduled or posted on YouTube.';
+  if (!(await fs.stat(path.join(project.workDir, 'auto', 'edit.json')).catch(() => null))) return 'This reel was made before editing was possible. Redo it once to edit it.';
+  return null;
+}
+/** The reel as it is now (its job and the small files the later steps read), to put back if the edit fails. */
+async function saveReelEditBackup(project: Project, job: AutoJob) {
+  const dir = EDIT_BACKUP_DIR(project); const autoDir = path.join(project.workDir, 'auto');
+  await fs.rm(dir, { recursive: true, force: true }); await fs.mkdir(path.join(dir, 'auto'), { recursive: true });
+  for (const name of EDIT_ROOT_FILES) await fs.copyFile(path.join(project.workDir, name), path.join(dir, name)).catch(() => undefined);
+  for (const name of await fs.readdir(autoDir)) if (/\.(json|txt)$/.test(name) && name !== 'job.json') await fs.copyFile(path.join(autoDir, name), path.join(dir, 'auto', name)).catch(() => undefined);
+  const { review: _review, editing: _editing, editFailed: _failed, ...rest } = job;
+  await atomicWriteJson(path.join(dir, 'job.json'), rest);
+}
+/** Put the reel from before the edit back: its files, keep decision, pictures and finished job (why: shown on the phone). */
+async function restoreReelEdit(project: Project, job: AutoJob, why: string) {
+  const dir = EDIT_BACKUP_DIR(project); const autoDir = path.join(project.workDir, 'auto');
+  const saved = JSON.parse(await fs.readFile(path.join(dir, 'job.json'), 'utf8')) as AutoJob;
+  if (saved.state !== 'completed' || !saved.outputPath || !(await fs.stat(saved.outputPath).catch(() => null))) throw new Error('The reel from before the edit is missing.');
+  for (const name of EDIT_ROOT_FILES) await fs.copyFile(path.join(dir, name), path.join(project.workDir, name)).catch(() => undefined);
+  for (const name of await fs.readdir(path.join(dir, 'auto')).catch(() => [] as string[])) await fs.copyFile(path.join(dir, 'auto', name), path.join(autoDir, name));
+  project.edl = JSON.parse(await fs.readFile(path.join(project.workDir, 'edl.json'), 'utf8')); brollPlans.delete(project.id); await touchProject(project);
+  for (const key of Object.keys(job) as Array<keyof AutoJob>) delete job[key];
+  Object.assign(job, saved, { editFailed: why.slice(0, 300) });
+  await persistAutoJob(project, job);
+  // The person checked the edit, not this reel: it goes out as it would have without the edit.
+  const record = await autopilotRecordFor(project.id);
+  if (record?.checked) { const { checked: _checked, ...rest } = record; await saveAutopilot(rest as AutopilotRecord); }
+  console.log(`[edit ${project.id}] edit not made (${why.slice(0, 120)}); the reel from before it is back`);
+}
+/** The autopilot's record of this reel, while it has not gone out yet. */
+async function autopilotRecordFor(projectId: string) {
+  return [...(await loadAutopilotRecords()).values()].find((record) => record.projectId === projectId && !['posting', 'posted'].includes(record.state));
+}
+
+app.get('/api/projects/:id/auto/editor', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
+  const why = await reelEditBlock(project, job);
+  if (why || !job) return void res.json({ editable: false, why });
+  const words = project.transcript!.words; const index = new Map(words.map((word, i) => [word.id, i]));
+  const { ranges } = await editedRanges(project); const speed = editSpeed(job);
+  const plan = brollPlans.get(project.id) ?? await loadBrollPlan(project.workDir);
+  const placed = new Map((JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')).scenes as Array<{ id: string; start: number; end: number }>).map((scene) => [scene.id, scene]));
+  const pictures = (job.options.broll ? plan?.scenes ?? [] : []).filter((scene) => scene.imageStatus === 'ready' && index.has(scene.startWordId)).map((scene) => {
+    const at = placed.get(scene.id);
+    return { id: scene.id, title: scene.title, first: index.get(scene.startWordId)!, last: index.get(scene.endWordId) ?? index.get(scene.startWordId)!, on: scene.enabled !== false,
+      image: `/api/projects/${encodeURIComponent(project.id)}/broll/scenes/${encodeURIComponent(scene.id)}/image?v=${encodeURIComponent(scene.generatedAt ?? '')}`,
+      ...(at ? { at: at.start / speed, end: at.end / speed } : {}) };
+  });
+  const record = await autopilotRecordFor(project.id); const slot = record ? postMoment(record) : null;
+  res.json({
+    editable: true, version: job.finishedAt, previewUrl: job.previewUrl, seconds: job.finalSeconds, speed, outro: (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0),
+    words: words.map(({ id, text, start, end }) => ({ id, text, start, end })),
+    keep: flagsToIndexRanges(keptFlags(words, project.edl!.keepRanges)),
+    play: ranges.map(({ words: span, start, end }) => ({ words: span, start, end })),
+    pictures, sourceFrames: Boolean(project.proxyPath || projectClips(project).length <= 1),
+    editFailed: job.editFailed,
+    // planTrial: the mentor planned it as a trial reel (the Save screen's switch starts off); otherwise an edit posts it as a normal reel.
+    ...(record && slot ? { slot: { at: slot.toISOString(), planTrial: Boolean(record.trial), kept: Boolean(record.kept) } } : {}),
+  });
+}));
+
+// One small frame of the reel (from=reel, reel seconds) or of her recording (from=source, recording seconds) for the timeline.
+const editorFrameQueue = { running: 0, waiting: [] as Array<() => void> };
+async function editorFrameSlot<T>(work: () => Promise<T>) {
+  if (editorFrameQueue.running >= 2) await new Promise<void>((resolve) => editorFrameQueue.waiting.push(resolve));
+  editorFrameQueue.running += 1;
+  try { return await work(); } finally { editorFrameQueue.running -= 1; editorFrameQueue.waiting.shift()?.(); }
+}
+app.get('/api/projects/:id/auto/editor/frame', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  const from = req.query.from === 'source' ? 'source' : 'reel'; const at = Math.max(0, Math.round(Number(req.query.at) * 10) / 10);
+  if (!Number.isFinite(at)) return void res.status(400).json({ error: 'Which second?' });
+  const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
+  const input = from === 'reel'
+    ? job?.outputPath && await fs.stat(previewPathFor(job.outputPath)).then(() => previewPathFor(job.outputPath!), () => job.outputPath)
+    : project.proxyPath ?? (projectClips(project).length <= 1 ? project.sourcePath : undefined);
+  if (!input) return void res.status(404).json({ error: 'No video for that frame.' });
+  const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found');
+  const dir = path.join(project.workDir, 'auto', 'editor-frames'); await fs.mkdir(dir, { recursive: true });
+  const tag = createHash('sha1').update(`${input}:${at}`).digest('hex').slice(0, 16); const file = path.join(dir, `${from}-${tag}.jpg`);
+  if (!(await fs.stat(file).catch(() => null))?.size) {
+    await editorFrameSlot(() => run(settings.ffmpegBin!, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', input, '-frames:v', '1', '-vf', 'scale=180:-2', '-q:v', '6', `${file}.part.jpg`], undefined, 30_000));
+    await fs.rename(`${file}.part.jpg`, file);
+  }
+  res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
+}));
+
+app.post('/api/projects/:id/auto/editor', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id));
+  if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  const job = autoJobs.get(project.id) ?? await loadAutoJob(project);
+  const why = await reelEditBlock(project, job);
+  if (why || !job) return void res.status(409).json({ error: why ?? 'This reel is not finished.' });
+  if (Number(req.body?.version) !== job.finishedAt) return void res.status(409).json({ error: 'This reel changed since you opened the editor. Open it again.' });
+  const words = project.transcript!.words;
+  const check = checkKeep(words, project.edl!.keepRanges, req.body?.keep);
+  if (!check.ok) return void res.status(400).json({ error: check.error });
+  const plan = await loadBrollPlan(project.workDir);
+  const pictures = Object.entries(checkPictures(plan?.scenes.map((scene) => scene.id) ?? [], req.body?.pictures))
+    .filter(([id, on]) => (plan!.scenes.find((scene) => scene.id === id)!.enabled !== false) !== on);
+  if (!check.changed && !pictures.length) return void res.status(400).json({ error: 'Nothing was changed.' });
+  const by = userOf(res)?.username;
+  await saveReelEditBackup(project, job);
+  project.edl = { ...project.edl!, keepRanges: check.keepRanges, notes: [...(project.edl!.notes ?? []).filter((note) => note !== EDIT_NOTE), EDIT_NOTE] };
+  await atomicWriteJson(path.join(project.workDir, 'edl.json'), project.edl); await touchProject(project);
+  if (plan && pictures.length) {
+    for (const [id, on] of pictures) plan.scenes.find((scene) => scene.id === id)!.enabled = on;
+    await saveBrollPlan(project.workDir, plan); brollPlans.set(project.id, plan);
+  }
+  // An automatic reel waiting for its slot: a person checked it, so it posts as the Save screen said.
+  const record = await autopilotRecordFor(project.id);
+  if (record) await saveAutopilot({ ...record, checked: { at: new Date().toISOString(), by, normal: req.body?.normal !== false } });
+  // Made again from the cutting step; the post caption, hashtags and cover text stay (only a new cover frame is picked).
+  const text = job.package?.caption ? { caption: job.package.caption, hashtags: job.package.hashtags, lines: job.package.lines, label: job.package.label, badges: job.package.badges } : undefined;
+  if (!resetStagesFrom(job, 'edit')) return void res.status(400).json({ error: 'This reel cannot be cut again.' });
+  Object.assign(job, { keepPackageText: text, editing: { at: Date.now(), by } });
+  await persistAutoJob(project, job);
+  startAutoRun(project, job, await projectUsageContext(project));
+  console.log(`[edit ${project.id}] by ${by ?? '?'}: ${check.removed} words cut, ${check.added} put back, ${pictures.length} picture${pictures.length === 1 ? '' : 's'} switched${record ? `; autopilot ${record.id} posts as ${req.body?.normal !== false ? 'normal' : 'trial'}` : ''}`);
+  res.json(jobView(res, job));
+}));
+
 /**
  * Re-edit a camera reel as "face + pictures" (owner, 2026-12-10: "edit it like the face + audio reel"): her checked talk
  * is kept (no new transcript check); the director, pictures, cut, motion, captions and package are made again.

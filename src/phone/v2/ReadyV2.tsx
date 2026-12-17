@@ -1,21 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { api, type AutoJob, type Me, type StickThumb } from '../../api';
 import { clock, SaveFile, type ReelState } from '../ReelScreen';
-import { ActionBar, Button, Confirm, IconTile, List, Notice, Row, Sheet, Spinner, Title, Toggle, TopBar, cx } from '../ui/blocks';
+import { ActionBar, Button, Confirm, IconTile, List, Notice, Pill, Row, Sheet, Spinner, Title, Toggle, TopBar, cx } from '../ui/blocks';
 import { Icon, IgGlyph, YtGlyph } from '../ui/icons';
-import { BeatsPage } from './BeatsV2';
+import { BeatsPage, isAiReel } from './BeatsV2';
 import { FixSheet, RedoSheet, ScenesPage, type FixOpen } from './FixV2';
 import { GuideRow, GuideSheet, useGuide } from './GuideV2';
 import { FaceStyleSheet, MoreChanges, SpeedSheet, ThumbPage, type MoreOpen } from './MoreV2';
 import { CaptionFields, PostSheet, PostStatus, useCaption, usePosting, type Caption } from './PostV2';
-import { errorText, go } from './shared';
+import { errorText, go, Loading } from './shared';
+
+/** "Edit video": its own chunk, loaded only when someone opens it (the Ready screen stays as light as before). */
+const EditPage = lazy(() => import('./EditV2'));
+/** Edit video shows for the owner and accounts switched on in the console, on camera reels not yet on their way. */
+export const canEditVideo = (me: Me | null, job: AutoJob) => (me?.role === 'admin' || Boolean(me?.workspace?.videoEditor)) && !isAiReel(job) && !job.options?.montage;
 
 /**
  * D1 "Your reel is ready" (redesign v2): the reel, at most three rows, and one bar: Post it, Save to phone, Fix
  * something. Everything else the old page showed at once (speed, redo, scenes, thumbnail, PDF, cost, delete) is one tap
  * deeper, under Fix something → More changes or ⋯. Same server calls as the old ReadyPanel.
  */
-type View = 'ready' | 'more' | 'scenes' | 'thumb' | 'beats';
+type View = 'ready' | 'more' | 'scenes' | 'thumb' | 'beats' | 'edit';
 type SheetName = '' | 'post' | 'fix' | 'cover' | 'guide' | 'speed' | 'redo' | 'face' | 'delete';
 
 export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
@@ -79,6 +84,9 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
   if (view === 'more') return <>
     <MoreChanges job={job} me={me} project={project} guide={guide} thumb={thumb} onBack={() => setView('ready')} onOpen={open} onPosted={(value) => void markPosted(value)} />{sheets}
   </>;
+  if (view === 'edit') return <Suspense fallback={<Loading text="Opening the editor…" />}>
+    <EditPage id={id} onBack={() => setView('ready')} onJob={(next) => { setView('ready'); onJob(next); }} onToast={onToast} />
+  </Suspense>;
   if (view === 'beats') return <><BeatsPage id={id} backLabel={beatsFrom === 'more' ? 'More changes' : 'Your reel'} onBack={() => setView(beatsFrom)} onJob={onJob} onToast={onToast} />{sheets}</>;
   if (view === 'scenes') return <><ScenesPage id={id} onBack={() => setView('more')} onJob={onJob} onToast={onToast} />{sheets}</>;
   if (view === 'thumb' && thumb) return <><ThumbPage id={id} initial={thumb} onBack={() => setView('more')} onChange={setThumb} onToast={onToast} />{sheets}</>;
@@ -118,7 +126,10 @@ export function ReadyV2({ id, reel, me, onToast, onChanged, onMake }: {
       {job.speeding && <Notice><p><Spinner /> Making the {job.speeding}x version… about a minute.</p></Notice>}
       {pkg?.state === 'failed' && <Notice tone="error" action={<Button small kind="secondary" onClick={remakePackage}>Try again</Button>}>The cover and caption could not be made.</Notice>}
       <PostStatus posting={posting} />
+      {job.editFailed && <Notice tone="warning">{job.editFailed === 'Stopped' ? 'You stopped your edit.' : 'Your last edit could not be made.'} This is the reel as it was before it.</Notice>}
       <List>
+        {canEditVideo(me, job) && !done && <Row lead={<IconTile name="cut" />} title="Edit video" pill={<Pill status="tag">New</Pill>}
+          sub="Cut lines or switch pictures off before it posts" onClick={() => setView('edit')} />}
         <GuideRow state={guide} fileName={fileName} onOpen={() => setSheet('guide')} onToast={onToast} />
         <Row lead={<IconTile name={pkg?.state === 'running' ? undefined : 'image'} spinner={pkg?.state === 'running'} />} title="Cover & caption"
           sub={pkg?.state === 'running' ? 'Making them… about a minute' : !pkg ? 'Not made yet · tap to make them' : 'Made for you · tap to change'} onClick={() => setSheet('cover')} />

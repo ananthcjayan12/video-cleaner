@@ -339,12 +339,20 @@ export type BeatTo = 'ai' | 'own' | 'face';
 export type ReelBeat = { id: string; shows: 'stick' | 'ai' | 'own' | 'face' | 'split'; start: number; end: number; line: string; ownId?: string; can: BeatTo[] };
 export type OwnItem = { id: string; kind: 'image' | 'video'; name: string; seconds?: number };
 export type BeatChange = { id: string; to: BeatTo; note?: string; ownId?: string };
+/** "Edit video": one B-roll picture of the reel (at/end: where it shows in the current reel, seconds). */
+export type EditorPicture = { id: string; title: string; first: number; last: number; on: boolean; image: string; at?: number; end?: number };
+export type ReelEditor = { editable: false; why?: string } | {
+  editable: true; version: number; previewUrl?: string; seconds?: number; speed: number; outro: number;
+  words: Array<{ id: string; text: string; start: number; end: number }>; keep: Array<[number, number]>;
+  play: Array<{ words: [number, number]; start: number; end: number }>; pictures: EditorPicture[]; sourceFrames: boolean;
+  editFailed?: string; slot?: { at: string; planTrial: boolean; kept: boolean };
+};
 export type ReelScene = { id: string; kind: 'cartoon' | 'stick' | 'picture'; start?: number; end?: number; line: string; state: 'clip' | 'still' | 'picture' | 'removed'; actions: SceneAction[] };
 export type ShareSetup = {
   account: { id: string; name: string }; key: { createdAt: string; lastUsedAt?: string } | null; shortcut: string | null;
   recent: Array<{ id: string; state: 'waiting' | 'reading' | 'writing' | 'done' | 'failed'; stage?: string; title?: string; error?: string; readyId?: string; createdAt: string }>;
 };
-export type Workspace = { instagram?: string; youtube?: { channelId: string; title: string; handle?: string }; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; facePictures?: boolean; clipLibrary?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
+export type Workspace = { instagram?: string; youtube?: { channelId: string; title: string; handle?: string }; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; videoEditor?: boolean; studioMic?: boolean; facePictures?: boolean; clipLibrary?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
 export type ConsoleData = { packs: ConsolePack[]; now: number; workspaces: AdminWorkspace[]; reels: ConsoleReel[]; allowedProfiles: EngineProfile[] };
@@ -378,7 +386,7 @@ export type FreeGuide = {
 export type DirectorBody = { notes: string; pictures: Array<{ uploadId: string; note: string }> };
 /** A reel's free PDF and its page on catalogue.srshti.co.in (server/catalogue.ts). */
 export type ReelGuide = { hasPdf: boolean; commonKeyword?: string; status?: 'making' | 'ready' | 'failed'; hasOriginal?: boolean; title?: string; keyword?: string; uploaded?: boolean; pdfUrl?: string; link?: string; pdfLink?: string; hubUrl?: string; stale?: boolean; error?: string };
-export type AutoJob = { stopRequested?: boolean; look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
+export type AutoJob = { editing?: { at: number; by?: string }; editFailed?: string; stopRequested?: boolean; look?: ReelLook; guideUrl?: string; guideLink?: string; guidePdfLink?: string; queuePosition?: number; resumed?: boolean; profile?: EngineProfile; cost?: UsageSummary; state: 'idle' | 'running' | 'review' | 'completed' | 'failed' | 'stopped'; review?: AutoReview; stages?: AutoStage[]; startedAt?: number; finishedAt?: number; error?: string; previewUrl?: string; downloadUrl?: string; sourceSeconds?: number; finalSeconds?: number; speed?: number; speeding?: number; builtSpeed?: number; options?: AutoOptions; package?: ReelPackage };
 
 export type YouTubePrivacy = 'public' | 'unlisted' | 'private';
 export type YouTubePost = { postId?: string; channelId: string; channelTitle: string; status: InstagramPost['status']; scheduledFor?: string; url?: string; error?: string; videoId?: string; title: string; privacy: YouTubePrivacy; waitingForQuota?: boolean; updatedAt: string };
@@ -490,7 +498,7 @@ export const api = {
   testEngines: () => request<{ anthropic: KeyCheck; gemini: KeyCheck }>('/api/admin/engines/test', { method: 'POST' }),
   adminWorkspaces: () => request<{ allowedProfiles: EngineProfile[]; workspaces: AdminWorkspace[] }>('/api/admin/workspaces'),
   createWorkspace: (body: { name: string; profile: EngineProfile; niche?: Niche; reelsPerMonth?: number }) => request<Workspace>('/api/admin/workspaces', { method: 'POST', body: JSON.stringify(body) }),
-  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; studioMic?: boolean; facePictures?: boolean; clipLibrary?: boolean; cutaways?: CutawaySwitches | null; instagram?: string }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  updateWorkspace: (id: string, body: { name?: string; profile?: EngineProfile; niche?: Niche; reelsPerMonth?: number; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; videoEditor?: boolean; studioMic?: boolean; facePictures?: boolean; clipLibrary?: boolean; cutaways?: CutawaySwitches | null; instagram?: string }) => request<Workspace>(`/api/admin/workspaces/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   addMember: (workspaceId: string, username: string, password: string) => request<{ username: string }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/members`, { method: 'POST', body: JSON.stringify({ username, password }) }),
   removeMember: (username: string) => request<{ ok: true }>(`/api/admin/members/${encodeURIComponent(username)}`, { method: 'DELETE' }),
   createStick: (uploadId: string) => request<Project>('/api/projects/select', { method: 'POST', body: JSON.stringify({ uploadIds: [uploadId], stick: true }) }),
@@ -575,6 +583,11 @@ export const api = {
   addCover: (id: string, coverStyle: 'side' | 'split' | 'post') => request<{ started: boolean }>(`/api/projects/${id}/auto/add-cover`, { method: 'POST', body: JSON.stringify({ remake: true, coverStyle, background: true, thumbnailOnly: true }) }),
   stopAuto: (id: string) => request<AutoJob>(`/api/projects/${id}/auto/stop`, { method: 'POST' }),
   reelScenes: (id: string) => request<{ scenes: ReelScene[] }>(`/api/projects/${id}/auto/scenes`),
+  /** "Edit video" (server/reel-edit.ts): the reel's talk, keep decision and pictures; editable false says why not. */
+  reelEditor: (id: string) => request<ReelEditor>(`/api/projects/${encodeURIComponent(id)}/auto/editor`),
+  saveReelEdit: (id: string, body: { version: number; keep: Array<[number, number]>; pictures: Record<string, boolean>; normal?: boolean }) =>
+    request<AutoJob>(`/api/projects/${encodeURIComponent(id)}/auto/editor`, { method: 'POST', body: JSON.stringify(body) }),
+  editorFrameUrl: (id: string, from: 'reel' | 'source', at: number) => `/api/projects/${encodeURIComponent(id)}/auto/editor/frame?from=${from}&at=${Math.max(0, Math.round(at * 10) / 10)}`,
   reelFeedback: (id: string, comment: string) => request<FeedbackPlan>(`/api/projects/${id}/auto/feedback`, { method: 'POST', body: JSON.stringify({ comment }) }),
   applyFeedback: (id: string) => request<AutoJob>(`/api/projects/${id}/auto/feedback/apply`, { method: 'POST', body: '{}' }),
   reelBeats: (id: string) => request<{ beats: ReelBeat[]; own: OwnItem[] }>(`/api/projects/${id}/auto/beats`),

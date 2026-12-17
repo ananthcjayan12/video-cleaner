@@ -144,6 +144,9 @@ test('approved reel: posted as the plan says, never remade with new rules by its
   assert.equal(postsAsTrial({ approved: { at: '', reel: true } }), undefined, 'approved: a normal post');
   assert.equal(postsAsTrial({ approved: { at: '', reel: true }, trial: true }), 'performance', 'approved, planned as a trial reel');
   assert.equal(postsAsTrial({ film: true }), undefined);
+  assert.equal(postsAsTrial({ checked: { at: '', normal: true } }), undefined, 'edited and checked on the phone: a normal post');
+  assert.equal(postsAsTrial({ checked: { at: '', normal: true }, trial: true }), undefined, 'the Save screen\'s choice wins over the plan');
+  assert.equal(postsAsTrial({ checked: { at: '', normal: false }, approved: { at: '', reel: true } }), 'performance', 'edited, kept as a trial');
   const held: AutopilotRecord = { id: 'mentor-h', account: 'personal', title: 't', day: '2026-12-15', time: '19:00', state: 'held', narrationId: 'n', projectId: 'p',
     approved: { at: '2026-12-15T03:00:00Z', reel: true }, updatedAt: '' };
   assert.equal(canRemake(held, at('2026-12-15T04:00:00Z')), false);

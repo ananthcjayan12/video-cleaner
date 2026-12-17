@@ -36,6 +36,17 @@ The reel uses the Cinematic look (set, camera, yellow tags, captions, music and 
 
 The runner reuses completed voice takes, saves an editable stick draft and caption timings, and renders through the standard Stick Reel renderer. Each run creates a new project under `~/VideoCleaner/projects`. An optional second argument selects a different projects directory. The final video is in the project's `exports/vackachan-jithu.mp4`.
 
+## Edit video on the phone
+
+A finished camera reel that has not gone out yet shows **Edit video** on its Ready screen (always for the owner; for a client, switch on **Edit video** under Reel types in the owner console). The editor is a CapCut-style timeline: the reel on top, then its pictures and her talk split into lines, with the playhead in the middle.
+
+- Tap a line to delete it or to cut single words; a cut line stays as a small striped block so it can be put back (lines the cleaner removed can be put back too).
+- Tap a picture to switch it off or on.
+- The preview jumps over what is cut straight away; **Save & make** makes the reel again from the cutting step. Pictures, the transcript, the post caption and the cover text are kept. The motion plan is made again (a small AI call) and a new cover frame is picked.
+- If making the edit fails or is stopped, the reel from before it is put back (kept in `auto/before-edit/`), so it still goes out.
+- An automatic mentor reel that is edited posts at its time as a normal reel (the Save screen's switch; off = trial; it starts off only when the mentor planned a trial). The autopilot waits for an edit still being made. If the edit fails, the old reel goes out as it would have.
+- Not yet: AI-face reels (use Change pictures), adding new pictures or clips, and caption text. Logic: `server/reel-edit.ts`, `src/reel-edit-view.ts`, screen `src/phone/v2/EditV2.tsx`; mock-ups in `docs/video-editor-2026-12`.
+
 ## Post to each account's Instagram (PostPilot)
 
 A finished reel can be scheduled (or posted now) to the account's own Instagram from the reel screen. Publishing runs in PostPilot (our Cloudflare scheduler, `postpilot-react`), so this computer can be off at the posting time. Nobody needs to open PostPilot:

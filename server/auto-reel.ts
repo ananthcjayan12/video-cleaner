@@ -55,6 +55,11 @@ export type AutoJob = {
   only?: AutoStageId | AutoStageId[];
   /** A render computer kept this reel's big working files (shots, voice tracks, frames) and sends them later: its id. */
   heldOn?: string;
+  /** A phone edit is being made (server/reel-edit.ts): if it fails or is stopped, the reel as it was (auto/before-edit/)
+   *  is put back, so a reel waiting for its posting time still goes out. */
+  editing?: { at: number; by?: string };
+  /** The last phone edit could not be made (why); the reel is the one from before it. Cleared by the next edit or redo. */
+  editFailed?: string;
 };
 
 /** The render steps that go to a render computer in one trip: captions and the final step together (no hub step between them). */
@@ -118,7 +123,7 @@ export function resetStagesFrom(job: AutoJob, from: AutoStageId) {
   // reel's speed is applied again at the end of the run (job.speed is kept). Left in place, the redo stayed at 1x and a
   // later speed change sped up or went back to the old reel (ERPNext part 2, 2026-12-06). "Cover and caption" keeps it.
   if (from !== 'package') Object.assign(job, { speedBase: undefined, speeding: undefined });
-  Object.assign(job, { state: 'running', error: undefined, finishedAt: undefined, stopRequested: undefined, review: undefined, queuePosition: undefined, resumed: false, startedAt: Date.now() });
+  Object.assign(job, { state: 'running', error: undefined, finishedAt: undefined, stopRequested: undefined, review: undefined, queuePosition: undefined, resumed: false, startedAt: Date.now(), editFailed: undefined });
   return true;
 }
 

@@ -25,6 +25,8 @@ export type Workspace = { id: string; name: string; profile: EngineProfile; nich
   renderOn?: string;
   /** The account's logins may redo a finished reel from any step (owner console; owner, 2026-12-03). */
   redoSteps?: boolean;
+  /** The account's logins see "Edit video" on a finished camera reel (owner console; owner, 2026-12-17; server/reel-edit.ts). */
+  videoEditor?: boolean;
   /** Recorded on a good mic: the edit step only levels the voice (no denoise, EQ or voice cleaning; owner, 2026-12-08, Pooja). */
   studioMic?: boolean;
   /** New camera uploads start as "Face + pictures" (the face + voice reel pipeline with her own video) instead of a plain
@@ -127,7 +129,7 @@ export function createWorkspace(data: WorkspaceFile, input: { name: string; prof
   data.workspaces.push(workspace);
   return workspace;
 }
-export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; studioMic?: unknown; facePictures?: unknown; clipLibrary?: unknown; cutaways?: unknown; instagram?: unknown; youtube?: unknown }) {
+export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; videoEditor?: unknown; studioMic?: unknown; facePictures?: unknown; clipLibrary?: unknown; cutaways?: unknown; instagram?: unknown; youtube?: unknown }) {
   const workspace = data.workspaces.find((w) => w.id === id); if (!workspace) throw new Error('Account not found.');
   if (typeof patch.name === 'string' && patch.name.trim()) workspace.name = patch.name.trim().slice(0, 80);
   if (patch.profile !== undefined) workspace.profile = profileValue(patch.profile);
@@ -135,6 +137,7 @@ export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?:
   if (patch.reelsPerMonth !== undefined) workspace.reelsPerMonth = reelLimit(patch.reelsPerMonth);
   if (typeof patch.stickReels === 'boolean') workspace.stickReels = patch.stickReels || undefined;
   if (typeof patch.redoSteps === 'boolean') workspace.redoSteps = patch.redoSteps || undefined;
+  if (typeof patch.videoEditor === 'boolean') workspace.videoEditor = patch.videoEditor || undefined;
   if (typeof patch.studioMic === 'boolean') workspace.studioMic = patch.studioMic || undefined;
   if (typeof patch.facePictures === 'boolean') workspace.facePictures = patch.facePictures || undefined;
   if (typeof patch.clipLibrary === 'boolean') workspace.clipLibrary = patch.clipLibrary || undefined;

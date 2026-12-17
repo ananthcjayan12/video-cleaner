@@ -1,0 +1,55 @@
+/* "Edit video" (EditV2.tsx): player, CapCut-style timeline with a fixed playhead, and the panel for the tapped item. */
+.prx .ed { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s8); padding-bottom: 120px; overflow-x: clip; }
+.prx .ed > * { min-width: 0; }
+.prx .ed-top { gap: var(--s8); }
+.prx .ed-title { flex: 1; display: grid; text-align: center; line-height: 1.2; }
+.prx .ed-title strong { font-size: var(--title); }
+.prx .ed-title span { color: var(--muted); font-size: var(--caption); }
+.prx .ed > .ui-notice { margin-inline: var(--s16); }
+
+.prx .ed-player { position: relative; margin: 0 auto; height: min(36vh, 400px); aspect-ratio: 9 / 16; border-radius: var(--radius); overflow: hidden; background: #0b1416; cursor: pointer; }
+.prx .ed-player video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.prx .ed-play { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; border-radius: 50%; background: rgb(255 255 255 / .92); color: var(--ink); display: grid; place-items: center; pointer-events: none; }
+.prx .ed-play svg { width: 28px; height: 28px; fill: currentColor; }
+
+.prx .ed-transport { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: var(--s4); padding-inline: var(--s8); }
+.prx .ed-transport > span { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--sub); }
+
+.prx .ed-timeline { position: relative; background: var(--card); border-block: 1px solid var(--line); padding-block: var(--s12); }
+.prx .ed-strip { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; padding-inline: 50%; touch-action: pan-x; }
+.prx .ed-strip::-webkit-scrollbar { display: none; }
+.prx .ed-tracks { position: relative; display: grid; gap: var(--s8); }
+.prx .ed-track { position: relative; }
+.prx .ed-pictures { height: 44px; }
+.prx .ed-talk { height: 64px; }
+.prx .ed-playhead { position: absolute; top: 4px; bottom: 4px; left: 50%; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; pointer-events: none; z-index: 1; }
+.prx .ed-playhead::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+.prx .ed-zoom { position: absolute; right: var(--s8); bottom: -22px; display: flex; gap: var(--s4); z-index: 1; }
+.prx .ed-zoom .ui-btn { background: var(--card); border: 1px solid var(--line); min-height: 36px; min-width: 36px; }
+
+.prx .ed-pic, .prx .ed-line { position: absolute; top: 0; bottom: 0; padding: 0; border-radius: 10px; overflow: hidden; border: 2px solid transparent; background: var(--sunk); cursor: pointer; }
+.prx .ed-pic { border-color: var(--indigo); }
+.prx .ed-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.prx .ed-pic.is-off { opacity: .4; border-style: dashed; }
+.prx .ed-pic.is-gone { opacity: .25; }
+.prx .ed-line img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.prx .ed-line span { position: absolute; left: 4px; right: 4px; bottom: 4px; padding: 2px 6px; border-radius: 6px; background: rgb(255 255 255 / .92); color: var(--ink); font-size: var(--caption); font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prx .ed-line.is-some { box-shadow: inset 0 -4px 0 var(--amber); }
+.prx .ed-line.is-cut { background: repeating-linear-gradient(135deg, var(--red-soft) 0 6px, var(--card) 6px 12px); border: 1px dashed var(--red); color: var(--red); display: grid; place-items: center; }
+.prx .ed-line.is-cut svg { width: 20px; height: 20px; }
+.prx .ed-pic.is-picked, .prx .ed-line.is-picked { border: 3px solid var(--teal); box-shadow: 0 0 0 2px var(--teal-soft); }
+.prx .ed-pic:focus-visible, .prx .ed-line:focus-visible, .prx .ed-word:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+
+.prx .ed-panel { padding: var(--s16) var(--s16) 0; display: grid; gap: var(--s8); }
+.prx .ed-hint, .prx .ed-note { margin: 0; color: var(--muted); font-size: var(--sub); }
+.prx .ed-hint svg { width: 16px; height: 16px; vertical-align: -3px; }
+.prx .ed-panel-head { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--s8); }
+.prx .ed-panel-head span { color: var(--muted); font-size: var(--caption); }
+.prx .ed-words { display: flex; flex-wrap: wrap; gap: 6px; }
+.prx .ed-word { min-height: 40px; padding: 6px 12px; border-radius: var(--control); border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: var(--body); cursor: pointer; }
+.prx .ed-word.is-cut { color: var(--red); background: var(--red-soft); border-color: var(--red-soft); text-decoration: line-through; text-decoration-thickness: 2px; }
+.prx .ed-picture { display: grid; grid-template-columns: 72px 1fr; gap: var(--s12); align-items: center; }
+.prx .ed-picture img { width: 72px; aspect-ratio: 1; object-fit: cover; border-radius: var(--control); }
+.prx .ed-picture div { display: grid; gap: 2px; }
+.prx .ed-picture span { color: var(--muted); font-size: var(--sub); }
+@media (prefers-reduced-motion: no-preference) { .prx .ed-line, .prx .ed-pic { transition: left .15s, width .15s; } }

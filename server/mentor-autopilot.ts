@@ -36,6 +36,9 @@ export type AutopilotRecord = {
   film?: boolean; trial?: boolean;
   /** "Don't post it by itself" (owner): made, it waits in Ready to publish until someone posts it. */
   kept?: boolean;
+  /** Edited and saved in the phone editor (owner, 2026-12-17: an edit means a person checked it): normal = posts as a
+   *  normal reel (the Save screen's switch, on by default unless the plan said trial); off = a trial reel. */
+  checked?: { at: string; by?: string; normal: boolean };
   alerts?: string[];
   /** The owner put it at this slot (added a reel they made, or moved one): it keeps the slot and a reel already there moves on. */
   placedAt?: string;
@@ -171,8 +174,11 @@ export function nightSummary(records: Array<Pick<AutopilotRecord, 'title' | 'tim
   return { title, body: `${parts.join('. ')}.`.slice(0, 180) };
 }
 /** How a reel the autopilot posts goes out: an automatic AI reel nobody checked as a trial; her own video or a reel a
- *  person approved as the mentor planned it (a trial only when the plan says trial). */
-export const postsAsTrial = (record: Pick<AutopilotRecord, 'film' | 'approved' | 'trial'>) => ((record.film || record.approved) && !record.trial ? undefined : 'performance' as const);
+ *  person approved as the mentor planned it (a trial only when the plan says trial); a reel edited in the phone editor as
+ *  its Save screen said. */
+export const postsAsTrial = (record: Pick<AutopilotRecord, 'film' | 'approved' | 'trial' | 'checked'>) =>
+  record.checked ? (record.checked.normal ? undefined : 'performance' as const)
+    : ((record.film || record.approved) && !record.trial ? undefined : 'performance' as const);
 
 /** "9 am", "1 pm", "7:30 pm" for the notification. */
 export function clockLabel(time: string) {
