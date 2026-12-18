@@ -5069,7 +5069,7 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => { res.json(aw
 app.post('/api/mentor/status', route(async (req, res) => {
   const account = String(req.body?.account ?? ''); if (!(await workspaceFor(account).catch(() => undefined))) return void res.status(404).json({ error: `No PractiReel account "${account}".` });
   const week = await mentorWeek(account, true);
-  res.json({ at: new Date().toISOString(), autopost: week.autopost?.on ?? true, items: week.items.map((item) => ({ id: item.id, stage: item.stage, day: item.day, time: item.time,
+  res.json({ at: new Date().toISOString(), autopost: week.autopost?.on ?? true, items: week.items.map((item) => ({ id: item.id, title: item.title, stage: item.stage, day: item.day, time: item.time,
     ...(item.problem ? { problem: item.problem } : {}), ...(item.held ? { held: item.held } : {}), ...(item.film ? { film: true } : {}), ...(item.trial ? { trial: true } : {}),
     ...(item.approved ? { approved: true } : {}), ...(item.movedFrom ? { movedFrom: item.movedFrom } : {}), ...(item.missed ? { missed: true } : {}) })),
     dropped: [...(await loadAutopilotRecords()).values()].filter((r) => r.account === account && r.dropped).map((r) => r.id) });
