@@ -58,6 +58,8 @@ test('notifications go to the account\'s logins; the owner hears about own reels
   assert.deepEqual(recipients(all, 'smile').map((s) => s.username), ['drmeera']);
   assert.deepEqual(recipients(all, 'personal').map((s) => s.username), ['owner']);
   assert.deepEqual(recipients(all, 'smile', true).map((s) => s.username), ['owner', 'drmeera']);
+  // what only the owner can act on (auto posting, the queue, an automatic reel that failed): the owner only
+  assert.deepEqual(recipients(all, 'smile', 'owner').map((s) => s.username), ['owner']);
 });
 
 test('niche packs: every field has a full look, distinct fonts, and its own risky promises', async () => {

@@ -312,7 +312,11 @@ export function StickStudio() {
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('ready'); if (!id) return;
     window.history.replaceState(null, '', '/?mode=stick-reel');
-    void api.readyScripts().then((r) => { const item = r.scripts.find((s_) => s_.id === id); if (item) openReady(item); else setError('That script already has a reel (see My reels), or it was removed.'); }).catch((err) => setError(message(err)));
+    void api.readyScripts().then((r) => {
+      // a reel she films herself: its film sheet, never the AI face + voice check (R12)
+      if (r.film?.includes(id)) { window.location.replace(`/?film=${encodeURIComponent(id)}`); return; }
+      const item = r.scripts.find((s_) => s_.id === id); if (item) openReady(item); else setError('That script already has a reel (see My reels), or it was removed.');
+    }).catch((err) => setError(message(err)));
   }, []);
   // Opened from the content plan (?plan=<account>:<topic>): write the script from the plan's brief straight away.
   useEffect(() => {

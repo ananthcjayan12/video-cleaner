@@ -21,7 +21,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRuleList, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
+import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, mentorWriteDecision, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, dropLeadingLabels, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, SPEAKER, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
@@ -4384,9 +4384,12 @@ app.get('/api/content-plan/items/:id/brief', studioRoute(async (req, res, ctx) =
     mix: { faces: type.faces, sticks: type.sticks, pictures: type.pictures }, videoType: type.id });
 }));
 app.get('/api/stick/ready-scripts', studioRoute(async (req, res) => {
-  const scripts = await readyScripts(res);
+  // A reel she films herself is never offered as an AI face + voice script (R12, 2026-12-18): it is filmed from the
+  // week's film sheet. Its id is listed apart, so an old link to it (?ready=) opens the film sheet instead.
+  const every = await readyScripts(res);
+  const scripts = every.filter((item) => !filmsIt(item.mentor)); const film = every.filter((item) => filmsIt(item.mentor)).map((item) => item.id);
+  if (req.query.shares !== '1') return void res.json({ scripts, film });
   // ?shares=1 (new design): shared reels still being written, or that did not work (a day), as rows on Home and Reels.
-  if (req.query.shares !== '1') return void res.json({ scripts });
   const user = userOf(res); const day = Date.now() - 86_400_000;
   const pending = (await loadShares(sharesDir())).filter((share) => (user.role === 'admin' || share.account === user.workspaceId)
     && (share.state === 'waiting' || share.state === 'reading' || share.state === 'writing' || (share.state === 'failed' && Date.parse(share.finishedAt ?? share.createdAt) > day)))
@@ -4674,11 +4677,10 @@ app.post('/api/mentor/script', route(async (req, res) => {
   const record = replaces ? await loadAutopilot(replaces) : undefined;
   const inPlace = Boolean(old && scriptUnmade(ctx.workspace.id, old, record));
   const remake = !inPlace && !old && req.body?.remake === true && canRemake(record, new Date(), force);
-  if (rulesOnly && !inPlace && !remake) {
-    const reason = !old && !record ? 'It was made by hand.' : record?.film ? 'It is her own video.' : record?.kept ? 'You kept it to post yourself.'
-      : record?.state === 'held' ? 'Its slot is less than 3 hours away.' : 'It is being made or posted already.';
-    return void res.json({ made: true, reason });
-  }
+  const decision = mentorWriteDecision({ replaces: Boolean(replaces), old: Boolean(old), inPlace, remake, rulesOnly, newTopic: req.body?.newTopic === true, record });
+  if ('made' in decision) return void res.json({ made: true, reason: decision.made });
+  const newTopic = decision.write === 'new-topic';
+  if (newTopic) await dropRecord(record, 'Replaced by a new version in the Mentor');
   let card = mentorCard(req.body?.reel ?? {}, req.body?.day, req.body?.plan);
   if (old && req.body?.keepMedia === true) card = old.mentor; // a script from an older week plan: its own card
   else if (old && inPlace && (rulesOnly || old.mentor.movedFrom || old.mentor.placedAt)) card = { ...card, ...slotOf(old.mentor) };
@@ -4756,11 +4758,22 @@ async function restorePrevious(record: AutopilotRecord, why: string) {
   await saveAutopilot({ ...record, state: 'held', title: prev.title, projectId: prev.projectId, narrationId: prev.narrationId, rulesVersion: prev.rulesVersion,
     previous: undefined, early: undefined, startedAt: undefined, error: undefined, rewriting: undefined });
   console.log(`[autopilot] ${record.id}: making it again failed (${why}); the earlier reel stays at ${record.day} ${record.time}`);
-  void notify(record.account, { title: 'Kept the earlier version', body: `${prev.title}: it could not be made again with the new rules (${why}). The earlier reel still goes out ${clockLabel(record.time)}.`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${record.id}` });
+  void notify(record.account, { title: 'Kept the earlier version', body: `${prev.title}: it could not be made again with the new rules (${why}). The earlier reel still goes out ${clockLabel(record.time)}.`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${record.id}` }, 'owner');
+}
+/** A reel dropped or replaced in the Mentor stops here too (R3, 2026-12-18): its autopilot record, made or not, is marked
+ *  dropped so it is never made or posted by itself. Too late once it is posting or posted. */
+async function dropRecord(record: AutopilotRecord | undefined, why: string) {
+  if (!record) return 'none' as const;
+  if (record.state === 'posting' || record.state === 'posted') return 'posted' as const;
+  await saveAutopilot({ ...record, state: 'skipped', dropped: new Date().toISOString(), error: why, rewriting: undefined });
+  console.log(`[mentor] ${record.id}: ${why} (was ${record.state}); it will not be posted`);
+  return 'stopped' as const;
 }
 app.post('/api/mentor/ready-remove', route(async (req, res) => {
   const id = String(req.body?.id ?? ''); if (!/^mentor-[\w-]{1,56}$/.test(id)) return void res.status(400).json({ error: 'Not a mentor script.' });
-  await fs.rm(path.join(readyScriptsDir(), `${id}.json`), { force: true }); res.json({ removed: true });
+  await fs.rm(path.join(readyScriptsDir(), `${id}.json`), { force: true });
+  const reel = await dropRecord(await loadAutopilot(id), 'Dropped in the Mentor');
+  res.json({ removed: true, reel });
 }));
 // The insights morning run (Oracle ~/phone-insights/daily.py) tells the owner when it could not read an account
 // (phone off, Instagram not answering, bad data) and when a retry fixed it. Owner only; the mentor token is the check.
@@ -4804,7 +4817,7 @@ async function approvedBack(record: AutopilotRecord, why: string) {
   console.error(`[autopilot] ${record.id} (${record.account}): approved reel did not start (${why}), try ${tries}`);
   if (tries >= APPROVED_TRIES) {
     await saveAutopilot({ ...record, state: 'failed', tries, error: why });
-    void notify(record.account, { title: "Your reel didn't start", body: `${record.title}: ${why} Open it and press Make it.`.slice(0, 180), url: '/#home', tag: `autopilot-${record.id}` });
+    void notify(record.account, { title: "Your reel didn't start", body: `${record.title}: ${why} Open it and press Make it.`.slice(0, 180), url: '/#home', tag: `autopilot-${record.id}` }, true);
     return;
   }
   await saveAutopilot({ ...record, state: 'approved', tries, error: why });
@@ -4851,7 +4864,7 @@ async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record:
     if (record.previous) return void await restorePrevious(record, message);
     if (record.night) return void await nightBack(record, message);
     await saveAutopilot({ ...record, state: 'failed', error: message });
-    void notify(account, { title: 'The automatic reel did not start', body: `${item.title}: ${message}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${item.id}` });
+    void notify(account, { title: 'The automatic reel did not start', body: `${item.title}: ${message}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${item.id}` }, 'owner');
   }
 }
 /** A reel being made by the autopilot: post it as a trial once it is finished; tell the owner when it is out or fails. */
@@ -4860,7 +4873,7 @@ async function autopilotFollow(record: AutopilotRecord) {
     if (record.previous) return restorePrevious(record, error); // made again with new rules: the earlier reel keeps the slot
     if (record.night && record.early) return nightBack(record, error); // still being made overnight: quietly in "Needs you" (7 am summary)
     await saveAutopilot({ ...record, state: 'failed', error });
-    void notify(record.account, { title: record.approved ? 'Your reel failed' : 'The automatic reel failed', body: `${record.title}: ${error}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${record.id}` });
+    void notify(record.account, { title: record.approved ? 'Your reel failed' : 'The automatic reel failed', body: `${record.title}: ${error}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${record.id}` }, record.approved ? true : 'owner');
   };
   const project = await reelForRecord(record);
   const age = Date.now() - Date.parse(record.startedAt ?? record.updatedAt);
@@ -4894,14 +4907,15 @@ async function autopilotFollow(record: AutopilotRecord) {
     }
     if ((await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) { // a face moment became a picture: the owner looks first
       await saveAutopilot({ ...record, state: 'skipped', error: 'an AI face could not be made, so a picture shows there' });
-      void notify(record.account, { title: 'Made, but check it before posting', body: `${record.title}: an AI face could not be made, so a picture shows there. It was not posted.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
+      void notify(record.account, { title: 'Made, but check it before posting', body: `${record.title}: an AI face could not be made, so a picture shows there. It was not posted.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` }, 'owner');
       return;
     }
     if (!(await loadAutopost()).on) { // paused while it was being made: it waits in the queue for its slot
       await saveAutopilot({ ...record, state: 'held' });
-      void notify(record.account, { title: 'Made, not posted', body: `${record.title}: auto posting is paused, so it waits in the queue for the next slot.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
+      void notify(record.account, { title: 'Made, not posted', body: `${record.title}: auto posting is paused, so it waits in the queue for the next slot.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` }, 'owner');
       return;
     }
+    if ((await loadAutopilot(record.id))?.dropped) return; // dropped in the Mentor while it was being made: never posted
     // Her own video and an approved reel go out as the plan says (a main reel is a normal post); every unchecked AI reel is a trial.
     if (project.instagramPost && !['failed', 'draft', 'cancelled'].includes(project.instagramPost.status)) { await saveAutopilot({ ...record, state: 'posting' }); return; } // someone posted or scheduled it already
     try { await sendToInstagram(project, { now: true, trial: postsAsTrial(record), admin: true }); await saveAutopilot({ ...record, state: 'posting' }); }
@@ -4931,6 +4945,11 @@ async function postingTimes(account: string): Promise<string[]> {
   return Array.isArray(times) ? times.filter((t): t is string => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t)) : [];
 }
 type QueueEntry = QueueItem & { account: string; title: string; held: boolean };
+/** Why a mentor script is never made and posted by itself ('' = it is): not a face or stick reel, its real proof is
+ *  missing, or its script fails the promise or clarity check. The week list says this instead of "Auto at 7 pm". */
+const autoHold = (item: ReadyScript & { mentor: MentorCard }) => !item.myFace && !isStickSkit(item.mentor) ? 'it is not a face or stick reel'
+  : item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises'
+  : item.clarityWarning ? 'its script needs a look: a first-time viewer would get lost in it' : '';
 /** A reel she films herself that is still waiting for her video (a "filming" record, or none yet). */
 const waitingForFilm = (item: ReadyScript & { mentor: MentorCard }, record?: AutopilotRecord) => filmsIt(item.mentor) && (!record || record.state === 'filming');
 async function loadReadyMentorScripts() {
@@ -4994,7 +5013,7 @@ async function requeueAll(queue: QueueEntry[], scripts: Awaited<ReturnType<typeo
       const tomorrow = indiaSlot(new Date(now.getTime() + 86400_000)).day;
       const when = `${clockLabel(missed[0].time)} ${missed[0].day === today ? 'today' : missed[0].day === tomorrow ? 'tomorrow' : `on ${new Date(`${missed[0].day}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' })}`}`;
       const others = moves.filter((m) => !entries.find((e) => e.id === m.id)?.film).length - 1;
-      void notify(account, { title: 'Auto posting is paused', body: `${first.title}: moved to ${when}${others ? `; ${others} more reel${others === 1 ? '' : 's'} moved one slot on` : ''}.`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopost-queue-${account}` });
+      void notify(account, { title: 'Auto posting is paused', body: `${first.title}: moved to ${when}${others ? `; ${others} more reel${others === 1 ? '' : 's'} moved one slot on` : ''}.`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopost-queue-${account}` }, 'owner');
     }
   }
 }
@@ -5037,6 +5056,7 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
   // written with old rules (the mentor app rewrites scripts still to come by itself; a made reel can be made again)
   const { version: rulesVersion } = await loadMentorRuleList(account);
   const holding = (since?: string) => rewriteWait(since, null, now);
+  const paused = !(await loadAutopost()).on;
   for (const item of scripts) {
     if (reelTitled(account, item.title)) continue; // made by hand: its reel is in Reels
     const record = records.get(item.id); const card = item.mentor; seen.add(item.id);
@@ -5049,6 +5069,7 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
       ...(filmsIt(card) ? { film: true } : {}), ...(card.trial ? { trial: true } : {}), ...(card.asked ? { asked: true } : {}),
       ...(card.format ? { format: card.format } : {}), ...(card.seconds ? { seconds: card.seconds } : {}), ...(card.firstFrame ? { firstFrame: card.firstFrame } : {}),
       ...(card.movedFrom ? { movedFrom: card.movedFrom } : {}), ...(problem ? { problem } : {}), ...(record?.state === 'notified' && !film ? { autoSoon: true } : {}),
+      ...(!film && !problem && autoHold(item) ? { held: autoHold(item) } : !film && paused ? { paused: true } : {}),
       ...(holding(item.rewriting) ? { rewriting: true } : oldRules(item.rulesVersion, rulesVersion) && !film ? { oldRules: true } : {}) });
   }
   for (const record of records.values()) {
@@ -5243,7 +5264,7 @@ async function nightBlocked(scripts: Awaited<ReturnType<typeof loadReadyMentorSc
   for (const [account, lines] of byAccount) {
     console.log(`[night] ${account}: ${lines.length} reel(s) cannot be made by themselves: ${lines.join(' | ')}`);
     void notify(account, { title: lines.length === 1 ? "A reel for tomorrow can't be made by itself" : `${lines.length} reels for tomorrow can't be made by themselves`,
-      body: lines.join('; ').slice(0, 180), url: '/?mode=stick-reel', tag: `night-blocked-${account}` });
+      body: lines.join('; ').slice(0, 180), url: '/?mode=stick-reel', tag: `night-blocked-${account}` }, true);
   }
 }
 async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
@@ -5281,7 +5302,7 @@ async function morningSummary(records: Map<string, AutopilotRecord>) {
     if (sent[account] === day) continue;
     const summary = nightSummary(today.filter((r) => r.account === account));
     sent[account] = day; changed = true;
-    if (summary) void notify(account, { ...summary, url: '/#home', tag: `night-${day}` });
+    if (summary) void notify(account, { ...summary, url: '/#home', tag: `night-${day}` }, true);
   }
   if (changed) { await fs.mkdir(studioDir(), { recursive: true }); await fs.writeFile(nightSummaryFile(), JSON.stringify(sent, null, 1)); }
 }
@@ -5329,14 +5350,13 @@ async function autopilotTick() {
       const record = await loadAutopilot(item.id);
       const step = nextStep(item.mentor, record, new Date());
       const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
-      // Never by itself: a stick skit (not a face + voice reel) or a reel whose real proof the phone could not record.
-      const hold = !item.myFace && !isStickSkit(item.mentor) ? 'it is not a face or stick reel' : item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises' : item.clarityWarning ? 'its script needs a look: a first-time viewer would get lost in it' : '';
+      const hold = autoHold(item);
       if (step === 'notify' && hold) {
         await saveAutopilot({ id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'skipped', notifiedAt: new Date().toISOString(), error: hold, updatedAt: '' });
-        void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: ${hold}, so it won't be posted automatically. Make it now.`.slice(0, 180), url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` });
+        void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: ${hold}, so it won't be posted automatically. Make it now.`.slice(0, 180), url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` }, true);
       } else if (step === 'notify') {
         await saveAutopilot({ id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', notifiedAt: new Date().toISOString(), updatedAt: '' });
-        void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: make it now, or PractiReel makes it and posts it as a trial reel in 10 minutes.`, url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` });
+        void notify(account, { title: `Your ${clockLabel(time)} reel is waiting`, body: `${item.title}: make it now, or PractiReel makes it and posts it as a trial reel in 10 minutes.`, url: `/?mode=stick-reel&ready=${encodeURIComponent(item.id)}`, tag: `autopilot-${item.id}` }, true);
       } else if (step === 'make' && record) await autopilotMake({ ...item, mentor: item.mentor }, record);
     }
     for (const name of await fs.readdir(autopilotDir()).catch(() => [] as string[])) {
@@ -5661,13 +5681,13 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
         catch (error) {
           job.error = `The voice is ready, but the reel did not start: ${error instanceof Error ? error.message : String(error)}`;
           console.error(`[stick voice] ${job.id} "${script.title}": ${job.error}`);
-          void notify(ctx.workspace.id, { title: "Your reel didn't start", body: `${script.title}: open it to start the reel.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` });
+          void notify(ctx.workspace.id, { title: "Your reel didn't start", body: `${script.title}: open it to start the reel.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` }, true);
         }
       }
     } catch (error) {
       if (job.state === 'running') Object.assign(job, { state: 'failed', progress: 0, stage: 'Failed', error: job.abort?.signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : String(error) });
       if (!job.abort?.signal.aborted) console.error(`[stick voice] ${job.id} failed (${studio.voice}, ${studio.ttsModel}, ${script.lines.length} lines):`, error instanceof Error ? error.message : error);
-      if (thenReel && !job.abort?.signal.aborted) void notify(ctx.workspace.id, { title: 'The voice could not be made', body: `${script.title}: open it to try again.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` });
+      if (thenReel && !job.abort?.signal.aborted) void notify(ctx.workspace.id, { title: 'The voice could not be made', body: `${script.title}: open it to try again.`, url: '/?mode=stick-reel', tag: `voice-${job.id}` }, true);
     }
   }).finally(() => finished());
   return job;
@@ -5675,6 +5695,7 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
 app.post('/api/stick/narrate', studioRoute(async (req, res, ctx) => {
   const readyId = typeof req.body?.readyId === 'string' && /^[\w-]{1,64}$/.test(req.body.readyId) ? req.body.readyId : '';
   const fromReady = readyId ? (await readyScripts(res)).find((item) => item.id === readyId) : undefined;
+  if (fromReady && filmsIt(fromReady.mentor)) return void res.status(409).json({ error: 'This reel is one she films herself: upload her video from its film sheet. It is never made with the AI face.' });
   const job = await startNarration(ctx, req.body ?? {}, isAdmin(res), fromReady);
   if (fromReady) {
     const who = userOf(res)?.username ?? 'owner'; const then = Boolean(req.body?.then && typeof req.body.then === 'object');

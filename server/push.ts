@@ -45,13 +45,17 @@ export async function removeSubscriber(endpoint: string) {
 }
 
 /** Who hears about a reel: that account's logins, and the owner for their own (Personal) reels or any failure. */
-export function recipients(all: PushSubscriber[], workspaceId: string, failure = false) {
+/** Who hears it: the account's logins (members), plus the owner for the owner's own account or a failure (true).
+ *  'owner': only the owner, for what a member cannot act on (auto posting, the queue, an automatic reel that failed,
+ *  a remake that did not work): R-0, 2026-12-18, Pooja got those and the owner, who holds those buttons, did not. */
+export function recipients(all: PushSubscriber[], workspaceId: string, failure: boolean | 'owner' = false) {
+  if (failure === 'owner') return all.filter((s) => s.role !== 'member');
   return all.filter((s) => s.role === 'member' ? s.workspaceId === workspaceId : workspaceId === 'personal' || failure);
 }
 
 /** Best effort: a phone that is off or unsubscribed must never break a reel. Dead subscriptions are removed. */
 /** Returns how many phones it was sent to (0 when nobody on the account turned notifications on). */
-export async function notify(workspaceId: string, message: PushMessage, failure = false): Promise<number> {
+export async function notify(workspaceId: string, message: PushMessage, failure: boolean | 'owner' = false): Promise<number> {
   return sendTo((all) => recipients(all, workspaceId, failure), message);
 }
 /** Who hears about a shared reel's script: the login that shared it, and that account's logins. */

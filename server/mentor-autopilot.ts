@@ -48,6 +48,8 @@ export type AutopilotRecord = {
   rulesVersion?: number;
   /** Its script is being written again with new rules (the mentor app holds it): the autopilot waits (rewriteWait). */
   rewriting?: string;
+  /** Dropped or replaced in the Mentor (R3, 2026-12-18): the reel is never posted by itself, even if it was made. */
+  dropped?: string;
   /** Made again with new rules before its slot: once finished it waits as "held" for its slot instead of posting. */
   early?: boolean;
   /** Made overnight by the night maker: held until its slot; a failure waits in "Needs you" (told in the 7 am summary). */
@@ -266,4 +268,29 @@ export function requeue(items: QueueItem[], times: string[], now: Date, paused: 
     moves.push({ id: item.id, ...indiaSlot(to), missed: due });
   }
   return moves;
+}
+
+/**
+ * What /api/mentor/script does with a script the Mentor sends for a reel already in PractiReel (R3, 2026-12-18).
+ * Not made yet: written again in place. "Make again" (remake): made again. A new version of a made reel (newTopic: the
+ * Mentor's replace or "use this version"): the made reel is stopped and the new script written. Anything else already
+ * made is never written a second time: a retry or rewrite of a made reel used to write a new script beside it, so one
+ * plan item gave two reels. Her own video, a reel kept for the owner, one made by hand, or one going out stay as they are.
+ */
+export function mentorWriteDecision(o: { replaces: boolean; old: boolean; inPlace: boolean; remake: boolean; rulesOnly: boolean; newTopic: boolean;
+  record?: Pick<AutopilotRecord, 'state' | 'film' | 'kept'> }): { write: 'fresh' | 'in-place' | 'remake' | 'new-topic' } | { made: string } {
+  const { record } = o;
+  if (o.inPlace) return { write: 'in-place' };
+  if (o.remake) return { write: 'remake' };
+  if (o.newTopic && record && !record.film && !record.kept && record.state !== 'posting' && record.state !== 'posted') return { write: 'new-topic' };
+  if (o.replaces && (o.old || record)) {
+    if (!record) return { made: 'It was made by hand.' };
+    if (record.film) return { made: 'It is her own video.' };
+    if (record.kept) return { made: 'You kept it to post yourself.' };
+    if (record.state === 'posted') return { made: 'It is posted already.' };
+    if (record.state === 'held') return { made: 'It is made and waits for its slot: use "Make again" to change it.' };
+    return { made: 'It is being made or posted already.' };
+  }
+  if (o.rulesOnly) return { made: 'It was made by hand.' };
+  return { write: 'fresh' };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clockLabel, indiaSlot, nextSlot, nextStep, postMoment, queueOrder, requeue, type AutopilotRecord } from './mentor-autopilot.js';
+import { clockLabel, mentorWriteDecision, indiaSlot, nextSlot, nextStep, postMoment, queueOrder, requeue, type AutopilotRecord } from './mentor-autopilot.js';
 
 const card = { day: '2026-12-14', plan: '2026-12-14', time: '09:00' };
 const at = (iso: string) => new Date(iso);
@@ -183,4 +183,24 @@ test('overnight making: 10 pm to 6 am India time, for slots 2-32 hours away; bat
   assert.deepEqual(nightSummary([{ title: 'Gum care', time: '19:00', state: 'held' }, { title: 'Braces', time: '09:00', state: 'held' }, { title: 'X', time: '13:00', state: 'failed' }]),
     { title: "Today's 2 reels are ready", body: '9 am Braces, 7 pm Gum care. 1 needs you: open Needs you.' });
   assert.equal(nightSummary([{ title: 'A', time: '09:00', state: 'making' }]), null);
+});
+
+test('R3: a made reel is never written a second time; a new version stops it; unmade scripts are rewritten in place', () => {
+  const base = { replaces: true, old: true, inPlace: false, remake: false, rulesOnly: false, newTopic: false };
+  // retry or rewrite of a reel made and waiting for its slot: no second script
+  assert.deepEqual(mentorWriteDecision({ ...base, record: { state: 'held' } }), { made: 'It is made and waits for its slot: use "Make again" to change it.' });
+  assert.deepEqual(mentorWriteDecision({ ...base, old: false, record: { state: 'making' } }), { made: 'It is being made or posted already.' });
+  // a new topic for it: the made reel is stopped and a new script written
+  assert.deepEqual(mentorWriteDecision({ ...base, newTopic: true, record: { state: 'held' } }), { write: 'new-topic' });
+  assert.deepEqual(mentorWriteDecision({ ...base, newTopic: true, record: { state: 'approved' } }), { write: 'new-topic' });
+  // never: her own video, a kept reel, one made by hand, one posting or posted
+  assert.ok('made' in mentorWriteDecision({ ...base, newTopic: true, record: { state: 'held', film: true } }));
+  assert.ok('made' in mentorWriteDecision({ ...base, newTopic: true, record: { state: 'held', kept: true } }));
+  assert.ok('made' in mentorWriteDecision({ ...base, newTopic: true, record: { state: 'posting' } }));
+  assert.deepEqual(mentorWriteDecision({ ...base, newTopic: true }), { made: 'It was made by hand.' });
+  // not made yet: in place; a script that is gone with no record: a fresh one; rules refresh of a hand-made reel: left
+  assert.deepEqual(mentorWriteDecision({ ...base, inPlace: true, record: { state: 'notified' } }), { write: 'in-place' });
+  assert.deepEqual(mentorWriteDecision({ ...base, old: false }), { write: 'fresh' });
+  assert.deepEqual(mentorWriteDecision({ ...base, old: false, replaces: false, rulesOnly: true }), { made: 'It was made by hand.' });
+  assert.deepEqual(mentorWriteDecision({ ...base, remake: true, old: false, record: { state: 'held' } }), { write: 'remake' });
 });

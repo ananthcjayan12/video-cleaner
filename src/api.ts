@@ -543,7 +543,7 @@ export const api = {
   /** Me → Share from Instagram: this login's share key for the account (the owner passes the account it is working in). */
   shareSetup: (account?: string) => request<ShareSetup>(`/api/share/setup${account ? `?as=${encodeURIComponent(account)}` : ''}`),
   makeShareKey: (account?: string) => request<{ key: string; createdAt: string }>(`/api/share/setup${account ? `?as=${encodeURIComponent(account)}` : ''}`, { method: 'POST' }),
-  readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard }> }>('/api/stick/ready-scripts'),
+  readyScripts: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard }>; film?: string[] }>('/api/stick/ready-scripts'),
   /** The same, plus shared reels still being written or that did not work (new design). */
   readyScriptsWithShares: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard; pending?: { state: 'waiting' | 'reading' | 'writing' | 'failed'; stage?: string; error?: string; retryAt?: string; from: 'reel' | 'idea'; retryUrl: string; notes?: string } }> }>('/api/stick/ready-scripts?shares=1'),
   /** "Ask your mentor" about a reel link (server/mentor-check.ts): available = the mentor follows this account. */

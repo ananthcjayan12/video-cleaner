@@ -83,7 +83,8 @@ export function WeekRow({ item, now, owner, onFilm, onOpen }: RowProps) {
     }
     case 'script':
       return <Row className="ui-row-wrap" lead={<DayTile day={item.day} />} title={item.title} href={READY_HREF(item.id)}
-        sub={facts(item, [item.asked ? 'You asked' : '', item.autoSoon ? 'Made by itself in a few minutes' : `Auto at ${timeLabel(item.time)}`, movedNote(item)])}
+        sub={facts(item, [item.asked ? 'You asked' : '', item.held ? `${timeLabel(item.time)} · Won't post by itself: ${item.held}` : item.paused ? `${timeLabel(item.time)} · Auto posting is paused`
+          : item.autoSoon ? 'Made by itself in a few minutes' : `Auto at ${timeLabel(item.time)}`, movedNote(item)])}
         pill={<Pill status="script" />} trail={small('Check', { href: READY_HREF(item.id) })} />;
     case 'making':
       return <Row className="ui-row-wrap" lead={<IconTile spinner />} title={item.title} sub={item.reel?.step ?? 'Working…'}

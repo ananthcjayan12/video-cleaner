@@ -116,6 +116,10 @@ export type WeekItem = {
   kept?: boolean;
   /** Being made by the autopilot in 10 minutes unless someone makes it first. */
   autoSoon?: boolean;
+  /** Never made or posted by itself, and why (R-0, 2026-12-18: these showed "Auto at 7 pm"). */
+  held?: string;
+  /** Auto posting is off: nothing goes out by itself. */
+  paused?: boolean;
   /** Written (or made) with rules older than the account's current list (mentor-rules.ts). */
   oldRules?: boolean;
   /** Its script is being written again with the new rules right now. */
