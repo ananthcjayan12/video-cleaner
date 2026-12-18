@@ -82,11 +82,12 @@ async function run(drafts: StickScript[], verdicts: Array<PromiseCheck | null>) 
   return { ...out, writes: w, asked };
 }
 
-test('the clearest draft that follows the rules goes out; a less clear rewrite is not used', async () => {
+test('one rewrite (2026-12-18): a less clear rewrite is not used, the first draft goes out', async () => {
   const a = { title: 'a', lines: ['2 കാര്യം', words(42)] }; const b = { title: 'b', lines: ['2 കാര്യം', words(42, 'b')] }; const c = { title: 'c', lines: ['2 കാര്യം', words(42, 'c')] };
   const out = await run([a, b, c], [verdict({ breaks: 1, ruleBreaks: 'R3 late', unclear: [{ line: 1, why: 'x' }] }), verdict({ breaks: 1, ruleBreaks: 'R3 late', unclear: [{ line: 1, why: 'x' }, { line: 2, why: 'y' }] }), verdict()]);
-  assert.equal(out.script.title, 'c'); assert.equal(out.writes, 3);
+  assert.equal(out.script.title, 'a'); assert.equal(out.writes, 2);
   assert.match(String(out.asked[1]), /do not make any other line less clear/);
+  assert.match(buildPromiseCheckPrompt(a, 30, '', 'malayalam', ['R3: count by 3 s']), /NOT here: a timing that is off by 3 seconds or less[\s\S]*other_notes/);
 });
 
 test('understanding comes first, then the mentor rules; nothing to fix means no rewrite', async () => {

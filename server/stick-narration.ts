@@ -427,7 +427,8 @@ export const betterScore = (a: number[], b: number[]) => { for (let i = 0; i < a
 export const CLARITY_HOLD_LINES = 2;
 export type CheckedScript = { script: StickScript; verdict: PromiseCheck | null; log: string[] };
 /**
- * Write, check, and rewrite up to `rounds` times with the reasons (owner, 2026-12-15). A rewrite may change the words,
+ * Write, check, and rewrite up to `rounds` times with the reasons (owner, 2026-12-15; one rewrite since 2026-12-18:
+ * 25 of 45 rewrites from 2026-12-15 to 12-18 were thrown away as no better, and a script took about 7 minutes). A rewrite may change the words,
  * never the plan: once a draft keeps its promise, a rewrite that drops its numbers, keyword or length (rewriteDrift) is
  * not used, and a rewrite only replaces the best draft when it scores better (draftScore). Shared by the mentor writer.
  */
@@ -440,7 +441,7 @@ export async function writeCheckedScript(options: { write: (feedback?: string, p
   const log: string[] = [];
   let best = await options.write(options.feedback, options.previous);
   let verdict = await options.check(best);
-  for (let round = 0; round < (options.rounds ?? 2) && verdict; round++) {
+  for (let round = 0; round < (options.rounds ?? 1) && verdict; round++) {
     const reasons = rewriteReasons(verdict, options.seconds, best, options.range?.max);
     if (!reasons) break;
     log.push(`rewrite ${round + 1}: ${reasons.replace(/\s+/g, ' ').slice(0, 500)}`);
@@ -610,10 +611,13 @@ export type PromiseCheck = { promise: string; delivered: boolean; fits: boolean;
   /** Lines a first-time listener would not follow: missing context, an unexplained word, a jump, a fragment (owner, 2026-12-15). */
   unclear: StiffLine[];
   /** Line 1 gives no reason to stay (a topic plus a count), with why (owner, 2026-12-18); empty or absent when it is fine. */
-  weakOpening?: string };
+  weakOpening?: string;
+  /** Rule points the words cannot fix (the first frame, pictures, on-screen text, the topic) or timings off by under 3 s:
+   * kept with the script, never a reason to rewrite (owner, 2026-12-18). */
+  notes?: string };
 const PROMISE_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['promise', 'delivered', 'fits', 'missing', 'rule_breaks', 'stiff_lines', 'unclear_lines', 'weak_opening'],
-  properties: { promise: { type: 'string' }, weak_opening: { type: 'string' }, delivered: { type: 'boolean' }, fits: { type: 'boolean' }, missing: { type: 'string' }, rule_breaks: { type: 'array', items: { type: 'string' } },
+  type: 'object', additionalProperties: false, required: ['promise', 'delivered', 'fits', 'missing', 'rule_breaks', 'stiff_lines', 'unclear_lines', 'weak_opening', 'other_notes'],
+  properties: { promise: { type: 'string' }, weak_opening: { type: 'string' }, other_notes: { type: 'array', items: { type: 'string' } }, delivered: { type: 'boolean' }, fits: { type: 'boolean' }, missing: { type: 'string' }, rule_breaks: { type: 'array', items: { type: 'string' } },
     stiff_lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['line', 'why'], properties: { line: { type: 'integer' }, why: { type: 'string' } } } },
     unclear_lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['line', 'why'], properties: { line: { type: 'integer' }, why: { type: 'string' } } } } },
 };
@@ -633,7 +637,8 @@ export function buildPromiseCheckPrompt(script: StickScript, seconds: number, pl
     plannedVisual ? `PICTURES PLANNED FOR IT (they may deliver part of the promise if the words point at them):\n${plannedVisual}` : '',
     accountRules.length ? `RULES THIS ACCOUNT APPROVED (every script must follow them; timings use the line start times above):\n- ${accountRules.join('\n- ')}\n${TIMING_TOLERANCE}` : '',
     'Answer in JSON: promise = what line 1 promises the viewer, in a few English words; delivered = true only if a viewer who watches to the end gets ALL of it (every item counted, in the words or on a planned picture the words point at); fits = true if the spoken length is within the allowed seconds; missing = what is promised but not delivered, in a few English words (empty when delivered);',
-    'rule_breaks = one entry per approved rule the script breaks, saying where, in a few English words (empty list when it follows them all; only clear breaks, not a fraction of a second within the estimate, and not a later timing within the allowed 3 seconds; a quoted example phrase in a rule is only an example, other words that do the same job follow the rule);',
+    'rule_breaks = one entry per approved rule the SCRIPT\'S WORDS clearly break and a rewrite of the words can fix, saying where, in a few English words (empty list when they follow them all; a quoted example phrase in a rule is only an example, other words that do the same job follow the rule). NOT here: a timing that is off by 3 seconds or less (the times are estimates from word counts), and anything the words do not decide (the first frame, pictures, on-screen text, the cover, the topic chosen); put those in other_notes instead;',
+    'other_notes = those other rule points, in a few English words each (empty list when none);',
     'unclear_lines = listen ONCE as a first-time viewer who knows nothing about the topic and is not looking at the screen: the lines where they would get lost: what the reel is about or whose words a quote are is not clear by line 2, a word or term not explained, "ഇത് / അത്" with nothing named before it, a fragment, a jump with no link to the topic or the point before, something only the screen explains, a point with no "what it means for me", or a point rushed so fast it is only named, not understood. Line number and why in a few English words. Empty when a first-time listener follows every line.',
     'weak_opening = listen to line 1 (and line 2) as a stranger scrolling past: if they give no reason to stay (no belief overturned, no mistake the viewer is making, no cost to them, no surprising answer; only a topic plus a count such as "X-ന് 4 കാരണമുണ്ട്", or a format name like "Ranked"), say why in a few English words; empty when line 1 gives a real reason to stay.',
     'stiff_lines = the lines a native Kerala Malayali would not say like that out loud: bookish or written Malayalam, translated-from-English word order, a point read out like a label ("ഒന്ന്:", "Plus:"), a format or series name said aloud ("Ranked", "You asked", "Patient says", "Tier 1", "S tier"), naming how a picture was made ("AI picture"), or a stock phrase; line number and why in a few English words. Empty when every line sounds like a real person talking. Only lines that clearly need it.',
@@ -645,7 +650,7 @@ export async function checkScriptPromise(options: { script: StickScript; seconds
   labels?: { series?: string };
   textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal }): Promise<PromiseCheck> {
   const raw = await generateStructuredText({ config: options.textConfig, choice: options.choice, workDir: options.workDir, schema: PROMISE_SCHEMA, outputName: 'script-promise', signal: options.signal,
-    prompt: buildPromiseCheckPrompt(options.script, options.seconds, options.plannedVisual ?? '', options.settings.scriptLanguage, options.accountRules, options.range) }) as Partial<{ promise: string; delivered: boolean; fits: boolean; missing: string; rule_breaks: string[] | string; stiff_lines: StiffLine[]; unclear_lines: StiffLine[]; weak_opening: string }>;
+    prompt: buildPromiseCheckPrompt(options.script, options.seconds, options.plannedVisual ?? '', options.settings.scriptLanguage, options.accountRules, options.range) }) as Partial<{ promise: string; delivered: boolean; fits: boolean; missing: string; rule_breaks: string[] | string; stiff_lines: StiffLine[]; unclear_lines: StiffLine[]; weak_opening: string; other_notes: string[] | string }>;
   const breaks = (Array.isArray(raw.rule_breaks) ? raw.rule_breaks : raw.rule_breaks ? [raw.rule_breaks] : []).map((item) => String(item).trim()).filter(Boolean).slice(0, 10);
   const lines = (list: unknown) => (Array.isArray(list) ? list as StiffLine[] : []).map((item) => ({ line: Math.round(Number(item?.line)), why: String(item?.why ?? '').slice(0, 160) }))
     .filter((item) => item.line >= 1 && item.line <= options.script.lines.length).slice(0, 12);
@@ -656,8 +661,9 @@ export async function checkScriptPromise(options: { script: StickScript; seconds
   }
   stiff.sort((a, b) => a.line - b.line);
   const weakOpening = String(raw.weak_opening ?? '').trim().slice(0, 200);
+  const notes = (Array.isArray(raw.other_notes) ? raw.other_notes : raw.other_notes ? [raw.other_notes] : []).map((item) => String(item).trim()).filter(Boolean).slice(0, 8).join('; ').slice(0, 500);
   return { promise: String(raw.promise ?? '').slice(0, 200), delivered: raw.delivered !== false, fits: raw.fits !== false, missing: String(raw.missing ?? '').slice(0, 200),
-    ruleBreaks: breaks.join('; ').slice(0, 600), breaks: breaks.length, stiff, unclear: lines(raw.unclear_lines), ...(weakOpening ? { weakOpening } : {}) };
+    ruleBreaks: breaks.join('; ').slice(0, 600), breaks: breaks.length, stiff, unclear: lines(raw.unclear_lines), ...(weakOpening ? { weakOpening } : {}), ...(notes ? { notes } : {}) };
 }
 /** What the one rewrite is asked to fix: the promise, the length, the account's rules and the stiff lines. Empty: nothing to fix. */
 export function rewriteReasons(verdict: PromiseCheck, seconds: number, script: StickScript, max = seconds) {

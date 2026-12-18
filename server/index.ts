@@ -4224,6 +4224,9 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
   promiseWarning?: string;
   /** Lines a first-time viewer still gets lost at after the rewrites (owner, 2026-12-15): held like promiseWarning. */
   clarityWarning?: string;
+  /** What the script check noted but a rewrite of the words cannot fix (first frame, pictures, on-screen text, topic) or
+   * timings off by under 3 s (owner, 2026-12-18): kept for a look, never a reason to hold the reel. */
+  checkNotes?: string;
   /** When the owner was told (at night) that this reel cannot be made by itself; cleared when it is written again. */
   blockedToldAt?: string;
   /** Written by the Reels Mentor from its week plan (POST /api/mentor/script): shown in its own "From your mentor" list. */
@@ -4615,7 +4618,7 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   }));
   // Promise check (owner, 2026-12-14: "9 bite types" explained 1): the script must deliver all its first line promises.
   // The same check reads the account's approved rules (with line timings), a first-time listener's view and a native
-  // Malayali ear (owner, 2026-12-15); up to 2 rewrites, the best draft goes out, and a rewrite never changes the plan
+  // Malayali ear (owner, 2026-12-15); one rewrite (2026-12-18), the best draft goes out, and a rewrite never changes the plan
   // (writeCheckedScript). If the promise still falls short, the card says so and the autopilot never makes it by itself.
   const visual = mentorVisualNotes(options.card);
   // A doctor's script never says a format or series name aloud (owner, 2026-12-18): found in code as well as by the checker.
@@ -4629,13 +4632,14 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   // Last resort: a label still in front of a line after the rewrites ("Patient says: '…'") is cut off.
   const script = doctorVoice ? { ...checked.script, lines: dropLeadingLabels(checked.script.lines, options.card?.series) } : checked.script;
   for (const line of checked.log) console.log(`[mentor] "${script.title}": ${line}`);
+  if (verdict?.notes) console.log(`[mentor] "${script.title}": noted, not rewritten: ${verdict.notes}`);
   const promiseWarning = verdict && !verdict.delivered ? `Promises ${verdict.promise}; missing ${verdict.missing}`.slice(0, 200) : undefined;
   // Still hard to follow after the rewrites (owner, 2026-12-15): it needs a look before it goes out.
   const clarityWarning = verdict && verdict.unclear.length >= CLARITY_HOLD_LINES ? `A first-time viewer gets lost at ${verdict.unclear.map((item) => `line ${item.line} (${item.why})`).join('; ')}`.slice(0, 240) : undefined;
   if (options.mayWrite && !await options.mayWrite()) { await fs.rm(pendingUsage, { force: true }); return null; } // made meanwhile: the new script is not used
   if (options.replaces && options.replaces !== options.keepId) await fs.rm(path.join(readyScriptsDir(), `${options.replaces}.json`), { force: true });
   const ready: ReadyScript = { id: options.keepId ?? `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card,
-    rulesVersion: ruleList.version, ...(visual ? { notes: visual } : {}), ...(promiseWarning ? { promiseWarning } : {}), ...(clarityWarning ? { clarityWarning } : {}),
+    rulesVersion: ruleList.version, ...(visual ? { notes: visual } : {}), ...(promiseWarning ? { promiseWarning } : {}), ...(clarityWarning ? { clarityWarning } : {}), ...(verdict?.notes ? { checkNotes: verdict.notes } : {}),
     ...(options.media?.length ? { media: options.media } : {}), ...(options.proofMissing ? { proofMissing: options.proofMissing } : {}) };
   await fs.mkdir(readyScriptsDir(), { recursive: true });
   const file = path.join(readyScriptsDir(), `${ready.id}.json`); const tmp = `${file}.tmp-${process.pid}`;
