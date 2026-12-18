@@ -140,7 +140,7 @@ export function buildBrief(plan: ContentPlan, item: PlanItem, shared: VideoType,
   const head = [
     `${item.n ? `Reel ${item.n}` : 'A reel'} of ${plan.title}. Series: ${item.series}${item.tool ? ` (${item.tool})` : ''}.`,
     `Hook idea: ${item.hook}`,
-    item.business && item.business !== 'any' ? `Example business (only if it helps and no earlier part of this series already set one; the message is for every business): ${item.business}` : '',
+    item.business && item.business !== 'any' ? (plan.audience?.trim() ? `Example situation (only if it helps and no earlier part of this series already set one; the message is for every viewer): ${item.business}` : `Example business (only if it helps and no earlier part of this series already set one; the message is for every business): ${item.business}`) : '',
     item.signal ? `Show on screen: ${item.signal}` : '',
     `Video type: ${type.label}. ${type.scriptHint} About ${seconds} seconds.`,
     plan.audience?.trim() || AUDIENCE,

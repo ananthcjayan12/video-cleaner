@@ -83,6 +83,16 @@ export const NICHE_PACKS: Record<Niche, NichePack> = {
     hashtagHints: ['#keralabusiness', '#aiforbiz', '#keralaentrepreneurs', '#smallbusinessindia', '#aiagents', '#businessautomation', '#malayalamtech'],
     risky: /\b(guaranteed (profit|revenue|income|sales|roi)|get rich quick|instant (crores|lakhs|millions)|zero risk)\b/i,
   },
+  // Owner, 2026-12-18 (Roniya): her face up front, and on the lines about a place, design renders and site layouts like
+  // the references she was sent, never shops or offices.
+  landscape: {
+    // Pooja's fonts (owner, 2026-12-18: "the same fonts … of Pooja"), with a garden-green accent.
+    id: 'landscape', category: 'business', label: 'Landscape architecture', font: 'VC Jakarta', webFont: 'Plus Jakarta Sans', accent: '#A8D672', onAccent: '#0F1A0C', highlight: '#CDE8A8',
+    artDirection: 'FIELD: landscape architecture for Kerala homes and public spaces, shown like a professional architecture channel. Two kinds of pictures, mixed through the reel: (1) photoreal design renders and real photos: Kerala homes with their front yards, gardens, courtyards (nadumuttam), sit-outs, paths, lawns, water features and terrace gardens, often from a high three-quarter or aerial angle so the whole design reads; (2) clean architectural drawings: top-down site and garden plans on a warm off-white board (soft flat colours, trees as round canopies with shadows, paving joints, simple furniture), sections through the ground showing levels, soil, roots and rain water, and simple axonometrics. A design that changes line by line (a bare plot that gets its paving, then planting, then trees, then people; a problem stripped back and rebuilt) is shown as a build-up: the same picture with one change each time. Real Kerala context: monsoon rain, laterite, red oxide floors, coconut and areca palms, tiled roofs, small town plots. Palette: lush natural greens, warm earth and stone, soft daylight; calm, premium, architectural. No shops, offices, clinics, screens or dashboards; on drawings at most a few short dimension tags such as "5.0 m", no other words.',
+    writer: 'The speaker is Roniya, a landscape architect in Kerala, talking in English to home owners, people building or renovating a house and garden lovers about gardens, yards, courtyards, rain water, shade, heat, plants that suit Kerala and outdoor spaces. Warm, clear and practical, like an expert friend; never invents prices, projects or clients.',
+    hashtagHints: ['#landscapearchitecture', '#landscapedesign', '#keralahomes', '#gardendesign', '#keralahomedesign', '#sustainabledesign', '#homegarden'],
+    risky: /\b(guaranteed|100% (waterproof|leak[- ]?proof)|never (floods?|leaks?) again|zero maintenance)\b/i,
+  },
 };
 
 export function nichePack(niche: Niche | undefined) { return NICHE_PACKS[niche ?? 'dental'] ?? NICHE_PACKS.dental; }

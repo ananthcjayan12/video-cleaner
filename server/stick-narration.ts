@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { nicheValue, type Niche } from './ideas.js';
+import { isExpertNiche, nicheValue, type Niche } from './ideas.js';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
 import { recordUsage } from './usage.js';
 import { mentorRulesBlock, TIMING_TOLERANCE } from './mentor-rules.js';
@@ -178,14 +178,14 @@ export function normalizeStudioSettings(input: Partial<StickStudioSettings> | nu
  * defaults from that account's field: its speaker, theme and its own face pack (never the owner's face).
  */
 export type StudioAccount = { id: string; niche?: string };
-const SPEAKER: Record<string, string> = { dental: 'young dentist', physio: 'physiotherapist', nutrition: 'nutritionist', optometry: 'optometrist', ayurveda: 'Ayurveda doctor', business: 'marketing and business coach' };
+const SPEAKER: Record<string, string> = { dental: 'young dentist', physio: 'physiotherapist', nutrition: 'nutritionist', optometry: 'optometrist', ayurveda: 'Ayurveda doctor', business: 'marketing and business coach', landscape: 'landscape architect' };
 export const accountFacePack = (workspaceId: string) => `a-${workspaceId}`.replace(/[^a-z0-9_-]/gi, '').slice(0, 40);
 const isOwn = (account?: StudioAccount) => !account || account.id === 'personal';
 const accountFile = (account: StudioAccount) => path.join(process.env.VIDEO_CLEANER_BRANDS_DIR || path.join(os.homedir(), '.video-cleaner', 'brands'), account.id.replace(/[^a-zA-Z0-9_-]/g, ''), 'stick-studio.json');
 export function accountStudioDefaults(account: StudioAccount): Partial<StickStudioSettings> {
   const speaker = SPEAKER[account.niche ?? 'dental'] ?? 'young doctor';
   const niche = nicheValue(account.niche);
-  const theme = niche === 'business' ? 'editorial' : niche;
+  const theme = niche === 'business' || niche === 'landscape' ? 'editorial' : niche;
   const voiceStyle = niche === 'business-ai' ? BUSINESS_AI_STYLE : DEFAULT_MALE_STYLE.replace('a friendly young doctor', `a friendly ${speaker}`);
   return { niche, voiceStyle, themeId: theme, faces: accountFacePack(account.id), badge: '', scriptNotes: '' };
 }
@@ -270,6 +270,7 @@ export function clinicAngle(settings: StickStudioSettings) {
  */
 export function doctorAngle(settings: StickStudioSettings) {
   if (settings.niche === 'business-ai') return '';
+  if (isExpertNiche(settings.niche)) return expertAngle(settings);
   const speaker = scriptSpeaker(settings);
   return [
     `WHO IS TALKING (always): the ${speaker} herself or himself, in first person, talking straight to the viewers: patients, parents and families in Kerala who follow the clinic. It is a doctor's own health reel, not marketing advice.`,
@@ -304,6 +305,43 @@ const REEL_KIND_INTRO: Record<ScriptReelKind, string> = {
   face: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts). The creator\'s own voice speaks it; the screen shows short moments of the creator talking and, most of the time, a picture of what each line says. Write lines that are easy to picture.',
   pictures: 'You write the voiceover for a short vertical reel (Instagram Reels / YouTube Shorts) told with pictures only: the creator\'s own voice speaks over a picture for every line, no face on screen. Write for the pictures: each line is one picture (a 1-4 word reaction line stays on the picture before it), a new picture every 2-3 seconds, and the words point at what is on screen ("ഈ chart-ൽ…", "ഈ പല്ല് നോക്കൂ").',
 };
+
+/**
+ * An expert's own account that is not a clinic (owner, 2026-12-18: Roniya, a landscape architect): she talks in first
+ * person to the people her field serves; the value is knowledge they can use at home. No health or clinic wording.
+ */
+export function expertAngle(settings: StickStudioSettings) {
+  const speaker = scriptSpeaker(settings);
+  return [
+    `WHO IS TALKING (always): the ${speaker} herself or himself, in first person, talking straight to the viewers: the people her or his work is for (see the creator's standing notes). It is an expert's own reel, not marketing advice and not a sales pitch.`,
+    '- The value is knowledge the viewer can use: what goes wrong, why, what to do instead, and when to call a professional.',
+    "- Use a reference reel only for its topic, hook style, story shape and retention tricks; translate its examples into the viewer's own home and everyday life. Never copy its lines.",
+    "- Warm, confident and clear, like an expert friend standing with the viewer in their own space. Concrete, true details instead of vague advice; never invent prices, projects, clients or places worked on.",
+  ].join('\n');
+}
+
+/** The same 5 steps for an expert who is not a clinic (isExpertNiche): no teeth, no health rules. */
+const EXPERT_STORY_METHOD = [
+  'STORY METHOD (the same 5 steps as every account we run):',
+  "1. STOP: line 1 stops the scroll with something specific: a mistake the viewer can check in their own home, a cost, a belief it overturns or a surprising answer, and it makes clear what the reel is about. No greeting, no \"hi guys\".",
+  '2. STAY: line 1 makes a promise the viewer only gets by watching (an open loop). Make the promise clear by about 6 seconds, then deliver it; not too early, never not at all.',
+  '3. FEEL: every line paints something the viewer can see: their yard, a wall, the rain, a tree, the afternoon sun, a number. If a line paints nothing, rewrite it.',
+  '4. FINISH: every line adds something new and grows out of the line before it (but / so, never and-then). Around the middle, one fresh beat: a detail or a turn the viewer did not expect.',
+  '5. SEND: one line a viewer would forward to someone building or fixing a house. End the moment the promise is paid off: no recap, no outro.',
+  'One idea per reel.',
+].join('\n');
+
+/** How the expert sounds in English (isExpertNiche with English scripts; the Malayali voice block is for Malayalam). */
+const ENGLISH_EXPERT_VOICE = [
+  'NATURAL SPOKEN VOICE (how she or he really talks on camera; habits only, never anyone\'s sentences):',
+  '1. ONE person talking to ONE viewer, like explaining to a friend: calm, sure, a little playful. Never a lecture, a brochure or a list being read out.',
+  '2. Simple, everyday Indian English: short spoken sentences, contractions ("it\'s", "you\'ll"), the words home owners use (sit-out, compound wall, interlock). Every technical word is explained in plain words the first time.',
+  '3. Lines join like speech ("So…", "But…", "And here\'s the thing…") where a person naturally would, not on every line.',
+  '4. When it helps, point at what is on screen in words ("look at this yard"), not on every picture.',
+  '5. HONESTY: where it fits, say the catch or when to call a professional; not needed in every reel.',
+  'Never: YouTube-style intros or outros ("hey guys", "watch till the end", "don\'t forget to subscribe"), greetings, recaps.',
+  '6. NO LABELS IN THE VOICE: a format, series or segment name ("Part 2", the series name) and how a picture was made ("AI picture") go on screen and in the title, never in the voice.',
+].join('\n');
 
 /**
  * The 5-step story method for health / clinic accounts (owner, 2026-12-14: Pooja's scripts got one sentence of
@@ -498,6 +536,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
   const { settings } = input;
   const persona = input.jithu ? jithuPersona(settings) : '';
   const isBusiness = settings.niche === 'business-ai';
+  const expert = isExpertNiche(settings.niche);
   const seconds = Math.round(clamp(input.seconds, SCRIPT_MIN_SECONDS, 120, settings.scriptSeconds));
   const rate = speakerRate(settings.scriptLanguage, input.voice);
   const words = Math.round(seconds * rate);
@@ -539,7 +578,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
     language,
     CLARITY,
     OPENING_LINE,
-    nativeVoice(voiceKind),
+    expert && settings.scriptLanguage === 'english' ? ENGLISH_EXPERT_VOICE : nativeVoice(voiceKind),
     speaker ? `HOW THIS SPEAKER REALLY TALKS (from their own recordings; this comes FIRST: no rule in this prompt, the account's included, may make a line sound unlike this person; sound like them, use their habits and words, never copy whole sentences):\n${speaker.slice(0, 2500)}` : '',
     recent.length ? `THIS ACCOUNT'S RECENT REELS ALREADY SAID THESE (do not reuse these openings, turns or send lines, or their wording; find a new way):\n- ${recent.join('\n- ')}` : '',
     isBusiness
@@ -562,6 +601,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
         'NAMES: picture details come from roles, times, objects and numbers ("the receptionist", "the owner\'s brother-in-law who does the accounts", "9:40 PM", "₹3,000 every month"), not invented proper names. Only use a business name, a person\'s name or a town if the concept or the earlier parts give one.',
         'Every number must be real, and give real value inside the reel itself, so a viewer learns something even without commenting. Be bold and playful, never preachy. End on a short, clever line that pays off the opening, not a lecture.',
       ].join('\n')
+      : expert ? `${EXPERT_STORY_METHOD}\nSHAPE: one continuous story, not a list of facts. Line 1 is the hook: a mistake, a cost or a surprising answer about the viewer's own home that stops the scroll in under 3 seconds. Then the common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one natural closing line.`
       : `${CLINIC_STORY_METHOD}\nSHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a patient's words or a relatable moment that stops the scroll in under 3 seconds. Then the common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.`,
     PROMISE_RULE,
     seconds <= SHORT_REEL_SECONDS ? `SHORT REEL (about ${seconds} seconds): line 1 is the promise and says what it is about; the very next lines deliver it (the answer, the list, the check the viewer can do), each in a complete, plain sentence; the last line is the send line. No extra setup lines beyond that. Every word earns its place.` : '',
@@ -571,6 +611,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
       : 'LINES: each line is one breath of the talk, 1-18 words: a sentence, part of a longer sentence that the next line finishes, or a short reaction. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.',
     isBusiness
       ? 'BUSINESS RULES: zero hype or fake revenue/profit guarantees (never "guaranteed lakhs/crores", "get rich quick", "zero risk"); explain real, buildable AI workflows and practical steps for small businesses; every number must be true.'
+      : expert ? 'HONEST EXPERT RULES: no guarantees ("never floods again", "zero maintenance", "100%"); no invented prices, projects, clients or places; general advice only: say when soil, slope, structure or local rules need a professional to check.'
       : 'HEALTH RULES: no outcome guarantees, never "painless", "best", "guaranteed", "100%" or similar promises; no patient names or identifiable details; general information only, not a diagnosis.',
     settings.scriptNotes ? `CREATOR'S STANDING NOTES:\n${settings.scriptNotes}` : '',
     mentorRulesBlock(input.accountRules, input.concept),
@@ -631,7 +672,7 @@ export function buildPromiseCheckPrompt(script: StickScript, seconds: number, pl
   const rate = range?.rate ?? wordsPerSecond(language); const max = range?.max ?? Math.round(seconds * 1.4); const min = range?.min ?? Math.round(seconds * 0.6);
   const starts = lineStarts(script.lines, language, rate);
   return [
-    'You check a short reel script before it is voiced. Be strict and literal about the promise and the rules; listen like a native Malayali for the voice.',
+    `You check a short reel script before it is voiced. Be strict and literal about the promise and the rules; listen like ${language === 'english' ? 'a native Indian English speaker' : 'a native Malayali'} for the voice.`,
     `SCRIPT (planned length about ${seconds} seconds, allowed ${min}-${max} seconds so it can be clear; it has ${words} words, about ${Math.round(words / rate)} seconds spoken at this speaker's pace; each line shows roughly when it starts):`,
     script.lines.map((line, i) => `${i + 1}. [${starts[i]}s] ${line}`).join('\n'),
     plannedVisual ? `PICTURES PLANNED FOR IT (they may deliver part of the promise if the words point at them):\n${plannedVisual}` : '',
@@ -641,7 +682,7 @@ export function buildPromiseCheckPrompt(script: StickScript, seconds: number, pl
     'other_notes = those other rule points, in a few English words each (empty list when none);',
     'unclear_lines = listen ONCE as a first-time viewer who knows nothing about the topic and is not looking at the screen: the lines where they would get lost: what the reel is about or whose words a quote are is not clear by line 2, a word or term not explained, "ഇത് / അത്" with nothing named before it, a fragment, a jump with no link to the topic or the point before, something only the screen explains, a point with no "what it means for me", or a point rushed so fast it is only named, not understood. Line number and why in a few English words. Empty when a first-time listener follows every line.',
     'weak_opening = listen to line 1 (and line 2) as a stranger scrolling past: if they give no reason to stay (no belief overturned, no mistake the viewer is making, no cost to them, no surprising answer; only a topic plus a count such as "X-ന് 4 കാരണമുണ്ട്", or a format name like "Ranked"), say why in a few English words; empty when line 1 gives a real reason to stay.',
-    'stiff_lines = the lines a native Kerala Malayali would not say like that out loud: bookish or written Malayalam, translated-from-English word order, a point read out like a label ("ഒന്ന്:", "Plus:"), a format or series name said aloud ("Ranked", "You asked", "Patient says", "Tier 1", "S tier"), naming how a picture was made ("AI picture"), or a stock phrase; line number and why in a few English words. Empty when every line sounds like a real person talking. Only lines that clearly need it.',
+    `stiff_lines = the lines ${language === 'english' ? 'a native Indian English speaker would not say like that out loud: written or brochure English, stiff formal wording, a point read out like a label ("One:", "Plus:")' : 'a native Kerala Malayali would not say like that out loud: bookish or written Malayalam, translated-from-English word order, a point read out like a label ("ഒന്ന്:", "Plus:")'}, a format or series name said aloud ("Ranked", "You asked", "Patient says", "Tier 1", "S tier"), naming how a picture was made ("AI picture"), or a stock phrase; line number and why in a few English words. Empty when every line sounds like a real person talking. Only lines that clearly need it.`,
   ].filter(Boolean).join('\n\n');
 }
 /** Does the script deliver what its first line promises, follow the account's rules, and sound spoken? (owner, 2026-12-14 / 12-15) */
@@ -891,6 +932,7 @@ export async function previewVoice(options: { settings: StickStudioSettings; api
   const defaultLine = options.settings.scriptLanguage === 'english'
     ? (isBusiness
       ? 'Half your shop calls go missed after 7 PM. Here is the Malayalam AI receptionist that answers every single one.'
+      : isExpertNiche(options.settings.niche) ? 'You paved your whole front yard for the car. That is exactly why the water stays there every monsoon.'
       : 'Most people brush twice a day. But here is the one mistake almost everyone makes.')
     : (isBusiness
       ? 'രാത്രി 7 മണി കഴിഞ്ഞാൽ നിങ്ങളുടെ shop-ലേക്ക് വരുന്ന calls miss ആവുന്നുണ്ടോ? അതിനുള്ള AI fix ഇതാണ്.'

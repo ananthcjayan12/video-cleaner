@@ -100,3 +100,14 @@ test('business scripts use the 5-step story method and natural Manglish; clinic 
   assert.match(clinic, /STORY METHOD \(the same 5 steps as every account we run, inside the health rules\)/);
   assert.doesNotMatch(clinic, /Manglish|Tuan Le/);
 });
+
+test('an expert account (landscape, English) gets the expert angle, its own story method and voice, never the health rules', () => {
+  const settings = normalizeStudioSettings({ ...DEFAULT_STUDIO_SETTINGS, niche: 'landscape', scriptLanguage: 'english', voiceStyle: 'A Malayali woman, a friendly landscape architect talking to home owners on Instagram.' });
+  const prompt = buildScriptPrompt({ concept: 'Why water stands in a paved front yard', seconds: 45, settings, reelKind: 'face' });
+  assert.match(prompt, /landscape architect herself or himself/);
+  assert.match(prompt, /HONEST EXPERT RULES/);
+  assert.match(prompt, /NATURAL SPOKEN VOICE/);
+  assert.match(prompt, /Write in simple, spoken Indian English/);
+  assert.doesNotMatch(prompt, /HEALTH RULES|health reel|NATIVE MALAYALI VOICE|a tooth, a mirror/);
+  assert.match(doctorAngle(settings), /expert's own reel/);
+});

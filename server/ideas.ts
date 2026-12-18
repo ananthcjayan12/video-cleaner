@@ -3,13 +3,19 @@
  * teleprompter. Kept health-safe: no promises, no "painless/best/guaranteed", general statements only.
  * Three ideas rotate in every week; the full list is in the Ideas tab.
  */
-export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'ayurveda' | 'business' | 'business-ai';
+export type Niche = 'dental' | 'physio' | 'nutrition' | 'optometry' | 'ayurveda' | 'business' | 'business-ai' | 'landscape';
 export const NICHES: Array<{ id: Niche; label: string }> = [
   { id: 'dental', label: 'Dental' }, { id: 'physio', label: 'Physiotherapy' }, { id: 'nutrition', label: 'Nutrition' }, { id: 'optometry', label: 'Optometry' },
   { id: 'ayurveda', label: 'Ayurveda eye & ENT' },
   { id: 'business', label: 'Business coach' },
   { id: 'business-ai', label: 'Business & AI' },
+  { id: 'landscape', label: 'Landscape architecture' },
 ];
+/**
+ * Fields where the creator is an expert talking to the public, neither a clinic (health rules, the doctor's voice) nor
+ * Ananthu's business-AI story method (owner, 2026-12-18: Roniya, a landscape architect, speaking English to home owners).
+ */
+export const isExpertNiche = (niche: Niche | undefined) => niche === 'landscape';
 export const nicheValue = (value: unknown): Niche => NICHES.some((n) => n.id === value) ? value as Niche : 'dental';
 
 export type IdeaKind = 'Myth' | 'Patient question' | 'Quick tip' | 'Habit' | 'AI build' | 'Case study' | 'Playbook' | 'Owner question' | 'Mistake';
@@ -91,6 +97,14 @@ export const IDEAS: Record<Niche, Idea[]> = {
     idea('b-reviews-warranty', 'Case study', 'One angry Google review hurts twenty new buyers', 'Most unhappy customers never complain to your manager — they post straight to Google.', ['How a counter QR flow catches issues before they go public', 'Automated warranty tracking and follow-up messages in Malayalam', 'Live recovery flow — comment TRUST for the QR system'], 50),
     idea('b-shop-to-ad', 'AI build', 'Spending on reels and influencers with no ROI', 'Boosting random posts without knowing what converts burns ad spend fast.', ['How to audit competitor ads in your Kerala town in two minutes', 'Turning raw shop-floor clips into structured ad scripts automatically', 'Live breakdown — comment XRAY for the ad workflow'], 50),
     idea('b-multi-branch', 'Playbook', 'Running two branches without living in spreadsheets', 'Closing reports arrive at 11 PM and still miss margin leaks.', ['The 10-second evening voice closing app for branch managers', 'Automated daily price-check alerts against local competitors', 'Live owner dashboard — comment BOSS for the setup'], 55),
+  ],
+  landscape: [
+    idea('l-paved-yard', 'Mistake', 'Why water stands in a fully paved yard', 'You paved the whole front yard for the car. That is why the water stays there every monsoon.', ['Where rain water should go', 'Grass strips and gravel drains', 'When the slope needs a professional']),
+    idea('l-shade-tree', 'Quick tip', 'One tree in the right place cools your sit-out', 'One tree on the right side of the house can cool your sit-out. Most people plant it on the wrong side.', ['Where the afternoon sun hits', 'Which side to plant on', 'How far from the house']),
+    idea('l-roots-walls', 'Mistake', 'Plants that crack compound walls', 'Some plants people love near the house later crack the compound wall.', ['Why roots go for walls and drains', 'Safer choices near the house', 'How far to keep big trees']),
+    idea('l-lawn-summer', 'Myth', 'Your lawn dies every summer', 'Your lawn dies every summer. Grass may be the wrong choice for your yard.', ['Why lawns struggle in the heat', 'Low-water ground covers', 'Where a lawn still works']),
+    idea('l-roof-water', 'Habit', 'Roof rain water goes to the road', 'The rain water from your roof goes straight to the road. Your well needs it more.', ['What a recharge pit is', 'Distance from the well and septic tank', 'When to ask before digging'], 40),
+    idea('l-small-plot', 'Myth', 'Too small for a garden?', 'A small plot can still have a garden.', ['Side yards and walkways', 'Planting up, not out', 'Pots that suit the light you have'], 40),
   ],
 };
 

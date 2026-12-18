@@ -43,3 +43,11 @@ test('promise check prompt: counts the spoken length and offers the planned pict
   const prompt = buildPromiseCheckPrompt({ title: 't', lines: ['9 തരം bite ഉണ്ട്', 'ഇത് normal bite'] }, 8, 'a 3x3 bite chart', 'malayalam');
   assert.match(prompt, /planned length about 8 seconds/); assert.match(prompt, /a 3x3 bite chart/); assert.match(prompt, /ALL of it/);
 });
+
+test('an English script is checked with an English ear, a Malayalam one with a Malayali ear', async () => {
+  const { buildPromiseCheckPrompt } = await import('./stick-narration.js');
+  const script = { title: 't', lines: ['You paved your whole yard.', 'That is why the water stays.'] };
+  assert.match(buildPromiseCheckPrompt(script, 30, '', 'english'), /native Indian English speaker would not say/);
+  assert.doesNotMatch(buildPromiseCheckPrompt(script, 30, '', 'english'), /native Kerala Malayali/);
+  assert.match(buildPromiseCheckPrompt(script, 30, '', 'malayalam'), /native Kerala Malayali would not say/);
+});

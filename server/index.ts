@@ -119,7 +119,7 @@ import { COVER_SECONDS, allowedCoverStyle, clinicCoverStyle, coverFile, coverReq
 /** Where the speaker sits in a split screen; must match SPLIT_BOX in remotion/captions/src/Graphics.tsx. */
 const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
-import { nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
+import { isExpertNiche, nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, loadSubscribers, notify, notifyShare, removeSubscriber, vapidKeys } from './push.js';
 import { confirmAiLabel, confirmTrial, hashtagLine, reelMadeWithAi, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats, type InstagramTrial } from './postpilot.js';
 import { socialDashboard } from './social-dashboard.js';
@@ -6657,6 +6657,12 @@ async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): P
   const asked = raw.talking?.minSec !== undefined || raw.talking?.maxSec !== undefined;
   const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(photoFirst && !asked ? { minSec: 2, maxSec: 3.2 } : {}), ...(raw.talking ?? {}), look: studio.faceLook },
     ...(photoFirst ? { stick: { ...(raw.stick ?? {}), hook: false, maxScenes: Math.min(1, Number(raw.stick?.maxScenes ?? 0) || 0) } } : {}) });
+  // An expert account (Roniya, owner 2026-12-18): build-up pictures and drawings like an architecture channel, and her
+  // face at most 3 short times.
+  if (isExpertNiche(studio.niche)) {
+    hybrid.broll.buildUps = true;
+    hybrid.talking.count = Math.min(3, hybrid.talking.count); hybrid.talking.maxSec = Math.min(2.5, hybrid.talking.maxSec); hybrid.talking.minSec = Math.min(hybrid.talking.minSec, hybrid.talking.maxSec);
+  }
   const own = await ownMediaFor(project, req.body?.media);
   // The instruction given with the link/topic/share goes to the director with the director-step notes (real-people.ts).
   const instruction = creatorInstruction(await fs.readFile(path.join(ctx.dir, 'narration', narrationId, 'instruction.txt'), 'utf8').catch(() => ''), req.body?.instruction);

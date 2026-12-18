@@ -20,7 +20,9 @@ export type HybridSwitches = {
     size?: 480 | 720 };
   /** faceBg: picture cards float over a blurred video of the creator's face (owner, 2026-12-10: optional; with no face
    *  moments in the reel, a saved face clip from an earlier reel is used). Off: the picture itself, blurred. */
-  broll: { on: boolean; modes: HybridBrollMode[]; faceBg?: boolean;
+  /** buildUps (owner, 2026-12-18, Roniya: like architecture channels): a run of full-screen pictures where each is the
+   *  previous picture with only what that line says added or changed, plus the "drawing" look (plans, sections). */
+  broll: { on: boolean; modes: HybridBrollMode[]; faceBg?: boolean; buildUps?: boolean;
     /** Share of the pictures shown as a card over the blurred video, the rest full screen (owner, 2026-12-10:
      *  half and half for camera reels so the doctor stays seen; fewer for AI reels). A setting: 0.25 / 0.5 / 0.75. */
     cardShare?: number };
@@ -57,7 +59,7 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
       maxSec: num(t.maxSec, d.talking.maxSec, 1.2, 8), notBeforeSec: num(t.notBeforeSec, d.talking.notBeforeSec, 0, 20), look, size: Number(t.size) === 720 ? 720 : 480,
       ...(t.real ? { real: true, share: num(t.share, 0.5, 0.15, 0.8) } : {}) },
     broll: { on: b.on !== undefined ? Boolean(b.on) : d.broll.on, modes: modes.length ? modes : d.broll.modes, faceBg: b.faceBg !== undefined ? Boolean(b.faceBg) : d.broll.faceBg,
-      cardShare: num(b.cardShare, DEFAULT_CARD_SHARE, 0, 0.8) },
+      cardShare: num(b.cardShare, DEFAULT_CARD_SHARE, 0, 0.8), ...(b.buildUps === true ? { buildUps: true } : {}) },
     stick: { on: s.on !== undefined ? Boolean(s.on) : d.stick.on, maxScenes: Math.round(num(s.maxScenes, d.stick.maxScenes, 0, 12)), hook: s.hook !== undefined ? Boolean(s.hook) : d.stick.hook },
   };
   if (switches.talking.maxSec < switches.talking.minSec) switches.talking.maxSec = switches.talking.minSec;
@@ -69,15 +71,18 @@ export function hybridSwitchesFrom(input: unknown): HybridSwitches {
 /** A silence this long inside a talking beat makes the AI face look frozen (owner, 2026-12-03: face only on natural lines). */
 export const PAUSE = 0.6;
 export type HybridKind = 'talking' | 'broll' | 'stick' | 'own';
-export type HybridLook = 'photo' | 'screenshot';
+export type HybridLook = 'photo' | 'screenshot' | 'drawing';
 /** The face's expression on a talking beat (the picture it starts from, when the look has an expression set). */
 export type HybridMood = 'calm' | 'smile' | 'serious' | 'concerned' | 'excited';
 const MOODS: HybridMood[] = ['calm', 'smile', 'serious', 'concerned', 'excited'];
-export type HybridBeat = { startWordId: string; kind: HybridKind; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; why?: string; ownId?: string; clipStart?: number; label?: string; mood?: string;
+export type HybridBeat = { startWordId: string; kind: HybridKind; builds?: boolean; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; why?: string; ownId?: string; clipStart?: number; label?: string; mood?: string;
   /** The real, named person/clinic/account this line is about ("" = nobody real): such a line never gets an AI picture. */
   realPerson?: string };
 /** mode: B-roll layout, or 'split' for a talking beat shown as picture on top + face below (picture = that picture). */
-export type HybridSegment = { id: string; kind: HybridKind; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; start: number; end: number; file?: string; picture?: string;
+export type HybridSegment = { id: string; kind: HybridKind;
+  /** A build-up step: this picture is the picture of segment `buildsOn` with only this line's change (made from it, and
+   *  shown fading in over it). */
+  buildsOn?: string; mode?: HybridBrollMode | 'split'; prompt?: string; look?: HybridLook; start: number; end: number; file?: string; picture?: string;
   /** Split face beats: a 1-3 word tag on the picture (e.g. "ZIRCONIA CROWN"); some split designs show it. */
   label?: string;
   /** kind 'own': which of the owner's items, whether it is a video, and where in the clip to start (seconds). */
@@ -115,8 +120,8 @@ const SCHEMA = {
   properties: {
     realNames: { type: 'array', items: S },
     stickBrief: S,
-    beats: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['startWordId', 'kind', 'mode', 'prompt', 'look', 'why', 'ownId', 'clipStart', 'label', 'mood', 'realPerson'],
-      properties: { startWordId: S, kind: { type: 'string', enum: ['talking', 'broll', 'stick', 'own'] }, mode: { type: 'string', enum: ['full', 'blur', 'card', 'split', 'none'] }, prompt: S, look: { type: 'string', enum: ['photo', 'screenshot', 'none'] }, why: S, ownId: S, clipStart: { type: 'number' }, label: S, mood: { type: 'string', enum: [...MOODS, 'none'] }, realPerson: S } } },
+    beats: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['startWordId', 'kind', 'mode', 'prompt', 'look', 'builds', 'why', 'ownId', 'clipStart', 'label', 'mood', 'realPerson'],
+      properties: { startWordId: S, kind: { type: 'string', enum: ['talking', 'broll', 'stick', 'own'] }, mode: { type: 'string', enum: ['full', 'blur', 'card', 'split', 'none'] }, prompt: S, look: { type: 'string', enum: ['photo', 'screenshot', 'drawing', 'none'] }, builds: { type: 'boolean' }, why: S, ownId: S, clipStart: { type: 'number' }, label: S, mood: { type: 'string', enum: [...MOODS, 'none'] }, realPerson: S } } },
   },
 };
 
@@ -148,6 +153,7 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
       : sw.stick.on ? `- stick: an animated stick-figure scene with the creator's cartoon head. RARE: at most ${sw.stick.maxScenes}, 2.5-6 s, never the first beat, only when a small story moment cannot be shown as a real photo; otherwise use none. This reel is photo-first. Write "stickBrief" (2-3 sentences for the animator) if you use one, else an empty string.`
       : 'Write "stickBrief" as an empty string.',
     !sw.stick.hook && sw.broll.on ? '- PHOTO-FIRST REEL: apart from the short talking beats, the whole reel is realistic photos (broll). Open on the strongest, most scroll-stopping photo of the reel.' : '',
+    sw.broll.on && sw.broll.buildUps ? BUILD_UPS : '- "builds" is always false.',
     own.length ? [
       `- own: the creator's OWN real clips and photos (real footage beats any AI picture, so use them as much as the story allows; owner, 2026-12-12). Every photo at least once${own.some((m) => m.parent) ? '; long clips were cut into short PIECES (ids like M2-1, M2-2) by watching them against this voice-over: use at least one piece of every clip, and every piece that fits a line' : own.some((m) => m.kind === 'video') ? '; every clip at least once' : ''}. Any item may be shown again in later beats, and MUST be shown again each time the voice-over comes back to the person, clinic or page it shows (a screenshot of a doctor's profile: on every line about that doctor). SHOWS says what is in each item: match items to lines by it. Set "ownId" to the item id. When an item has a NOTE, place it exactly where the note says (on the words it names); without a note, put it on the line it shows best.`,
       '  A photo beat: 1.5-3.5 s, mode full | card | blur like a broll picture. A video beat: 1.5-6 s and never longer than the clip from clipStart; mode "full" (the layout is automatic; its sound is muted under the voice-over). "clipStart" = seconds into the clip to start from (0 unless the note names a moment). For own beats prompt "" and look "none".',
@@ -173,6 +179,12 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
     `TRANSCRIPT (wordId@seconds:text):\n${lines}`,
   ].filter(Boolean).join('\n');
 }
+
+/** Build-up runs and drawings (owner, 2026-12-18: Roniya's reels, like professional architecture channels). */
+const BUILD_UPS = [
+  '- BUILD-UPS (use them, this account\'s signature): a run of 3-6 back-to-back broll beats, all mode "full", where the picture is ONE design taking shape: the first beat sets the scene (an empty plot, a bare yard, the problem as it is), and every next beat is that SAME picture, same camera angle, framing and style, with ONLY what its line says added, removed or changed (paving goes in, then the planting, then the trees, then the people). Set "builds": true on every beat of the run except the first, and write its "prompt" as just the change ("add a 1.2 m gravel drain along the left edge"), not the whole scene. Plan 1-2 runs per reel, on the lines that explain a design or a fix; the other pictures stand alone ("builds": false).',
+  '- "look": "drawing" = a clean architectural presentation drawing: a top-down site or garden plan (soft coloured plan view, trees as soft round canopies with shadows, paving joints, lawn stripes, water, a few dimension lines with short numbers such as "5.0 m"), a section through the ground, or a sketch-style axonometric. Use drawings for layouts, sizes, levels and water flow; "photo" for real places and photoreal design renders. Mix both: drawings and realistic renders in the same reel, like a professional architecture channel. A run keeps one look.',
+].join('\n');
 
 /** Beats -> timed segments, and the rule breaks the director must fix. */
 /** What is said during a segment (for the real-names check). */
@@ -216,8 +228,9 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
     }
     const mood = beat.kind === 'talking' && MOODS.includes(beat.mood as HybridMood) ? { mood: beat.mood as HybridMood } : {};
     const real = beat.realPerson?.trim() ? { realPerson: beat.realPerson.trim().slice(0, 80) } : {};
-    return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: beat.kind, ...mood, ...real, mode: beat.kind === 'broll' ? beat.mode : split ? 'split' : undefined, prompt: beat.kind === 'broll' || split ? beat.prompt?.trim() : undefined, ...(beat.kind === 'broll' || split ? { look: beat.look === 'screenshot' ? 'screenshot' as const : 'photo' as const } : {}), ...(split && beat.label?.trim() ? { label: beat.label.trim().toUpperCase().slice(0, 22) } : {}), start, end };
+    return { id: `seg-${String(i + 1).padStart(2, '0')}`, kind: beat.kind, ...mood, ...real, mode: beat.kind === 'broll' ? beat.mode : split ? 'split' : undefined, prompt: beat.kind === 'broll' || split ? beat.prompt?.trim() : undefined, ...(beat.kind === 'broll' || split ? { look: beat.look === 'screenshot' ? 'screenshot' as const : beat.look === 'drawing' ? 'drawing' as const : 'photo' as const } : {}), ...(split && beat.label?.trim() ? { label: beat.label.trim().toUpperCase().slice(0, 22) } : {}), start, end };
   });
+  if (switches.broll.buildUps) linkBuildUps(segments, unique);
   spreadBrollModes(segments, switches.broll.modes, switches.broll.cardShare);
   const sw = switches; const tol = 0.45;
   for (const seg of segments) {
@@ -297,6 +310,21 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
  * the blurred video, the rest full-screen cutaways, mixed through the reel (no long runs of cards). The director's
  * plan is corrected in place: extra cards become full screen, missing ones are spread evenly over the full pictures.
  */
+/**
+ * Links each build-up step to the picture it continues (the beat right before it, also a picture) and keeps the whole
+ * run full screen in one look. A step with no picture before it starts a new picture instead.
+ */
+export function linkBuildUps(segments: HybridSegment[], beats: Array<Pick<HybridBeat, 'builds'>>) {
+  segments.forEach((seg, i) => {
+    const prev = segments[i - 1];
+    if (!beats[i]?.builds || i === 0 || seg.kind !== 'broll' || prev?.kind !== 'broll' || !prev.prompt) return;
+    seg.buildsOn = prev.id; seg.mode = 'full'; prev.mode = 'full'; seg.look = prev.look;
+  });
+  return segments;
+}
+/** In a build-up run (the start or a step): always full screen. */
+const inBuildUp = (segments: HybridSegment[], seg: HybridSegment) => Boolean(seg.buildsOn) || segments.some((other) => other.buildsOn === seg.id);
+
 export function spreadBrollModes(segments: HybridSegment[], modes: HybridBrollMode[], cardShare = DEFAULT_CARD_SHARE) {
   const small: HybridBrollMode | undefined = modes.includes('card') ? 'card' : modes.includes('blur') ? 'blur' : undefined;
   if (!modes.includes('full') || !small) return segments;
@@ -308,11 +336,12 @@ export function spreadBrollModes(segments: HybridSegment[], modes: HybridBrollMo
   let used = 0;
   segments.forEach((seg, i) => {
     if (seg.kind !== 'broll' || !isCard(seg)) return;
+    if (inBuildUp(segments, seg)) { seg.mode = 'full'; return; }
     if (used >= target || run(i) >= maxRun) seg.mode = 'full'; else used++;
   });
   // Too few cards: turn full pictures into cards, spread evenly (never the opening beat, no long runs).
   const runAfter = (i: number) => { let n = 0; for (let j = i + 1; j < segments.length && isCard(segments[j]); j++) n++; return n; };
-  const free = segments.map((seg, i) => ({ seg, i })).filter(({ seg, i }) => i > 0 && seg.kind === 'broll' && seg.mode === 'full');
+  const free = segments.map((seg, i) => ({ seg, i })).filter(({ seg, i }) => i > 0 && seg.kind === 'broll' && seg.mode === 'full' && !inBuildUp(segments, seg));
   const need = target - used; const step = free.length / Math.max(1, need);
   const order = [...Array.from({ length: Math.min(need, free.length) }, (_, k) => Math.floor(k * step + step / 2)), ...free.keys()];
   for (const k of order) {

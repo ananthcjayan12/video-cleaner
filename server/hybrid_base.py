@@ -70,6 +70,8 @@ def face_bg(face, w, h, frames, bright=-0.1):
 
 
 FLASH = ",fade=in:st=0:d=0.17:color=white"
+# a build-up step fades in over the picture before it this fast (seconds)
+BUILD_FADE = 0.45
 
 
 def even(value):
@@ -191,6 +193,15 @@ def segment(seg, out, w, h, dark, face=None, index=0):
             run([*src_args, "-vf", f"{pre},{cover(w, h)},{hold}", *encode_args(out, frames)])
     elif kind == "stick":
         run(["-ss", f"{seg.get('offset', seg['start']):.3f}", "-i", src, "-vf", f"{cover(w, h)},fps={FPS}{FLASH}", *encode_args(out, frames)])
+    elif mode == "full" and seg.get("prev") and Path(seg["prev"]).exists():
+        # a build-up step (owner, 2026-12-18): the same design with one change, fading in over the picture before it;
+        # held still like the run's first picture, so nothing jumps
+        graph = (f"[0:v]{cover(w, h)},fps={FPS},format=rgba[a];[1:v]{cover(w, h)},fps={FPS},format=rgba,fade=in:st=0:d={BUILD_FADE}:alpha=1[b];"
+                 f"[a][b]overlay=shortest=1,format=yuv420p,setsar=1[v]")
+        run(["-loop", "1", "-i", seg["prev"], "-loop", "1", "-i", src, "-filter_complex", graph, "-map", "[v]", *encode_args(out, frames)])
+    elif mode == "full" and seg.get("buildStart"):
+        # the first picture of a build-up run: still (its steps fade in over it), with the usual flash in
+        run(["-loop", "1", "-i", src, "-vf", f"{cover(w, h)},fps={FPS}{FLASH}", *encode_args(out, frames)])
     elif mode == "full":
         run(["-loop", "1", "-i", src, "-vf", push_in(w, h, frames) + (FLASH if index % 2 == 0 else ""), *encode_args(out, frames)])
     else:
@@ -348,6 +359,18 @@ def measure_heads(segments, work):
         Path(seg["file"] + ".head.json").write_text(json.dumps(head))
 
 
+def link_build_ups(segments):
+    """Build-up runs (buildsOn = the segment a step continues): the step gets that picture as "prev", the run's first
+    picture is marked so it is held still too."""
+    by_id = {seg["id"]: seg for seg in segments}
+    for seg in segments:
+        before = by_id.get(seg.get("buildsOn") or "")
+        if before and before.get("file") and seg.get("file"):
+            seg["prev"] = before["file"]
+            if not before.get("buildsOn"):
+                before["buildStart"] = True
+
+
 def main():
     seg_file, out_dir, w, h, dark = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
     data = json.loads(Path(seg_file).read_text())
@@ -357,6 +380,7 @@ def main():
     parts.mkdir(parents=True, exist_ok=True)
     measure_heads(segments, parts)
     prepare_splits(segments, parts, out_dir, w, h)
+    link_build_ups(segments)
     listing = []
     for i, seg in enumerate(segments):
         out = parts / f"{seg['id']}.mp4"

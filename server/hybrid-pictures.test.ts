@@ -77,3 +77,22 @@ test('hybrid pictures: a beat that became her photo never gets its old picture b
   assert.equal(files.has('seg-02'), false);
   await fs.rm(dir, { recursive: true, force: true });
 });
+
+test('hybrid pictures: a build-up run is made in order, each step from the picture before it, never in a sheet', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hybrid-build-'));
+  const calls: Array<{ out: string; refs: string[]; prompt: string }> = [];
+  const steps: HybridSegment[] = [{ ...seg(2, 'full'), look: 'drawing' }, { ...seg(3, 'full'), look: 'drawing', buildsOn: 'seg-02' }, { ...seg(4, 'full'), look: 'drawing', buildsOn: 'seg-03' }];
+  assert.deepEqual(groupHybridPictures([...steps, seg(5, 'card')]).map((job) => job.id), ['seg-02', 'seg-05']);
+  const files = await makeHybridPictures({
+    segments: steps, dir, workDir: dir, config: {}, browser: { provider: 'claude' } as never, ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', say: () => {}, note: () => {},
+    makeCodex: async (prompt, out, refs = []) => {
+      calls.push({ out: path.basename(out), refs: refs.map((ref) => path.basename(ref)), prompt });
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=gray:s=600x900', '-vf', 'noise=alls=60:allf=t', '-frames:v', '1', out]);
+    },
+  });
+  assert.deepEqual(calls.map((call) => [call.out, call.refs.join(',')]), [['seg-02.png', ''], ['seg-03.png', 'seg-02.png'], ['seg-04.png', 'seg-03.png']]);
+  assert.match(calls[0].prompt, /architectural presentation drawing/);
+  assert.match(calls[1].prompt, /EDIT the attached picture[\s\S]*Change ONLY this: picture 3/);
+  assert.equal(files.size, 3);
+  await fs.rm(dir, { recursive: true, force: true });
+});

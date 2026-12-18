@@ -61,3 +61,20 @@ test('real camera face (owner, 2026-12-10): full screen, about the asked share, 
   assert.ok(bad.errors.some((e) => /% of the reel/.test(e)), bad.errors.join('\n'));
   assert.ok(bad.errors.some((e) => /picture beats in a row/.test(e)), bad.errors.join('\n'));
 });
+
+test('build-ups (owner, 2026-12-18, Roniya): a step continues the picture before it, the run stays full screen in one look', () => {
+  const on = hybridSwitchesFrom({ talking: { on: false }, stick: { on: false, maxScenes: 0, hook: false }, broll: { buildUps: true, cardShare: 0.5 } });
+  assert.equal(on.broll.buildUps, true);
+  assert.equal(hybridSwitchesFrom({}).broll.buildUps, undefined);
+  const beats: HybridBeat[] = [
+    { ...broll('w0'), look: 'drawing', mode: 'card' }, { ...broll('w4'), builds: true, look: 'photo', mode: 'card' }, { ...broll('w8'), builds: true },
+    broll('w12'), broll('w16'),
+  ];
+  const { segments } = timeHybridBeats(beats, words, 10, on);
+  assert.deepEqual(segments.map((seg) => seg.buildsOn ?? ''), ['', 'seg-01', 'seg-02', '', '']);
+  assert.deepEqual(segments.slice(0, 3).map((seg) => [seg.mode, seg.look]), [['full', 'drawing'], ['full', 'drawing'], ['full', 'drawing']]);
+  // the cards asked for go to the pictures outside the run
+  assert.ok(segments.slice(3).some((seg) => seg.mode !== 'full'));
+  // switched off: "builds" is ignored
+  assert.ok(timeHybridBeats(beats, words, 10, hybridSwitchesFrom({ talking: { on: false }, stick: { on: false, maxScenes: 0, hook: false } })).segments.every((seg) => !seg.buildsOn));
+});

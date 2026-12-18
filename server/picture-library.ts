@@ -16,7 +16,7 @@
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { HybridPlan, HybridSegment, SaidLine } from './hybrid-reel.js';
+import type { HybridLook, HybridPlan, HybridSegment, SaidLine } from './hybrid-reel.js';
 
 type Word = { id: string; text: string; start: number; end: number };
 export type LibraryPicture = {
@@ -27,7 +27,7 @@ export type LibraryPicture = {
   from: string; to: string;
   /** What it shows (scene title / picture prompt), for the director. */
   shows: string;
-  look?: 'photo' | 'screenshot';
+  look?: HybridLook;
   source: 'broll' | 'plan';
   /** The line it shows, by its words (see the top of this file). Without it the picture is never reused. */
   said?: SaidLine;
@@ -212,6 +212,8 @@ export function reuseLibraryPictures(segments: HybridSegment[], words: Word[], l
     const spoken = segmentWordIds(seg, words);
     if (spoken.length) { seg.wordIds = [spoken[0], spoken[spoken.length - 1]]; seg.said = saidLine(words, at.get(spoken[0])!, at.get(spoken[spoken.length - 1])!); }
     if (pictureOf(seg) || !spoken.length) continue;
+    // A build-up run is made as one chain (each picture from the one before), never from saved pictures.
+    if (seg.buildsOn || segments.some((other) => other.buildsOn === seg.id)) continue;
     let best: LibraryPicture | undefined; let bestShare = 0;
     for (const picture of library) {
       if (used.has(picture.file)) continue;
