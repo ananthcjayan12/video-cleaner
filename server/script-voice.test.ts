@@ -11,10 +11,10 @@ test('every script writer gets the native voice, with short reaction lines allow
   assert.match(doctor, /NATIVE MALAYALI VOICE/);
   assert.ok(doctor.indexOf('UNDERSTANDABLE NARRATION') < doctor.indexOf('NATIVE MALAYALI VOICE'), 'clarity comes before the voice');
   assert.match(doctor, /1-18 words/); assert.doesNotMatch(doctor, /4-14 words/);
-  assert.match(doctor, /NO questions anywhere in a doctor/);
+  assert.match(doctor, /A question to the viewer is fine/); assert.doesNotMatch(doctor, /NO questions anywhere|let the quote itself show it/);
   assert.match(doctor, /Never bookish/);
   const business = buildScriptPrompt({ concept: 'price list leak', settings: { ...DEFAULT_STUDIO_SETTINGS, niche: 'business-ai' } });
-  assert.match(business, /NATIVE MALAYALI VOICE/); assert.doesNotMatch(business, /NO questions anywhere/);
+  assert.match(business, /NATIVE MALAYALI VOICE/); assert.doesNotMatch(business, /A question to the viewer is fine/);
   const jithu = buildScriptPrompt({ concept: 'one reel full clinic', settings: DEFAULT_STUDIO_SETTINGS, jithu: true });
   assert.match(jithu, /cheeky consultant/);
   assert.equal(nativeVoice('doctor').includes('ഞെട്ടിക്കും'), false, 'the stock turn is not handed out as an example');
@@ -121,7 +121,7 @@ test('length: up to 10 s more for clarity, 3 s on a trial testing length; the sp
   const prompt = buildScriptPrompt({ concept: 'Topic: teething', seconds: 20, settings: DEFAULT_STUDIO_SETTINGS, voice: { wordsPerSecond: 1.95 } });
   assert.match(prompt, /planned 20 seconds, roughly 39 words/); assert.match(prompt, /up to 30 seconds/); assert.match(prompt, /TIME PLAN/);
   assert.match(mentorConcept({ topic: 't', test: 'Length: 15 s vs 50 s', seconds: 15 }), /This trial tests: Length: 15 s vs 50 s/);
-  assert.match(mentorRulesBlock(['R1: count by 3 s']), /up to 3 seconds late/);
+  assert.match(mentorRulesBlock(['R1: count by 3 s']), /guides from word-count estimates/);
 });
 
 test('the checker and the drift guard use the allowed length', () => {
@@ -152,4 +152,14 @@ test('line 1 must give a stranger a reason to stay; a weak opening is sent back 
   assert.equal(rewriteReasons(ok, 30, { title: 't', lines: ['a'] }), '');
   assert.match(rewriteReasons(weak, 30, { title: 't', lines: ['a'] }), /Line 1 gives a stranger no reason to stay \(only a topic and a count\)/);
   assert.deepEqual(draftScore(weak), [0, 1, 0]);
+});
+
+// Owner, 2026-12-18: "Doctor, braces എന്നാ ഇരുമ്പ് കമ്പി." came from strict seconds, the quote trick and a bare "എന്നാ".
+test('sounding like the speaker comes first; timings guide; no quote trick; "എന്ന് പറഞ്ഞാ" for "means"', () => {
+  const prompt = buildScriptPrompt({ concept: 'Opening idea (keep its idea and number): 4 തരം braces', settings: DEFAULT_STUDIO_SETTINGS, accountRules: ['First spoken sentence ends by 2.5 s.'], voice: { speaker: 'She says നമുക്ക്.' } });
+  assert.match(prompt, /this comes FIRST: no rule in this prompt/);
+  assert.match(prompt, /never over sounding like a real person talking/);
+  assert.match(prompt, /guides from word-count estimates, not limits/);
+  assert.match(prompt, /never a bare "എന്നാ"/); assert.doesNotMatch(prompt, /Use one at least every 3-4 lines|ONE HONESTY BEAT/);
+  assert.deepEqual(plannedNumbers('Opening idea (keep its idea and number): ഇന്ന് 4 തരമുണ്ട്'), ['4']);
 });

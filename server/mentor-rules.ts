@@ -56,13 +56,14 @@ export function cleanRules(rules: unknown): string[] {
  * Owner, 2026-12-15: "our main priority is understanding". Timings in the first 3 seconds (what stops the scroll) stay
  * strict; a later timing may slip a little when the extra seconds make the reel easier to follow.
  */
-export const TIMING_TOLERANCE = 'TIMINGS: a timing inside the first 3 seconds is strict. A later timing (like "point 1 by 6 s") may run up to 3 seconds late when the viewer needs that time to follow. The ending timing stays.';
+// Owner, 2026-12-18: strict seconds made Pooja's openings clipped ("Doctor, braces എന്നാ ഇരുമ്പ് കമ്പി."): timings guide, speech wins.
+export const TIMING_TOLERANCE = 'TIMINGS: the seconds in these rules are guides from word-count estimates, not limits: a line may run a few seconds longer when that is how a person would naturally say it. Never clip a sentence to hit a second.';
 export function mentorRulesBlock(rules: string[] | undefined, alreadyIn = ''): string {
   const fresh = (rules ?? []).filter((rule) => !alreadyIn.includes(rule));
   if (!fresh.length) return '';
   // Owner, 2026-12-15 ("scripts feel mechanical"): the rules fix what happens and when; a phrase quoted in a rule was
   // copied word for word into every reel ("ഞാൻ നോക്കുന്നത് 2 കാര്യം"), so it is marked as an example of the kind of line.
-  return `WHAT THIS ACCOUNT'S INSTAGRAM RESULTS PROVED (rules the owner approved from the reel insights; follow them, and where they clash with the general method above, these win):\n- ${fresh.join('\n- ')}\nThese rules decide WHAT happens and WHEN (the topic, line 1, the count, the timings, the ending). They do not choose your words: a phrase quoted in a rule shows the kind of line; say it in your own natural words, a little differently each reel.\n${TIMING_TOLERANCE}`;
+  return `WHAT THIS ACCOUNT'S INSTAGRAM RESULTS PROVED (rules the owner approved from the reel insights; follow them, and where they clash with the general method above, these win; but never over sounding like a real person talking: if a rule would make a line sound unnatural, keep its intent and say it naturally):\n- ${fresh.join('\n- ')}\nThese rules decide WHAT happens and WHEN (the topic, line 1, the count, the timings, the ending). They do not choose your words: a phrase quoted in a rule shows the kind of line; say it in your own natural words, a little differently each reel.\n${TIMING_TOLERANCE}`;
 }
 
 // ---------------------------------------------------------------- the mentor app writes scripts through PractiReel
@@ -97,7 +98,7 @@ export function mentorConcept(reel: MentorReel): string {
   const line = (label: string, value?: string) => (value?.trim() ? `${label}: ${value.trim()}` : '');
   return [
     'A reel from this week\'s plan by the account\'s growth mentor (built from its Instagram insights).',
-    line('Topic', reel.topic), line('Opening line to start with (keep its idea and number; polish the words; a format label in it such as "Ranked", "You asked" or "Patient says" is dropped, never said)', reel.hook),
+    line('Topic', reel.topic), line('Opening idea (keep its idea and number, but say it in the speaker\'s own natural words, not this wording or punctuation; a format label in it such as "Ranked", "You asked" or "Patient says" is dropped, never said)', reel.hook),
     line('Format', reel.format), // Owner, 2026-12-18: "keep the series' opening" made Pooja say "Ranked", "You asked", "Patient says" aloud.
     line('Series it belongs to (it sets the reel\'s shape, title and on-screen label; the series name is never said aloud, the shape is what viewers recognise)', reel.series), line('Structure', reel.structure),
     line('First frame (what is on screen in second one)', reel.first_frame), line('On-screen text over the first frame', reel.on_screen_text),

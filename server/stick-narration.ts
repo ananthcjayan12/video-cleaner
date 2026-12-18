@@ -338,10 +338,10 @@ const CLINIC_STORY_METHOD = [
 export const CLARITY = [
   'UNDERSTANDABLE NARRATION (the most important part: a viewer who hears it ONCE, half-watching, without looking at the screen, must follow every line and feel it is about them):',
   '1. ONE PICTURE: in line 1-2 set one everyday picture or situation the viewer can see (a person, a place, a moment, a number from their life) and hang every point on it; come back to it at the end. Never a set of loose facts.',
-  '2. CONTEXT FIRST: by the end of line 2 the viewer knows what this reel is about, who is talking to whom, and why it matters to them, in plain complete sentences. A quote in line 1 shows whose words they are; when the account\'s rules leave no time to say it, let the quote itself show it ("Doctor, ഈ കറുത്ത പാടിന് filling വേണം." is clearly a patient talking to the doctor).',
+  '2. CONTEXT FIRST: by the end of line 2 the viewer knows what this reel is about, who is talking to whom, and why it matters to them, in plain complete sentences. A quote is said the way a person retells it, with whose words they are in the same breath ("ഒരുപാട് പേര് എന്നോട് പറയും, ഈ കറുത്ത പാടിന് filling വേണമെന്ന്."); never a bare quote that sounds like the speaker is talking to someone else (owner, 2026-12-18: "Doctor, braces എന്നാ ഇരുമ്പ് കമ്പി." in her own voice).',
   '3. COMPLETE THOUGHTS: every line is a full sentence a viewer who joins at that line can understand. Name the thing instead of "ഇത് / അത്" unless it was named in the line just before. No fragments like "ഒന്ന്, X എന്ന്.". When pointing at something on screen, also say in words what it is.',
-  '4. EVERY POINT IS EXPLAINED: what it is, then അതായത് in kitchen words, then a small example from the viewer\'s own life, then what it means for them. Every technical word is explained the first time in everyday words ("probe, അതായത് ഒരു ചെറിയ കമ്പി").',
-  '5. CONNECT THE STEPS: say how each point links to the topic and to the point before it ("അപ്പൊ ആദ്യത്തെ കാര്യം…", "ഇനി രണ്ടാമത്തെ കാര്യം, ഇതാണ് പലരും miss ആക്കുന്നത്…", "അതായത് കറുത്ത പാട് വരുന്നതിന് മുമ്പേ…"). The viewer always knows where we are.',
+  '4. EVERY POINT IS EXPLAINED: what it is in kitchen words, a small example from the viewer\'s own life where it helps, and what it means for them. Every technical word is explained the first time in everyday words, in whatever way she would say it ("probe എന്ന് പറഞ്ഞാ ഒരു ചെറിയ കമ്പി", or just the plain word); not the same pattern for every point.',
+  '5. CONNECT THE STEPS: the viewer always knows where we are and how each point links to the one before, the way a person naturally moves on in conversation.',
   '6. FEWER THINGS, FULLY SAID: deliver exactly the planned points, each one fully understood; drop side facts that need extra explaining. One point clearly understood beats three half-said.',
   '7. ONE CONTINUOUS FLOW: the reel never jumps. Each line picks up from the one before (അപ്പൊ, അതുകൊണ്ട്, പക്ഷേ, ഇനി), so a viewer is never left asking "what is this now?".',
   '8. GRANDMOTHER TEST: a 60-year-old in Kerala hearing it once on the phone speaker understands every line and could tell a neighbour what it said.',
@@ -358,27 +358,27 @@ export function nativeVoice(kind: 'business' | 'consultant' | 'doctor') {
     'NATIVE MALAYALI VOICE (how the best Malayalam explainers talk on camera; copy the habits, never anyone\'s sentences):',
     '1. ONE person talking to ONE viewer, like explaining to a friend across the table: calm, sure, a little playful. Never a lecture, a press note or a list being read out.',
     '2. RHYTHM: lines vary in length. A short reaction (1-3 words: "അതാണ് കാര്യം.", "മിക്കപ്പോഴും അല്ല.") only right after the fact it reacts to, when its meaning is obvious, at most twice a reel. Every other line is a complete sentence.',
-    '3. GLUE: lines join like speech, not like bullet points: "അപ്പൊ…", "അതായത്…", "പക്ഷേ…", "ഇനി…", "എന്ന് വെച്ചാ…", "So…", "But wait…". Use one at least every 3-4 lines, and never the same one twice in a row.',
-    '4. POINT AT IT: when something is on screen or in hand, say "ദാ" and a soft look-command, and name it in words in the same line ("ദാ ഈ പല്ലിന്റെ model നോക്കിക്കേ"), so a viewer who only listens still follows.',
+    '3. GLUE: lines join like speech, not like bullet points: "അപ്പൊ…", "അതായത്…", "പക്ഷേ…", "ഇനി…", "എന്ന് വെച്ചാ…", "So…", "But wait…". Use them where a person naturally would, never the same one twice in a row, never as a quota.',
+    '4. POINT AT IT: when it helps, point at what is on screen or in hand and name it in words ("ദാ ഈ പല്ലിന്റെ model"), so a viewer who only listens still follows; not on every picture, and not the same look-command every reel.',
     '5. A MOMENT, NOT A FACT LIST: where the topic allows, tell a small moment in the present tense with stakes that climb ("അപ്പോഴാണ് ദാ…", "അപ്പൊ അതും…"), then land the number.',
-    '6. POINTS: when the reel has points, say the number the way people talk ("ഒന്ന്, …", "ഇനി രണ്ടാമത്തേത്…"), never as a label with a colon. Each point carries one concrete detail (a number, a time of day, an object, a habit) AND what it means for the viewer. Never read out "Plus:" / "Minus:"; say the trade-off as one sentence with പക്ഷേ. The count and the points themselves stay exactly as planned.',
-    '7. ONE HONESTY BEAT: what you are NOT saying, or the catch ("…മോശമാണെന്നല്ല ഞാൻ പറയുന്നത്", "പക്ഷേ എല്ലാർക്കും അങ്ങനെ ആകണമെന്നില്ല"). It builds trust.',
+    '6. POINTS: when the reel has points, move through them the way a person talks (numbering them only when that is natural: "ഒന്ന്, …", "ഇനി…"), never as a label with a colon, and never the same sentence pattern for every point. Each point carries one concrete detail (a number, a time of day, an object, a habit) AND what it means for the viewer. Never read out "Plus:" / "Minus:"; say the trade-off as one sentence with പക്ഷേ. The count and the points themselves stay exactly as planned.',
+    '7. HONESTY: where it fits, say the catch or what you are NOT saying ("പക്ഷേ എല്ലാർക്കും അങ്ങനെ ആകണമെന്നില്ല"). It builds trust; it is not needed in every reel.',
     '8. Rough numbers the Malayali way ("ഒരു 20% ഒക്കെ"). The ending may call back to the opening detail, then the send line.',
     '9. FRESH EVERY TIME: every quoted phrase in these instructions and in the account\'s rules shows a KIND of line; write your own words for this reel, and never reuse an opening, turn or send line from the account\'s recent reels (listed below when known).',
     'Never: YouTube-style intros or outros ("Let\'s start", "video മുഴുവൻ കാണണം", "എന്റെ കൂടെ നിൽക്കൂ"), greetings, recaps.',
     // Owner, 2026-12-18: "You asked", "Ranked", "Tier 1" in Pooja's scripts; no dentist ever talks like that.
     kind === 'doctor'
-      ? '10. NO LABELS IN THE VOICE: a format, series or segment name ("Ranked", "You asked", "Patient says", "Tier 1", "S tier", "Part 2", the series name) and how a picture was made ("AI picture") go on screen and in the title, never in the voice. Say it the way a doctor really talks in the chair: a patient\'s words are just quoted ("\'Doctor, ഇതിന് filling വേണം.\' ഒരുപാട് പേര് എന്നോട് പറയുന്നതാ."), a viewer\'s question is "reel-ന് താഴെ ഒരാൾ ചോദിച്ചു…", a ranking is the order she would choose them in ("ഇതാണ് ഞാൻ ഏറ്റവും അവസാനം പറയുന്നത്…", "എനിക്ക് ഏറ്റവും ഇഷ്ടം ഇതാണ്, കാരണം…"), and a picture is named by what it shows ("ദാ ഈ മുറിച്ച പല്ല് നോക്കിക്കേ").'
+      ? '10. NO LABELS IN THE VOICE: a format, series or segment name ("Ranked", "You asked", "Patient says", "Tier 1", "S tier", "Part 2", the series name) and how a picture was made ("AI picture") go on screen and in the title, never in the voice. Say it the way a doctor really talks in the chair: a patient\'s words are retold ("ഒരുപാട് പേര് എന്നോട് പറയും, ഇതിന് filling വേണമെന്ന്."), a viewer\'s question is "reel-ന് താഴെ ഒരാൾ ചോദിച്ചു…", a ranking is the order she would choose them in ("ഇതാണ് ഞാൻ ഏറ്റവും അവസാനം പറയുന്നത്…", "എനിക്ക് ഏറ്റവും ഇഷ്ടം ഇതാണ്, കാരണം…"), and a picture is named by what it shows ("ദാ ഈ മുറിച്ച പല്ല് നോക്കിക്കേ").'
       : '10. NO LABELS IN THE VOICE: a format, series or segment name ("Ranked", "You asked", "Part 2", the series name) and how a picture was made go on screen and in the title, never in the voice; say it the way a person really talks.',
     kind === 'business' ? 'English carries the punch and the turns ("But wait", "In fact", "Seriously,"); Malayalam carries the story.'
       : kind === 'consultant' ? 'English carries the punch and the turns ("But wait", "In fact"); Malayalam carries the story. He talks to the clinic owner ("Doctor, …") like their sharp, cheeky consultant.'
-        : 'A doctor talking to patients and parents: warm and reassuring first, then the "പക്ഷേ" ("ചെറിയ അളവിൽ ആണെങ്കിൽ വലിയ കുഴപ്പമില്ല. പക്ഷേ…"). English only for words Malayalis say in English (medical words, everyday English) and the odd short punch. NO questions anywhere in a doctor\'s reel: reactions are short statements ("മിക്കപ്പോഴും അല്ല.", "അവിടെയാ കളി.").',
+        : 'A doctor talking to patients and parents: warm and reassuring first, then the "പക്ഷേ" ("ചെറിയ അളവിൽ ആണെങ്കിൽ വലിയ കുഴപ്പമില്ല. പക്ഷേ…"). English only for words Malayalis say in English (medical words, everyday English) and the odd short punch. A question to the viewer is fine where she would naturally ask one ("ചായ കുടിക്കുമ്പോ പല്ല് പുളിക്കാറുണ്ടോ?").',
   ].join('\n');
 }
 
 /** Spoken Kerala Malayalam for clinic accounts (owner, 2026-12-15: the same depth the business niche already had). */
 const CLINIC_SPOKEN = [
-  'Spoken forms, the way people really say them: "ചെയ്താ മതി", "അപ്പൊ", "നമുക്ക്", "ഒക്കെ" ("പല്ലിലൊക്കെ"), "വലിയ കുഴപ്പമില്ല", "chance ഉണ്ട്", "കേട്ടോ", "അല്ലേ", "എന്നാ".',
+  'Spoken forms, the way people really say them: "ചെയ്താ മതി", "അപ്പൊ", "നമുക്ക്", "ഒക്കെ" ("പല്ലിലൊക്കെ"), "വലിയ കുഴപ്പമില്ല", "chance ഉണ്ട്", "കേട്ടോ", "അല്ലേ"; "X എന്ന് പറഞ്ഞാ" or "X എന്ന് പറയുന്നത്" for "X means" (never a bare "എന്നാ", which sounds like "then").',
   'Never bookish or written Malayalam: no "ആകുന്നു", "ചെയ്യുന്നതാണ്", "ആയതിനാൽ", "മുഖേന", "ഉപയോഗിക്കാവുന്നതാണ്", "ഒന്നാമതായി", "ഇനി നമുക്ക് നോക്കാം", "അതുകൊണ്ട് തന്നെ", "സുഹൃത്തുക്കളേ", "-ന്റെ സൂചനയാണ്", "…ചിരിക്കുകയാണ്".',
   'Think in Malayalam, do not translate from English: verbs, not nouns ("അവിടെയാ തുടങ്ങുന്നത്", not "അതിന്റെ ആദ്യ സൂചനയാണ്"); the thing first, then what happens to it.',
   'Read every line aloud in your head: would a Malayali really say it like that to the person in front of them? If it sounds written, rewrite it.',
@@ -540,7 +540,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
     CLARITY,
     OPENING_LINE,
     nativeVoice(voiceKind),
-    speaker ? `HOW THIS SPEAKER REALLY TALKS (from their own recordings; sound like this person, use their habits and words, never copy whole sentences):\n${speaker.slice(0, 2500)}` : '',
+    speaker ? `HOW THIS SPEAKER REALLY TALKS (from their own recordings; this comes FIRST: no rule in this prompt, the account's included, may make a line sound unlike this person; sound like them, use their habits and words, never copy whole sentences):\n${speaker.slice(0, 2500)}` : '',
     recent.length ? `THIS ACCOUNT'S RECENT REELS ALREADY SAID THESE (do not reuse these openings, turns or send lines, or their wording; find a new way):\n- ${recent.join('\n- ')}` : '',
     isBusiness
       ? [
@@ -565,7 +565,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
       : `${CLINIC_STORY_METHOD}\nSHAPE: one continuous story, not a list of facts. Line 1 is the hook: a surprising fact, a patient's words or a relatable moment that stops the scroll in under 3 seconds. Then the common belief, the twist or the real reason (why), what to do instead, and a short payoff. End with one clear call to action.`,
     PROMISE_RULE,
     seconds <= SHORT_REEL_SECONDS ? `SHORT REEL (about ${seconds} seconds): line 1 is the promise and says what it is about; the very next lines deliver it (the answer, the list, the check the viewer can do), each in a complete, plain sentence; the last line is the send line. No extra setup lines beyond that. Every word earns its place.` : '',
-    settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : (isBusiness ? `CALL TO ACTION: either the comment word ${FREEBIE_KEYWORD} for a real freebie (a PDF, template or prompt the viewer actually gets, e.g. "${FREEBIE_KEYWORD} എന്ന് comment ചെയ്താ മതി, PDF അയച്ചു തരാം"; always the word ${FREEBIE_KEYWORD}, never another word),`+' or a share line naming who to send it to ("business തുടങ്ങാൻ ആലോചിക്കുന്ന friend-ന് send ചെയ്യ്"). Never pure comment-bait: Malayalam viewers now mock "comment ചെയ്യ്" with nothing behind it. A share line plus one keyword is fine when there is a freebie.' : `End with a natural call to action (follow, save, or book; when there is a freebie: comment ${FREEBIE_KEYWORD}, never another word).`),
+    settings.cta ? `CALL TO ACTION to end on (adapt the wording naturally): ${settings.cta}` : (isBusiness ? `CALL TO ACTION: either the comment word ${FREEBIE_KEYWORD} for a real freebie (a PDF, template or prompt the viewer actually gets, e.g. "${FREEBIE_KEYWORD} എന്ന് comment ചെയ്താ മതി, PDF അയച്ചു തരാം"; always the word ${FREEBIE_KEYWORD}, never another word),`+' or a share line naming who to send it to ("business തുടങ്ങാൻ ആലോചിക്കുന്ന friend-ന് send ചെയ്യ്"). Never pure comment-bait: Malayalam viewers now mock "comment ചെയ്യ്" with nothing behind it. A share line plus one keyword is fine when there is a freebie.' : `End with one natural closing line, the way she would really say it: a send, save or follow line (the account\'s rules may say which; when there is a freebie: comment ${FREEBIE_KEYWORD}, never another word).`),
     isBusiness
       ? 'LINES: each line is one breath of the talk, 1-18 words: a sentence, part of a longer sentence that the next line finishes, or a short reaction. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.'
       : 'LINES: each line is one breath of the talk, 1-18 words: a sentence, part of a longer sentence that the next line finishes, or a short reaction. No stage directions, no speaker names, no emojis, no hashtags, no brackets, no markdown.',
@@ -680,9 +680,9 @@ export function rewriteReasons(verdict: PromiseCheck, seconds: number, script: S
 const NUMBER = /\d[\d,.]*%?/g;
 const numbersIn = (text: string) => new Set((text.match(NUMBER) ?? []).map((n) => n.replace(/[,.]$/, '').replace(/,/g, '')));
 const CLAIM_WORDS = /\b(best|no\.?\s?1|painless|guarantee[ds]?|100\s?%|miracle)\b|ഗ്യാരണ്ടി|വേദനയില്ലാത്ത/i;
-/** The numbers in the mentor's planned opening line (the concept's "Opening line to start with"): a rewrite keeps them. */
+/** The numbers in the mentor's planned opening line (the concept's "Opening idea", earlier "Opening line to start with"): a rewrite keeps them. */
 export function plannedNumbers(concept: string): string[] {
-  const hook = /Opening line to start with[^:]*:\s*(.*)/.exec(concept)?.[1] ?? '';
+  const hook = /Opening (?:line to start with|idea)[^:]*:\s*(.*)/.exec(concept)?.[1] ?? '';
   return [...numbersIn(hook)];
 }
 /**
