@@ -2478,7 +2478,10 @@ app.post('/api/admin/brands/:id/run/:step', route(async (req, res) => {
 app.get('/api/ideas', route(async (_req, res) => {
   const user = userOf(res); const workspace = await workspaceFor(user.role === 'member' ? user.workspaceId : PERSONAL_WORKSPACE.id);
   const niche = nicheValue(workspace.niche);
-  res.json({ niche, label: NICHES.find((n) => n.id === niche)!.label, week: weeklyIdeas(niche, workspace.id), all: IDEAS[niche] });
+  // An account with reels to film from its own plan sees only those (owner, 2026-12-18: Dr Athira, Dr Abhisha, Dr Jyothish
+  // and Dr Thasneem got one script a day from the studies, "remove all the other planned content"): no general ideas.
+  const planned = (await loadReadyMentorScripts()).some((item) => (item.account ?? PERSONAL_WORKSPACE.id) === workspace.id && filmsIt(item.mentor));
+  res.json({ niche, label: NICHES.find((n) => n.id === niche)!.label, week: planned ? [] : weeklyIdeas(niche, workspace.id), all: planned ? [] : IDEAS[niche] });
 }));
 app.get('/api/push/key', route(async (_req, res) => { res.json({ publicKey: (await vapidKeys()).publicKey }); }));
 app.post('/api/push/subscribe', route(async (req, res) => {
