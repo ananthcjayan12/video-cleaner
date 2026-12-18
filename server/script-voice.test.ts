@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPromiseCheckPrompt, buildScriptPrompt, DEFAULT_STUDIO_SETTINGS, draftScore, lengthRange, speakerRate, lineStarts, nativeVoice, plannedNumbers, recentVoiceLines, rewriteDrift, rewriteReasons, writeCheckedScript, type PromiseCheck, type StickScript } from './stick-narration.js';
+import { buildPromiseCheckPrompt, buildScriptPrompt, DEFAULT_STUDIO_SETTINGS, draftScore, dropLeadingLabels, spokenLabels, lengthRange, speakerRate, lineStarts, nativeVoice, plannedNumbers, recentVoiceLines, rewriteDrift, rewriteReasons, writeCheckedScript, type PromiseCheck, type StickScript } from './stick-narration.js';
 import { mentorConcept, mentorRulesBlock } from './mentor-rules.js';
 
 // Owner, 2026-12-15: mentor scripts "feel mechanical"; they must sound like a native Malayali (Sharique Samsudheen as the
@@ -130,4 +130,25 @@ test('the checker and the drift guard use the allowed length', () => {
   assert.equal(rewriteDrift(script, script, 20, 'malayalam', 'GUIDE', [], range), '');
   assert.match(rewriteDrift(script, { title: 't', lines: [words(70)] }, 20, 'malayalam', 'GUIDE', [], range), /about 35 s/);
   assert.match(rewriteReasons(verdict({ fits: false }), 20, script, 30), /within 20-30 seconds/);
+});
+
+// Owner, 2026-12-18: "a dentist would never say You asked, Ranked, Tier 1"; and line 1 must give a reason to stay.
+test('a doctor never says a format or series name aloud: the writer is told, and code finds it', () => {
+  assert.match(nativeVoice('doctor'), /NO LABELS IN THE VOICE[\s\S]*"You asked"[\s\S]*reel-ന് താഴെ ഒരാൾ ചോദിച്ചു/);
+  assert.match(buildScriptPrompt({ concept: 'x', settings: DEFAULT_STUDIO_SETTINGS }), /NO LABELS IN THE VOICE[\s\S]*/);
+  const lines = ["Patient says: 'Scaling ചെയ്താൽ പല്ല് ഇളകും.'", 'You asked, നല്ല paste ഏതാന്ന്.', 'Metal crown, C tier.', 'ദാ ഈ AI picture-ൽ മുറിച്ച പല്ല് നോക്കിക്കേ.', 'Ranked-ൽ ഇന്ന് ഞാൻ rank ചെയ്യാം.', 'Kids teeth: രാത്രി പല്ല് കടി.', 'ഒന്ന്, ദാ ഈ label നോക്കിക്കേ.'];
+  assert.deepEqual(spokenLabels(lines, 'Kids teeth').map((item) => item.line), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(spokenLabels(['Crack വന്ന പല്ല് ഏറ്റവും അവസാനം.', 'Strawberry, frank ആയി പറഞ്ഞാൽ.']), []);
+  assert.deepEqual(dropLeadingLabels(lines.slice(0, 2).concat('Ranked: simple ആയതിൽ തുടങ്ങാം.', 'Kids teeth – പല്ല് കടി.'), 'Kids teeth'),
+    ["'Scaling ചെയ്താൽ പല്ല് ഇളകും.'", 'നല്ല paste ഏതാന്ന്.', 'simple ആയതിൽ തുടങ്ങാം.', 'പല്ല് കടി.']);
+});
+
+test('line 1 must give a stranger a reason to stay; a weak opening is sent back and scores worse', () => {
+  assert.match(buildScriptPrompt({ concept: 'x', settings: DEFAULT_STUDIO_SETTINGS }), /LINE 1[\s\S]*4 കാരണമുണ്ട്/);
+  assert.match(buildPromiseCheckPrompt({ title: 't', lines: ['a'] }, 30, '', 'malayalam'), /weak_opening[\s\S]*Ranked/);
+  const ok: PromiseCheck = { promise: 'p', delivered: true, fits: true, missing: '', ruleBreaks: '', breaks: 0, stiff: [], unclear: [] };
+  const weak = { ...ok, weakOpening: 'only a topic and a count' };
+  assert.equal(rewriteReasons(ok, 30, { title: 't', lines: ['a'] }), '');
+  assert.match(rewriteReasons(weak, 30, { title: 't', lines: ['a'] }), /Line 1 gives a stranger no reason to stay \(only a topic and a count\)/);
+  assert.deepEqual(draftScore(weak), [0, 1, 0]);
 });

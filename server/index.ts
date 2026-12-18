@@ -24,7 +24,7 @@ import { mentorCard, type MentorCard } from './mentor-card.js';
 import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
-import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, dropLeadingLabels, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, moodLook, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
@@ -4618,12 +4618,16 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   // Malayali ear (owner, 2026-12-15); up to 2 rewrites, the best draft goes out, and a rewrite never changes the plan
   // (writeCheckedScript). If the promise still falls short, the card says so and the autopilot never makes it by itself.
   const visual = mentorVisualNotes(options.card);
+  // A doctor's script never says a format or series name aloud (owner, 2026-12-18): found in code as well as by the checker.
+  const doctorVoice = studio.niche !== 'business-ai' && !isJithuStudio(ctx.account);
   // Owner, 2026-12-15: understanding first; the planned length may grow by up to 10 s (3 s on a trial testing length).
   const range = lengthRange(seconds, options.concept, speakerRate(studio.scriptLanguage, voice));
-  const check = (draft: StickScript) => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel, file: pendingUsage, task: 'script-check' }, () => checkScriptPromise({ script: draft, seconds, plannedVisual: visual, settings: studio, accountRules: rules, range, textConfig: settings, choice, workDir }))
+  const check = (draft: StickScript) => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel, file: pendingUsage, task: 'script-check' }, () => checkScriptPromise({ script: draft, seconds, plannedVisual: visual, settings: studio, accountRules: rules, range, ...(doctorVoice ? { labels: { series: options.card?.series } } : {}), textConfig: settings, choice, workDir }))
     .catch((error) => { console.error('[mentor] promise check failed:', error instanceof Error ? error.message : error); return null; });
   const checked = await writeCheckedScript({ write, check, seconds, language: studio.scriptLanguage, planned: plannedNumbers(options.concept), range, feedback: options.feedback, previous: options.previous && !options.previous.duo ? options.previous : undefined });
-  const script = checked.script; const verdict = checked.verdict;
+  const verdict = checked.verdict;
+  // Last resort: a label still in front of a line after the rewrites ("Patient says: '…'") is cut off.
+  const script = doctorVoice ? { ...checked.script, lines: dropLeadingLabels(checked.script.lines, options.card?.series) } : checked.script;
   for (const line of checked.log) console.log(`[mentor] "${script.title}": ${line}`);
   const promiseWarning = verdict && !verdict.delivered ? `Promises ${verdict.promise}; missing ${verdict.missing}`.slice(0, 200) : undefined;
   // Still hard to follow after the rewrites (owner, 2026-12-15): it needs a look before it goes out.

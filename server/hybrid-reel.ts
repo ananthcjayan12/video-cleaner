@@ -160,6 +160,7 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
     ].join('\n') : '',
     'RULES:',
     `- REAL PEOPLE AND INSTITUTIONS (always, owner 2026-12-11/12): a real, named person or institution (a doctor the reel features, a clinic, a hospital, a company, their Instagram page or reel) is never SHOWN by an AI picture: no AI photo or screenshot of them, their face, their building or name board, or their profile. A made-up doctor, clinic name or profile in their place is a lie. Places (a town, a district, a street) are fine. On every line that names or is about them: when an own item shows them (see SHOWS / NOTE), show THAT item, again every time they come up; otherwise the broll or split picture on that line shows no people and no names (objects, hands, a generic phone screen, the place) or use a stick beat. Every other picture in the reel stays as usual. Put the person or institution in that beat's "realPerson" ("" on every other beat), and list every real person and institution named in the voice-over (not places) in "realNames", written as in the transcript and also in English letters.${rules.names.length ? ` Real names the creator named: ${rules.names.join(', ')}.` : ''} All AI pictures show anonymous people only, with no names, @handles, profiles, clinic names or sign boards.`,
+    '- NO MADE-UP PEOPLE\'S POSTS (owner, 2026-12-18): never a picture or screenshot of a social media comment, reply, DM, review or profile showing a username, @handle or name, or made-up likes on someone\'s words: it fakes a real person\'s words. A real viewer comment is shown by the app\'s own comment card, so on that line show the topic itself (the tooth, the object, the moment).',
     '- Beats run back to back: each beat starts at its startWordId and lasts until the next beat starts; the last beat runs to the end. The FIRST beat must start at the first word.',
     '- Edit fast, like a top creator reel: change the picture every 1.5-3 s (stick may run up to 6 s); graphics and punch-ins are added later inside each beat. The opening beat must stop the scroll (the stick hook when stick is on, else a strong picture; never the face).',
     '- startWordId must be copied exactly from the transcript.',
@@ -178,6 +179,15 @@ function buildDirectorPrompt(options: { words: Word[]; duration: number; switche
 const spokenIn = (seg: Pick<HybridSegment, 'start' | 'end'>, words: Word[]) => words.filter((word) => word.start >= seg.start - 0.01 && word.start < seg.end).map((word) => word.text).join(' ');
 /** An AI picture beat (B-roll, or the picture of a split face beat). */
 const aiPicture = (seg: HybridSegment) => seg.kind === 'broll' || (seg.kind === 'talking' && seg.mode === 'split');
+/**
+ * A picture prompt that makes up a person's social post (owner, 2026-12-18): Pooja's root canal reel opened on an AI
+ * "Instagram comments" screenshot from "@anu_kottayam" with 48 likes. Any made-up @handle in a picture (a commenter, a
+ * stand-in profile for a real clinic) is someone's invented identity.
+ */
+export function fakeSocialPost(prompt = '') {
+  // Only a person's handle: keyword-comment demos ("many comments saying 'PDF'") and login screens stay allowed.
+  return /(^|[\s'"(\[])@[A-Za-z0-9_.]{3,}/.test(prompt) || /\bcommenter'?s?\s+(name|handle)\b/i.test(prompt);
+}
 /** The real person/clinic a beat is about: the director's own flag, or a protected name in its words or picture prompt. */
 export function realSubject(seg: HybridSegment, words: Word[], names: string[]) {
   if (seg.realPerson) return seg.realPerson;
@@ -215,6 +225,7 @@ export function timeHybridBeats(beats: HybridBeat[], words: Word[], duration: nu
     if (seg.kind === 'talking' && !sw.talking.on || seg.kind === 'broll' && !sw.broll.on || seg.kind === 'stick' && !sw.stick.on) errors.push(`${at}: ${seg.kind} is switched off`);
     // The creator's rules (owner, 2026-12-11/12): checked here, so a plan that ignores them goes back to the director.
     if (aiPicture(seg)) {
+      if (fakeSocialPost(seg.prompt)) errors.push(`${at}: the picture makes up someone's social post (a comment, reply, review, profile or @username): show the topic itself instead (the object, the tooth, the moment); a real comment gets the app's comment card`);
       const who = realSubject(seg, words, rules.names); const item = ownAbout(who, switches.own);
       if (who && item && seg.kind === 'broll') errors.push(`${at}: this line is about ${who}: show ${item.id} (the creator's own ${item.kind} of them) here, not an AI picture`);
       else if (who && mentionsAny(seg.prompt ?? '', [who])) errors.push(`${at}: the picture prompt names ${who}, a real person/institution an AI picture must not show: describe a picture with no people and no names, or use a stick beat`);
@@ -326,6 +337,11 @@ export function enforceCreatorRules(segments: HybridSegment[], words: Word[], sw
   const fixes: string[] = [];
   for (const seg of segments) {
     if (!aiPicture(seg)) continue;
+    if (fakeSocialPost(seg.prompt)) { // still there after the repair passes: a plain photo of what the line is about
+      seg.prompt = `A realistic photo that shows what these words are about, with no phone or app screen, no comments, no names and no usernames: "${spokenIn(seg, words).slice(0, 300)}"`;
+      seg.look = 'photo'; delete seg.file;
+      fixes.push(`${seg.id}: a photo of the topic instead of a made-up social post`);
+    }
     const who = realSubject(seg, words, rules.names); if (!who) continue;
     const item = ownAbout(who, switches.own); const len = seg.end - seg.start;
     const fits = item && (item.kind === 'image' ? len <= 4.1 : len <= 6.6 && len <= (item.seconds ?? 0) + 0.5);
@@ -370,8 +386,8 @@ export async function planHybridReel(options: {
   }
   if (!last || !last.segments.length) throw new Error('The director returned no plan.');
   const fixes = enforceCreatorRules(last.segments, options.words, options.switches, last.rules);
-  if (fixes.length) options.onLine?.(`real people kept off AI pictures: ${fixes.slice(0, 4).join('; ')}${fixes.length > 4 ? ` (+${fixes.length - 4} more)` : ''}`);
-  const left = last.errors.filter((error) => !/an AI picture must not show|not an AI picture/.test(error));
+  if (fixes.length) options.onLine?.(`creator rules kept in the pictures: ${fixes.slice(0, 4).join('; ')}${fixes.length > 4 ? ` (+${fixes.length - 4} more)` : ''}`);
+  const left = last.errors.filter((error) => !/an AI picture must not show|not an AI picture|made-up social post|makes up someone's social post/.test(error));
   if (left.length) options.onLine?.(`director: kept the plan with ${left.length} small problems: ${left.slice(0, 3).join('; ')}`);
   const sticks = last.segments.some((seg) => seg.kind === 'stick');
   const plan: HybridPlan = { beats: last.beats, segments: last.segments, stickBrief: options.switches.stick.on || sticks ? last.stickBrief : undefined,

@@ -97,14 +97,15 @@ export function mentorConcept(reel: MentorReel): string {
   const line = (label: string, value?: string) => (value?.trim() ? `${label}: ${value.trim()}` : '');
   return [
     'A reel from this week\'s plan by the account\'s growth mentor (built from its Instagram insights).',
-    line('Topic', reel.topic), line('Opening line to start with (keep its idea and number; polish the words)', reel.hook),
-    line('Format', reel.format), line('Series it belongs to (keep the series\' recognisable opening)', reel.series), line('Structure', reel.structure),
+    line('Topic', reel.topic), line('Opening line to start with (keep its idea and number; polish the words; a format label in it such as "Ranked", "You asked" or "Patient says" is dropped, never said)', reel.hook),
+    line('Format', reel.format), // Owner, 2026-12-18: "keep the series' opening" made Pooja say "Ranked", "You asked", "Patient says" aloud.
+    line('Series it belongs to (it sets the reel\'s shape, title and on-screen label; the series name is never said aloud, the shape is what viewers recognise)', reel.series), line('Structure', reel.structure),
     line('First frame (what is on screen in second one)', reel.first_frame), line('On-screen text over the first frame', reel.on_screen_text),
     /\b(chart|diagram|list|table|card|grid|infographic|labels?)\b/i.test(`${reel.structure ?? ''} ${reel.format ?? ''}`) ? 'The structure names a chart, list or diagram: that picture will be made and kept on screen, so the words point at it ("ഈ chart-ൽ…") and it may carry part of the answer; the script still delivers everything line 1 promises.' : '',
     reel.trial ? 'It goes out as a trial reel (shown to non-followers first), so it must work for people who do not know the account.' : '',
     line('This trial tests', reel.test),
     // Owner, 2026-12-15: a real comment is shown as a reply card in the first seconds; the words answer it, never reword it.
-    reel.comment?.trim() ? `A REAL VIEWER COMMENT this reel answers (shown on screen as an Instagram reply card in the first 3 seconds, exactly as written): "${reel.comment.trim()}". Line 1 reacts to it ("You asked…" in your own words); never quote it differently, never name or describe who wrote it.` : '',
+    reel.comment?.trim() ? `A REAL VIEWER COMMENT this reel answers (shown on screen as an Instagram reply card in the first 3 seconds, exactly as written): "${reel.comment.trim()}". Line 1 reacts to it the way the creator would really say it (a doctor: "reel-ന് താഴെ ഒരാൾ ചോദിച്ചു…", never the label "You asked"); never quote it differently, never name or describe who wrote it.` : '',
     // Owner, 2026-12-15: understanding first; the planned length may stretch (lengthRange in stick-narration.ts).
     reel.seconds ? `Planned length: about ${reel.seconds} seconds. Aim for it; understanding comes first, so it may run a little longer when the promise needs it (the exact limit is given below).` : '',
     line('It should improve', reel.metric), line('Why this reel', reel.why),

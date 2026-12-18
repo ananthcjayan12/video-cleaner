@@ -22,8 +22,8 @@
   },
   "demo": {
    "label": "Tier list",
-   "detail": "Rank 3–5 options C → S with a picture of each (the crowns reel's format).",
-   "scriptHint": "Tier list like the crowns reel: rank 3 to 5 options from C to S tier, each with one real plus and one downside the viewer can see or feel, then a twist (the top tier isn't right for everyone) and how the doctor actually decides."
+   "detail": "Compare 3–5 options in the order she would pick them, with a picture of each; the order can show on screen (the crowns reel's format).",
+   "scriptHint": "Like the crowns reel: compare 3 to 5 options from the one she would pick last to the one she would pick first, each with one real plus and one downside the viewer can see or feel, then a twist (her favourite isn't right for everyone) and how she actually decides. The order can show on screen, but she talks the way a dentist explains options in the chair: never \"rank\", \"ranked\", \"tier\" or \"S tier\" out loud."
   },
   "photo": {
    "label": "Clinic photo story",
@@ -80,7 +80,7 @@
   "The topic is a treatment the viewer has had or will need; line 1 speaks to that person or a moment they lived.",
   "Talk as Dr Pooja, first person, to patients and families; warm, honest, a little playful.",
   "Give at least one thing the viewer can see or feel in their own mouth.",
-  "Rank or compare honestly: one real plus and one real downside for each option, then how she actually decides (tooth, bite, age, health, budget).",
+  "Compare honestly: one real plus and one real downside for each option, then how she actually decides (tooth, bite, age, health, budget).",
   "No guarantees, \"best clinic\", offers, prices as offers or criticising other dentists; say \"it depends, get it checked\" where true.",
   "End with save, plus send it to someone who has had or needs this treatment."
  ],

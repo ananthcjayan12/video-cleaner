@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enforceCreatorRules, hybridSwitchesFrom, NO_PEOPLE_HERE, ownAbout, timeHybridBeats, type HybridBeat, type OwnMedia } from './hybrid-reel.js';
+import { enforceCreatorRules, fakeSocialPost, hybridSwitchesFrom, NO_PEOPLE_HERE, ownAbout, timeHybridBeats, type HybridBeat, type OwnMedia } from './hybrid-reel.js';
 
 // Doctor Files (owner, 2026-12-11/12): the voice-over names a real clinic; the creator uploaded its profile screenshot M1.
 const text = ['Vaduvanchal', 'dental', 'care', 'had', 'only', '1047', 'followers', 'in', 'Wayanad', 'but', 'one', 'reel', 'got', '34', 'lakh', 'views', 'and', 'the', 'secret', 'was'];
@@ -54,4 +54,21 @@ test('after the director, code keeps real people off AI pictures and leaves the 
   enforceCreatorRules(bare, words, { ...sw, own: [] }, clinic);
   assert.equal(bare[0].kind, 'broll'); assert.ok(bare[0].prompt?.includes(NO_PEOPLE_HERE));
   assert.ok(!bare[1].prompt?.includes(NO_PEOPLE_HERE));
+});
+
+// Owner, 2026-12-18: Pooja's root canal reel opened on an AI "Instagram comments" screenshot from a made-up "@anu_kottayam".
+test('a picture that makes up someone\'s @handle goes back to the director, and code replaces it if it stays', () => {
+  const fake = "Real-looking screenshot of the latest Instagram comments sheet. One comment from anonymous user '@anu_kottayam' with a plain grey avatar.";
+  assert.ok(fakeSocialPost(fake));
+  assert.ok(fakeSocialPost('a phone showing the profile of a made-up clinic @smile.clinic'));
+  // Keyword-comment demos, login screens, stats, emails and door handles stay allowed.
+  for (const fine of ["Instagram comments sheet with many comments saying 'PDF'", "Instagram login screen, username field filled 'kochi_silks_official'", 'Reel insights: 12 comments, 40 shares', 'an email to clinic@example.com', 'a hand on the door handle'])
+    assert.ok(!fakeSocialPost(fine), fine);
+  const { segments, errors } = timeHybridBeats([pic('w0', fake, { look: 'screenshot' }), pic('w4'), pic('w8'), pic('w12'), pic('w16')], words, 10, { ...sw, own: [] });
+  assert.ok(errors.some((e) => /makes up someone's social post/.test(e)), errors.join('\n'));
+  const fixes = enforceCreatorRules(segments, words, { ...sw, own: [] }, { names: [] });
+  assert.equal(fixes.length, 1, fixes.join('\n'));
+  assert.equal(segments[0].look, 'photo'); assert.ok(!segments[0].prompt?.includes('@'));
+  assert.match(segments[0].prompt ?? '', /no comments, no names and no usernames/);
+  assert.equal(segments[1].prompt, 'a happy patient');
 });

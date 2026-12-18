@@ -347,6 +347,12 @@ export const CLARITY = [
   '8. GRANDMOTHER TEST: a 60-year-old in Kerala hearing it once on the phone speaker understands every line and could tell a neighbour what it said.',
 ].join('\n');
 
+/**
+ * Line 1 (owner, 2026-12-18): Pooja's views follow the share of viewers still there at 3 s (70% held: 18,400 views;
+ * 17%: stuck at 131). "തണുത്ത വെള്ളത്തിൽ പല്ല് പുളിക്കാൻ 4 കാരണമുണ്ട്. Ranked." gave nobody a reason to stay.
+ */
+export const OPENING_LINE = 'LINE 1 (the first 3 seconds decide whether anyone stays): give the viewer a reason to stay: a belief it overturns, a mistake they are making, what it costs them, or a surprising answer, about a moment from their own life. A topic plus a count ("X-ന് 4 കാരണമുണ്ട്", "N things about X") is not enough on its own; the count can follow in line 2.';
+
 export function nativeVoice(kind: 'business' | 'consultant' | 'doctor') {
   return [
     'NATIVE MALAYALI VOICE (how the best Malayalam explainers talk on camera; copy the habits, never anyone\'s sentences):',
@@ -360,6 +366,10 @@ export function nativeVoice(kind: 'business' | 'consultant' | 'doctor') {
     '8. Rough numbers the Malayali way ("ഒരു 20% ഒക്കെ"). The ending may call back to the opening detail, then the send line.',
     '9. FRESH EVERY TIME: every quoted phrase in these instructions and in the account\'s rules shows a KIND of line; write your own words for this reel, and never reuse an opening, turn or send line from the account\'s recent reels (listed below when known).',
     'Never: YouTube-style intros or outros ("Let\'s start", "video മുഴുവൻ കാണണം", "എന്റെ കൂടെ നിൽക്കൂ"), greetings, recaps.',
+    // Owner, 2026-12-18: "You asked", "Ranked", "Tier 1" in Pooja's scripts; no dentist ever talks like that.
+    kind === 'doctor'
+      ? '10. NO LABELS IN THE VOICE: a format, series or segment name ("Ranked", "You asked", "Patient says", "Tier 1", "S tier", "Part 2", the series name) and how a picture was made ("AI picture") go on screen and in the title, never in the voice. Say it the way a doctor really talks in the chair: a patient\'s words are just quoted ("\'Doctor, ഇതിന് filling വേണം.\' ഒരുപാട് പേര് എന്നോട് പറയുന്നതാ."), a viewer\'s question is "reel-ന് താഴെ ഒരാൾ ചോദിച്ചു…", a ranking is the order she would choose them in ("ഇതാണ് ഞാൻ ഏറ്റവും അവസാനം പറയുന്നത്…", "എനിക്ക് ഏറ്റവും ഇഷ്ടം ഇതാണ്, കാരണം…"), and a picture is named by what it shows ("ദാ ഈ മുറിച്ച പല്ല് നോക്കിക്കേ").'
+      : '10. NO LABELS IN THE VOICE: a format, series or segment name ("Ranked", "You asked", "Part 2", the series name) and how a picture was made go on screen and in the title, never in the voice; say it the way a person really talks.',
     kind === 'business' ? 'English carries the punch and the turns ("But wait", "In fact", "Seriously,"); Malayalam carries the story.'
       : kind === 'consultant' ? 'English carries the punch and the turns ("But wait", "In fact"); Malayalam carries the story. He talks to the clinic owner ("Doctor, …") like their sharp, cheeky consultant.'
         : 'A doctor talking to patients and parents: warm and reassuring first, then the "പക്ഷേ" ("ചെറിയ അളവിൽ ആണെങ്കിൽ വലിയ കുഴപ്പമില്ല. പക്ഷേ…"). English only for words Malayalis say in English (medical words, everyday English) and the odd short punch. NO questions anywhere in a doctor\'s reel: reactions are short statements ("മിക്കപ്പോഴും അല്ല.", "അവിടെയാ കളി.").',
@@ -381,7 +391,36 @@ const CLINIC_SPOKEN = [
  */
 export function draftScore(verdict: PromiseCheck | null): number[] {
   if (!verdict) return [99, 99, 99];
-  return [(verdict.delivered ? 0 : 1) + verdict.unclear.length, verdict.breaks, verdict.stiff.length];
+  return [(verdict.delivered ? 0 : 1) + verdict.unclear.length, verdict.breaks + (verdict.weakOpening ? 1 : 0), verdict.stiff.length];
+}
+
+/**
+ * Format and series names said aloud (owner, 2026-12-18: Pooja said "You asked", "Ranked", "Tier 1"; "a dentist would
+ * never say that") and naming how a picture was made ("ദാ ഈ AI picture-ൽ"). Checked in code for doctors' scripts, so a
+ * checker that lets one through still sends it back for a rewrite.
+ */
+const SPOKEN_LABELS: Array<[RegExp, string]> = [
+  [/\brank(ed|ing|s)?\b/i, '"rank" said aloud'],
+  [/\btiers?\b/i, '"tier" said aloud'],
+  [/\byou\s+asked\b/i, '"You asked" said aloud'],
+  [/\bpatients?\s+says?\b/i, '"Patient says" said aloud'],
+  [/\b(episode|ep\.?\s*\d+|part\s*\d+)\b/i, 'an episode or part number said aloud'],
+  [/\bAI[\s-]*(picture|photo|image|chart|video|drawing|render)/i, 'says the picture is AI-made'],
+];
+export function spokenLabels(lines: string[], series = ''): StiffLine[] {
+  const name = series.trim().toLowerCase();
+  return lines.flatMap((line, i) => {
+    const hits = SPOKEN_LABELS.filter(([pattern]) => pattern.test(line)).map(([, why]) => why);
+    if (name.length >= 4 && line.toLowerCase().includes(name)) hits.push(`the series name "${series.trim()}" said aloud`);
+    return hits.length ? [{ line: i + 1, why: `${hits.join(', ')}; a doctor never says that to a patient` }] : [];
+  });
+}
+/** Last resort after the rewrites: a label in front of a line ("Patient says: '…'", "Ranked: …", "You asked, …") is cut off. */
+export function dropLeadingLabels(lines: string[], series = ''): string[] {
+  const names = ['ranked', 'you asked', 'patient says', 'patients say', series.trim()].filter((name) => name.length >= 4)
+    .map((name) => name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'));
+  const lead = new RegExp(`^\\s*(${names.join('|')})\\s*[:,\u2013\u2014-]\\s*`, 'i');
+  return lines.map((line) => line.replace(lead, '').trim()).filter(Boolean);
 }
 export const betterScore = (a: number[], b: number[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
 /** Lines a first-time viewer still gets lost at, after the rewrites, before the autopilot holds the reel for a look. */
@@ -405,7 +444,7 @@ export async function writeCheckedScript(options: { write: (feedback?: string, p
     const reasons = rewriteReasons(verdict, options.seconds, best, options.range?.max);
     if (!reasons) break;
     log.push(`rewrite ${round + 1}: ${reasons.replace(/\s+/g, ' ').slice(0, 500)}`);
-    const candidate = await options.write(`${reasons}\nFix exactly these, and do not make any other line less clear, less natural or off-plan. Keep everything else: the same opening idea and its numbers, the same count and points in the same order, the same ending and send line target, a length within the allowed seconds.`, best);
+    const candidate = await options.write(`${reasons}\nFix exactly these, and do not make any other line less clear, less natural or off-plan. Keep everything else: ${verdict.weakOpening ? 'the same topic and its numbers (only line 1 gets a new reason to stay)' : 'the same opening idea and its numbers'}, the same count and points in the same order, the same ending and send line target, a length within the allowed seconds.`, best);
     const next = await options.check(candidate);
     const drift = verdict.delivered ? rewriteDrift(best, candidate, options.seconds, options.language, FREEBIE_KEYWORD, options.planned, options.range) : '';
     if (drift) { log.push(`rewrite ${round + 1} not used: ${drift}`); continue; }
@@ -498,6 +537,7 @@ export function buildScriptPrompt(input: { concept: string; settings: StickStudi
     `TIME PLAN (do this before writing): about 6-8 seconds to set the scene, then the points, then 3-4 seconds to end. Work out the seconds each point gets. Each point is one complete thought: what it is AND why it matters to the viewer. If the planned count still leaves under about 5 seconds a point at ${range.max} seconds, keep the count: the full list is on screen, the voice explains the most important points fully and names the rest together in one plain line that points at the screen.`,
     language,
     CLARITY,
+    OPENING_LINE,
     nativeVoice(voiceKind),
     speaker ? `HOW THIS SPEAKER REALLY TALKS (from their own recordings; sound like this person, use their habits and words, never copy whole sentences):\n${speaker.slice(0, 2500)}` : '',
     recent.length ? `THIS ACCOUNT'S RECENT REELS ALREADY SAID THESE (do not reuse these openings, turns or send lines, or their wording; find a new way):\n- ${recent.join('\n- ')}` : '',
@@ -568,10 +608,12 @@ export type PromiseCheck = { promise: string; delivered: boolean; fits: boolean;
   /** Lines a native Malayali would not say like that: bookish, translated, or read like a list item. */
   stiff: StiffLine[];
   /** Lines a first-time listener would not follow: missing context, an unexplained word, a jump, a fragment (owner, 2026-12-15). */
-  unclear: StiffLine[] };
+  unclear: StiffLine[];
+  /** Line 1 gives no reason to stay (a topic plus a count), with why (owner, 2026-12-18); empty or absent when it is fine. */
+  weakOpening?: string };
 const PROMISE_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['promise', 'delivered', 'fits', 'missing', 'rule_breaks', 'stiff_lines', 'unclear_lines'],
-  properties: { promise: { type: 'string' }, delivered: { type: 'boolean' }, fits: { type: 'boolean' }, missing: { type: 'string' }, rule_breaks: { type: 'array', items: { type: 'string' } },
+  type: 'object', additionalProperties: false, required: ['promise', 'delivered', 'fits', 'missing', 'rule_breaks', 'stiff_lines', 'unclear_lines', 'weak_opening'],
+  properties: { promise: { type: 'string' }, weak_opening: { type: 'string' }, delivered: { type: 'boolean' }, fits: { type: 'boolean' }, missing: { type: 'string' }, rule_breaks: { type: 'array', items: { type: 'string' } },
     stiff_lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['line', 'why'], properties: { line: { type: 'integer' }, why: { type: 'string' } } } },
     unclear_lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['line', 'why'], properties: { line: { type: 'integer' }, why: { type: 'string' } } } } },
 };
@@ -593,19 +635,29 @@ export function buildPromiseCheckPrompt(script: StickScript, seconds: number, pl
     'Answer in JSON: promise = what line 1 promises the viewer, in a few English words; delivered = true only if a viewer who watches to the end gets ALL of it (every item counted, in the words or on a planned picture the words point at); fits = true if the spoken length is within the allowed seconds; missing = what is promised but not delivered, in a few English words (empty when delivered);',
     'rule_breaks = one entry per approved rule the script breaks, saying where, in a few English words (empty list when it follows them all; only clear breaks, not a fraction of a second within the estimate, and not a later timing within the allowed 3 seconds; a quoted example phrase in a rule is only an example, other words that do the same job follow the rule);',
     'unclear_lines = listen ONCE as a first-time viewer who knows nothing about the topic and is not looking at the screen: the lines where they would get lost: what the reel is about or whose words a quote are is not clear by line 2, a word or term not explained, "ഇത് / അത്" with nothing named before it, a fragment, a jump with no link to the topic or the point before, something only the screen explains, a point with no "what it means for me", or a point rushed so fast it is only named, not understood. Line number and why in a few English words. Empty when a first-time listener follows every line.',
-    'stiff_lines = the lines a native Kerala Malayali would not say like that out loud: bookish or written Malayalam, translated-from-English word order, a point read out like a label ("ഒന്ന്:", "Plus:"), or a stock phrase; line number and why in a few English words. Empty when every line sounds like a real person talking. Only lines that clearly need it.',
+    'weak_opening = listen to line 1 (and line 2) as a stranger scrolling past: if they give no reason to stay (no belief overturned, no mistake the viewer is making, no cost to them, no surprising answer; only a topic plus a count such as "X-ന് 4 കാരണമുണ്ട്", or a format name like "Ranked"), say why in a few English words; empty when line 1 gives a real reason to stay.',
+    'stiff_lines = the lines a native Kerala Malayali would not say like that out loud: bookish or written Malayalam, translated-from-English word order, a point read out like a label ("ഒന്ന്:", "Plus:"), a format or series name said aloud ("Ranked", "You asked", "Patient says", "Tier 1", "S tier"), naming how a picture was made ("AI picture"), or a stock phrase; line number and why in a few English words. Empty when every line sounds like a real person talking. Only lines that clearly need it.',
   ].filter(Boolean).join('\n\n');
 }
 /** Does the script deliver what its first line promises, follow the account's rules, and sound spoken? (owner, 2026-12-14 / 12-15) */
 export async function checkScriptPromise(options: { script: StickScript; seconds: number; plannedVisual?: string; settings: StickStudioSettings; accountRules?: string[]; range?: LengthRange;
+  /** A doctor's script: format and series names said aloud are also found in code (spokenLabels), with the reel's series. */
+  labels?: { series?: string };
   textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; signal?: AbortSignal }): Promise<PromiseCheck> {
   const raw = await generateStructuredText({ config: options.textConfig, choice: options.choice, workDir: options.workDir, schema: PROMISE_SCHEMA, outputName: 'script-promise', signal: options.signal,
-    prompt: buildPromiseCheckPrompt(options.script, options.seconds, options.plannedVisual ?? '', options.settings.scriptLanguage, options.accountRules, options.range) }) as Partial<{ promise: string; delivered: boolean; fits: boolean; missing: string; rule_breaks: string[] | string; stiff_lines: StiffLine[]; unclear_lines: StiffLine[] }>;
+    prompt: buildPromiseCheckPrompt(options.script, options.seconds, options.plannedVisual ?? '', options.settings.scriptLanguage, options.accountRules, options.range) }) as Partial<{ promise: string; delivered: boolean; fits: boolean; missing: string; rule_breaks: string[] | string; stiff_lines: StiffLine[]; unclear_lines: StiffLine[]; weak_opening: string }>;
   const breaks = (Array.isArray(raw.rule_breaks) ? raw.rule_breaks : raw.rule_breaks ? [raw.rule_breaks] : []).map((item) => String(item).trim()).filter(Boolean).slice(0, 10);
   const lines = (list: unknown) => (Array.isArray(list) ? list as StiffLine[] : []).map((item) => ({ line: Math.round(Number(item?.line)), why: String(item?.why ?? '').slice(0, 160) }))
     .filter((item) => item.line >= 1 && item.line <= options.script.lines.length).slice(0, 12);
+  const stiff = lines(raw.stiff_lines);
+  for (const label of options.labels ? spokenLabels(options.script.lines, options.labels.series) : []) {
+    const seen = stiff.find((item) => item.line === label.line);
+    if (seen) seen.why = `${seen.why}; ${label.why}`.slice(0, 200); else stiff.push(label);
+  }
+  stiff.sort((a, b) => a.line - b.line);
+  const weakOpening = String(raw.weak_opening ?? '').trim().slice(0, 200);
   return { promise: String(raw.promise ?? '').slice(0, 200), delivered: raw.delivered !== false, fits: raw.fits !== false, missing: String(raw.missing ?? '').slice(0, 200),
-    ruleBreaks: breaks.join('; ').slice(0, 600), breaks: breaks.length, stiff: lines(raw.stiff_lines), unclear: lines(raw.unclear_lines) };
+    ruleBreaks: breaks.join('; ').slice(0, 600), breaks: breaks.length, stiff, unclear: lines(raw.unclear_lines), ...(weakOpening ? { weakOpening } : {}) };
 }
 /** What the one rewrite is asked to fix: the promise, the length, the account's rules and the stiff lines. Empty: nothing to fix. */
 export function rewriteReasons(verdict: PromiseCheck, seconds: number, script: StickScript, max = seconds) {
@@ -614,6 +666,7 @@ export function rewriteReasons(verdict: PromiseCheck, seconds: number, script: S
   if (!verdict.delivered) parts.push(`The first line promises "${verdict.promise}". This is promised but not delivered: ${verdict.missing}. Deliver everything line 1 promises within ${within}; if it cannot fit, promise less.`);
   if (!verdict.fits) parts.push(`It is not within ${within}; make it fit.`);
   if (verdict.ruleBreaks) parts.push(`It breaks the account's approved rules: ${verdict.ruleBreaks}. Follow every rule.`);
+  if (verdict.weakOpening) parts.push(`Line 1 gives a stranger no reason to stay (${verdict.weakOpening}): open on a belief it overturns, a mistake the viewer is making, what it costs them or a surprising answer, keeping the same topic, count and points; the count may follow in line 2.`);
   if (verdict.unclear.length) parts.push(`A first-time viewer, listening once without the screen, gets lost at these lines; make them clear and connected (complete sentences, the context said, every term explained, each point linked to the topic and to what it means for the viewer), using up to ${max} seconds if that is what it takes and dropping side facts, never a planned point: ${verdict.unclear.map((item) => `line ${item.line} "${script.lines[item.line - 1]}" (${item.why})`).join('; ')}.`);
   if (verdict.stiff.length) parts.push(`These lines do not sound like a native Malayali talking; say them the way a person really would (keep what they say): ${verdict.stiff.map((item) => `line ${item.line} "${script.lines[item.line - 1]}" (${item.why})`).join('; ')}.`);
   return parts.join('\n');
