@@ -11,6 +11,10 @@ export type MentorCard = {
   time?: string;
   /** Where it was planned before auto posting was paused and it moved along the queue ("YYYY-MM-DD HH:MM"). */
   movedFrom?: string;
+  /** R7 (2026-12-18): moved once already because it missed its time; missing again sends it to Needs you. */
+  missedOnce?: boolean;
+  /** R7: missed its time twice (auto posting paused): it waits in Needs you (pick a time or skip), never posted by itself. */
+  missedAt?: string;
   /** The owner put it at this slot: it keeps it and a reel already there moves on (mentor-autopilot.ts queueOrder). */
   placedAt?: string;
   /** She films it herself on her phone (mentor-week.ts): never made by the autopilot; she uploads her video. */

@@ -151,7 +151,8 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
     {makeOpen && <MakeSheet aboveTabs={!stepPage} faceAccount={faceAccount} stick={stick} plan={plan} disabled={disabled} onClose={() => setMakeOpen(false)}
       onUpload={onUpload} onUploadWithClips={onUploadWithClips} onNarration={onNarration} />}
     {accountOpen && <AccountSheet me={me} current={account} onPick={(id) => { choose(id); setAccountOpen(false); }} onClose={() => setAccountOpen(false)} />}
-    {filmItem && <FilmSheet item={filmItem} now={week.now} onClose={() => setFilmItem(null)} onRecord={() => film('record')} onUpload={() => film('upload')} />}
+    {filmItem && <FilmSheet item={filmItem} now={week.now} onClose={() => setFilmItem(null)} onRecord={() => film('record')} onUpload={() => film('upload')}
+      onSkip={owner && filmItem.stage === 'needs' ? () => { const id = filmItem.id; setFilmItem(null); void api.mentorSkip(id).then(() => { onToast('Skipped'); void week.reload(); }, (err) => onToast(errorText(err))); } : undefined} />}
     {readyItem && <ReadySheet item={readyItem} slots={week.data?.slots ?? []} now={week.now} onClose={() => setReadyItem(null)} onToast={onToast}
       onDone={() => { setReadyItem(null); void week.reload(); }} />}
     {toast && <Toast text={toast} className={stepPage ? 'is-above-bar' : undefined} />}

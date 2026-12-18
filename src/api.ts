@@ -467,6 +467,7 @@ export const api = {
   mentorPostNow: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/post-now`, { method: 'POST' }),
   mentorMove: (id: string, day: string, time: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ day, time }) }),
   /** Owner: a reel made with old rules is written and made again with the current rules (the earlier one stays if it fails). */
+  mentorSkip: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/skip`, { method: 'POST' }),
   mentorRemake: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/remake`, { method: 'POST' }),
   mentorKeep: (id: string, keep: boolean) => request<{ ok: true; kept: boolean }>(`/api/mentor-queue/${encodeURIComponent(id)}/keep`, { method: 'POST', body: JSON.stringify({ keep }) }),
   social: (workspace?: string) => request<SocialDashboard>(`/api/social${workspace ? `?${new URLSearchParams({ workspace })}` : ''}`),

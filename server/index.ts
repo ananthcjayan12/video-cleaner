@@ -4971,15 +4971,16 @@ async function postingQueue(scripts: Awaited<ReturnType<typeof loadReadyMentorSc
     const film = waitingForFilm(item, record);
     if (record && record.state !== 'notified' && !film) continue;
     if (film && filmOverdue(item.mentor, new Date())) continue; // not filmed 2 days after its time: waits in "Needs you"
-    queue.push({ id: item.id, account, title: item.title, day: item.mentor.day, time: item.mentor.time, held: false, ...(film ? { film } : {}), placedAt: item.mentor.placedAt, movedFrom: item.mentor.movedFrom });
+    if (item.mentor.missedAt) continue; // missed its time twice: waits in "Needs you" (R7)
+    queue.push({ id: item.id, account, title: item.title, day: item.mentor.day, time: item.mentor.time, held: false, ...(film ? { film } : {}), placedAt: item.mentor.placedAt, movedFrom: item.mentor.movedFrom, ...(item.mentor.missedOnce ? { missedOnce: true } : {}) });
   }
   for (const record of records.values()) {
     // approved by a person (voice only, or being made): it keeps its slot in the queue like a made reel
     const approved = Boolean(record.approved) && (record.state === 'approved' || record.state === 'making');
-    if ((record.state !== 'held' && !approved) || record.kept) continue; // kept: "Don't post it by itself", it does not move
+    if ((record.state !== 'held' && !approved) || record.kept || record.missedAt) continue; // kept: "Don't post it by itself", it does not move; missed twice: Needs you
     const post = record.projectId ? projects.get(record.projectId)?.instagramPost : undefined;
     if (post && !['failed', 'draft', 'cancelled'].includes(post.status)) { await saveAutopilot({ ...record, state: 'posted' }); records.set(record.id, { ...record, state: 'posted' }); continue; } // the owner posted it
-    queue.push({ id: record.id, account: record.account, title: record.title, day: record.day, time: record.time, held: true, placedAt: record.placedAt, movedFrom: record.movedFrom });
+    queue.push({ id: record.id, account: record.account, title: record.title, day: record.day, time: record.time, held: true, placedAt: record.placedAt, movedFrom: record.movedFrom, ...(record.missedOnce ? { missedOnce: true } : {}) });
   }
   return queue.sort((a, b) => (postMoment(a)?.getTime() ?? 0) - (postMoment(b)?.getTime() ?? 0) || queueOrder(a, b));
 }
@@ -4991,11 +4992,20 @@ async function requeueAll(queue: QueueEntry[], scripts: Awaited<ReturnType<typeo
     const moves = requeue(entries, await postingTimes(account), now, paused); if (!moves.length) continue;
     for (const move of moves) {
       const entry = entries.find((e) => e.id === move.id)!;
-      if (entry.held) { const record = records.get(move.id)!; const next = { ...record, movedFrom: record.movedFrom ?? `${record.day} ${record.time}`, day: move.day, time: move.time }; await saveAutopilot(next); records.set(move.id, next); }
+      // R7: missed a second time: it stays, waits in Needs you, and the owner hears once
+      const mark = move.needs ? { missedAt: now.toISOString() } : move.missed && !entry.film ? { missedOnce: true } : {};
+      if (move.needs) {
+        if (entry.held) { const record = records.get(move.id)!; const next = { ...record, ...mark }; await saveAutopilot(next); records.set(move.id, next); }
+        else { const item = await readMentorScript(move.id); if (!item) continue; item.mentor = { ...item.mentor, ...mark }; await writeMentorScript(item); const listed = scripts.find((x) => x.id === move.id); if (listed) listed.mentor = item.mentor; }
+        console.log(`[autopilot] queue ${account}: "${entry.title}" missed its time again; waits in Needs you`);
+        void notify(account, { title: 'A reel missed its time twice', body: `${entry.title}: auto posting is paused. Pick a time for it or skip it.`.slice(0, 180), url: '/#home', tag: `autopilot-${move.id}` }, 'owner');
+        continue;
+      }
+      if (entry.held) { const record = records.get(move.id)!; const next = { ...record, ...mark, movedFrom: record.movedFrom ?? `${record.day} ${record.time}`, day: move.day, time: move.time }; await saveAutopilot(next); records.set(move.id, next); }
       else {
         const item = await readMentorScript(move.id); // read again: a rewrite may have landed since this tick read it
         if (!item) continue; // the mentor replaced it meanwhile
-        item.mentor = { ...item.mentor, movedFrom: item.mentor.movedFrom ?? `${item.mentor.day} ${item.mentor.time ?? DEFAULT_POST_TIME}`, day: move.day, time: move.time };
+        item.mentor = { ...item.mentor, ...mark, movedFrom: item.mentor.movedFrom ?? `${item.mentor.day} ${item.mentor.time ?? DEFAULT_POST_TIME}`, day: move.day, time: move.time };
         await writeMentorScript(item); const listed = scripts.find((s) => s.id === move.id); if (listed) listed.mentor = item.mentor;
         if (records.get(move.id)?.state === 'notified') { await fs.rm(autopilotFile(move.id), { force: true }); records.delete(move.id); } // notified again at the new slot
       }
@@ -5003,16 +5013,16 @@ async function requeueAll(queue: QueueEntry[], scripts: Awaited<ReturnType<typeo
       console.log(`[autopilot] queue ${account}: "${entry.title}" -> ${move.day} ${move.time}${move.missed ? ' (missed)' : ''}`);
     }
     // A reel she films herself that missed its time: tell her where it went.
-    for (const move of moves.filter((m) => m.missed && entries.find((e) => e.id === m.id)?.film)) {
+    for (const move of moves.filter((m) => m.missed && !m.needs && entries.find((e) => e.id === m.id)?.film)) {
       const entry = entries.find((e) => e.id === move.id)!; const at = postMoment(move)!;
       void notify(account, { ...filmAlertText('missed', entry.title, at, now), url: `/?film=${encodeURIComponent(move.id)}#home`, tag: `film-${move.id}` });
     }
-    const missed = moves.filter((m) => m.missed && !entries.find((e) => e.id === m.id)?.film);
+    const missed = moves.filter((m) => m.missed && !m.needs && !entries.find((e) => e.id === m.id)?.film);
     if (missed.length) {
       const first = entries.find((e) => e.id === missed[0].id)!; const today = indiaSlot(now).day;
       const tomorrow = indiaSlot(new Date(now.getTime() + 86400_000)).day;
       const when = `${clockLabel(missed[0].time)} ${missed[0].day === today ? 'today' : missed[0].day === tomorrow ? 'tomorrow' : `on ${new Date(`${missed[0].day}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' })}`}`;
-      const others = moves.filter((m) => !entries.find((e) => e.id === m.id)?.film).length - 1;
+      const others = moves.filter((m) => !m.needs && !entries.find((e) => e.id === m.id)?.film).length - 1;
       void notify(account, { title: 'Auto posting is paused', body: `${first.title}: moved to ${when}${others ? `; ${others} more reel${others === 1 ? '' : 's'} moved one slot on` : ''}.`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopost-queue-${account}` }, 'owner');
     }
   }
@@ -5047,9 +5057,20 @@ async function nextSlots(account: string, count: number) {
   for (let i = 0; i < count; i++) { const at = nextSlot(after, times); out.push(indiaSlot(at)); after = at; }
   return out;
 }
-app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
+app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => { res.json(await mentorWeek(ctx.workspace.id, isAdmin(res))); }));
+/** R2 (2026-12-18): the Mentor app reads each planned reel's real status from here (one truth: PractiReel), instead of
+ *  keeping its own. Every reel of the account's mentor week, by its script id, with its stage, slot and problem. */
+app.post('/api/mentor/status', route(async (req, res) => {
+  const account = String(req.body?.account ?? ''); if (!(await workspaceFor(account).catch(() => undefined))) return void res.status(404).json({ error: `No PractiReel account "${account}".` });
+  const week = await mentorWeek(account, true);
+  res.json({ at: new Date().toISOString(), autopost: week.autopost?.on ?? true, items: week.items.map((item) => ({ id: item.id, stage: item.stage, day: item.day, time: item.time,
+    ...(item.problem ? { problem: item.problem } : {}), ...(item.held ? { held: item.held } : {}), ...(item.film ? { film: true } : {}), ...(item.trial ? { trial: true } : {}),
+    ...(item.approved ? { approved: true } : {}), ...(item.movedFrom ? { movedFrom: item.movedFrom } : {}), ...(item.missed ? { missed: true } : {}) })),
+    dropped: [...(await loadAutopilotRecords()).values()].filter((r) => r.account === account && r.dropped).map((r) => r.id) });
+}));
+async function mentorWeek(account: string, owner: boolean) {
   await hydrateProjects();
-  const account = ctx.workspace.id; const owner = isAdmin(res); const now = new Date();
+  const now = new Date();
   const scripts = (await loadReadyMentorScripts()).filter((item) => (item.account ?? PERSONAL_WORKSPACE.id) === account);
   const records = await loadAutopilotRecords();
   const items: WeekItem[] = []; const seen = new Set<string>();
@@ -5063,6 +5084,7 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
     const film = waitingForFilm(item, record);
     let stage: WeekStage = film ? 'film' : 'script'; let problem: string | undefined;
     if (film && filmOverdue(card, now)) { stage = 'needs'; problem = 'Not filmed yet. Upload your video and it is posted at the next slot.'; }
+    else if (!film && card.missedAt) { stage = 'needs'; problem = 'Missed its time twice while auto posting was paused. Pick a time or skip it.'; }
     else if (!film && record?.state === 'skipped') { stage = 'needs'; problem = `Not made by itself: ${record.error ?? 'make it yourself'}.`; }
     else if (!film && record?.state === 'failed') { stage = 'needs'; problem = record.error ?? 'The automatic reel did not start.'; }
     items.push({ id: item.id, title: item.title, day: card.day, time: card.time ?? DEFAULT_POST_TIME, stage, lines: item.lines,
@@ -5070,7 +5092,8 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
       ...(card.format ? { format: card.format } : {}), ...(card.seconds ? { seconds: card.seconds } : {}), ...(card.firstFrame ? { firstFrame: card.firstFrame } : {}),
       ...(card.movedFrom ? { movedFrom: card.movedFrom } : {}), ...(problem ? { problem } : {}), ...(record?.state === 'notified' && !film ? { autoSoon: true } : {}),
       ...(!film && !problem && autoHold(item) ? { held: autoHold(item) } : !film && paused ? { paused: true } : {}),
-      ...(holding(item.rewriting) ? { rewriting: true } : oldRules(item.rulesVersion, rulesVersion) && !film ? { oldRules: true } : {}) });
+      ...(holding(item.rewriting) ? { rewriting: true } : oldRules(item.rulesVersion, rulesVersion) && !film ? { oldRules: true } : {}),
+      ...(card.missedAt && !film ? { missed: true } : {}) });
   }
   for (const record of records.values()) {
     if (record.account !== account || seen.has(record.id)) continue;
@@ -5091,6 +5114,7 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
     else if (['making', 'posting', 'held'].includes(record.state)) {
       if (bucket === 'turn') { stage = 'needs'; problem = 'Your turn: check what stays in your video.'; }
       else if (bucket === 'problem') { stage = 'needs'; problem = 'The reel stopped. Open it to try again.'; }
+      else if (record.state === 'held' && record.missedAt) { stage = 'needs'; problem = 'Missed its time twice while auto posting was paused. Post it now, pick a time or skip it.'; }
       else stage = bucket === 'ready' && record.state === 'held' ? 'ready' : 'making';
     }
     if (!stage) continue;
@@ -5100,10 +5124,11 @@ app.get('/api/mentor-queue', studioRoute(async (_req, res, ctx) => {
       ...(record.film ? { film: true } : {}), ...(record.trial ? { trial: true } : {}), ...(record.kept ? { kept: true } : {}),
       ...(project ? { projectId: project.id, reel: listed?.reel ?? null } : {}), ...(problem ? { problem } : {}),
       ...(record.state === 'held' && !record.film ? (holding(record.rewriting) ? { rewriting: true } : oldRules(record.rulesVersion, rulesVersion) ? { oldRules: true, ...(canRemake(record, now, true) ? { canRemake: true } : {}) } : {}) : {}),
-      ...(record.state === 'posting' && listed?.reel ? { reel: { ...listed.reel, step: 'Posting to Instagram…' } } : {}) });
+      ...(record.state === 'posting' && listed?.reel ? { reel: { ...listed.reel, step: 'Posting to Instagram…' } } : {}),
+      ...(record.missedAt ? { missed: true } : {}) });
   }
-  res.json({ items: sortWeek(items), slots: await nextSlots(account, 3), ...(owner ? { autopost: await loadAutopost() } : {}) });
-}));
+  return { items: sortWeek(items), slots: await nextSlots(account, 3), ...(owner ? { autopost: await loadAutopost() } : {}) };
+}
 /** She uploaded or recorded her video for a reel to film: the new reel takes the script's title and slot, and waits
  *  in "Ready to publish" once made (posted at its slot). Its time already gone: the next free slot. */
 app.post('/api/mentor-queue/:id/filmed', studioRoute(async (req, res, ctx) => {
@@ -5155,14 +5180,28 @@ app.post('/api/mentor-queue/:id/move', route(async (req, res) => {
   const at = /^\d{4}-\d{2}-\d{2}$/.test(day) && /^\d{2}:\d{2}$/.test(time) ? postMoment({ day, time }) : null;
   if (!id || !at || at.getTime() < Date.now() + 5 * 60_000) return void res.status(400).json({ error: 'Pick a time that is still to come.' });
   const record = await loadAutopilot(id); const placedAt = new Date().toISOString(); // the owner's pick keeps the slot; a reel there moves on
-  if (record?.state === 'held') await saveAutopilot({ ...record, day, time, placedAt });
+  if (record?.state === 'held') await saveAutopilot({ ...record, day, time, placedAt, missedAt: undefined, missedOnce: undefined });
   else {
     const item = await readMentorScript(id); if (!item) return void res.status(404).json({ error: 'That reel is no longer waiting.' });
-    item.mentor = { ...item.mentor, movedFrom: item.mentor.movedFrom ?? `${item.mentor.day} ${item.mentor.time ?? DEFAULT_POST_TIME}`, day, time, placedAt };
+    item.mentor = { ...item.mentor, movedFrom: item.mentor.movedFrom ?? `${item.mentor.day} ${item.mentor.time ?? DEFAULT_POST_TIME}`, day, time, placedAt, missedAt: undefined, missedOnce: undefined };
     await writeMentorScript(item);
     if (record?.state === 'notified') await fs.rm(autopilotFile(id), { force: true }); // told again at the new time
   }
   void autopilotTick(); res.json({ ok: true, day, time });
+}));
+/** Owner: skip a mentor reel (R7, 2026-12-18): it missed its time twice, or she will not film it. Its script goes and its
+ *  record is marked dropped, so it is never made or posted by itself; the Mentor shows it as dropped (status hand-back). */
+app.post('/api/mentor-queue/:id/skip', route(async (req, res) => {
+  requireAdmin(res);
+  const id = mentorId(req.params.id); if (!id) return void res.status(400).json({ error: 'Not a mentor reel.' });
+  const item = await readMentorScript(id); const record = await loadAutopilot(id);
+  if (!item && !record) return void res.status(404).json({ error: 'That reel is no longer waiting.' });
+  if (record?.state === 'posting' || record?.state === 'posted') return void res.status(409).json({ error: 'It is on Instagram already.' });
+  if (item && !record) await saveAutopilot({ id, account: item.account ?? PERSONAL_WORKSPACE.id, title: item.title, day: item.mentor.day, time: item.mentor.time ?? DEFAULT_POST_TIME,
+    state: 'skipped', dropped: new Date().toISOString(), error: 'Skipped by the owner', ...(filmsIt(item.mentor) ? { film: true } : {}), updatedAt: '' });
+  else await dropRecord(record, 'Skipped by the owner');
+  await fs.rm(scriptFile(id), { force: true });
+  void autopilotTick(); res.json({ ok: true });
 }));
 /**
  * Owner: a finished reel they made themselves joins the posting queue (owner, 2026-12-14: "add this reel to the queue
@@ -5316,13 +5355,13 @@ async function autopilotTick() {
     await filmReminders(scripts, records); // paused or not: she is reminded to film
     // On: a reel made while paused (or filmed early) goes out at its (moved) slot; a kept one waits for the owner.
     if (!paused) for (const record of records.values()) {
-      const at = record.state === 'held' && !record.kept ? postMoment(record) : null;
+      const at = record.state === 'held' && !record.kept && !record.missedAt ? postMoment(record) : null;
       if (at && at.getTime() <= Date.now() && !rewriteWait(record.rewriting, at, new Date())) await saveAutopilot({ ...record, state: 'making', startedAt: new Date().toISOString(), rewriting: undefined });
     }
     // Approved by a person, but the reel was never started (the voice was checked and the screen closed): started 40 min
     // before its slot so it goes out on time (owner, 2026-12-15). A reel someone made meanwhile is followed instead.
     for (const record of records.values()) {
-      if (record.state !== 'approved') continue;
+      if (record.state !== 'approved' || record.missedAt) continue;
       const made = await reelForRecord(record);
       if (made) { await saveAutopilot({ ...record, state: 'making', projectId: made.id, error: undefined }); continue; }
       if (paused) continue; // the queue moves it along with the others
@@ -5345,6 +5384,7 @@ async function autopilotTick() {
       const account = item.account ?? PERSONAL_WORKSPACE.id;
       if (reelTitled(account, item.title)) continue; // the owner made it
       if (filmsIt(item.mentor)) continue; // she films it herself (filmReminders)
+      if (item.mentor.missedAt) continue; // missed its time twice: waits in Needs you (R7)
       // being written again with new rules: wait for it (up to 15 minutes past its slot, then the old script goes)
       if (rewriteWait(item.rewriting, postMoment(item.mentor), new Date())) continue;
       const record = await loadAutopilot(item.id);

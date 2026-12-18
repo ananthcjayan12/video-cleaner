@@ -102,6 +102,9 @@ export function WeekRow({ item, now, owner, onFilm, onOpen }: RowProps) {
           pill={<Pill status={item.problem ? 'problem' : 'soon'}>{item.problem ? "Didn't start" : 'Voice ready · reel not started'}</Pill>} trail={<MakeItButton id={item.id} />} />;
       }
       const film = item.film && !item.projectId;
+      // R7: missed its time twice: the owner picks a time, posts it now (made) or skips it in the one-reel sheet
+      if (item.missed && owner) return <Row className="ui-row-wrap" lead={cover ?? <DayTile day={item.day} />} title={item.title} sub={item.problem ?? 'Missed its time'}
+        pill={<Pill status="problem">Missed twice</Pill>} onClick={() => onOpen(item)} trail={small('Choose', { onClick: () => onOpen(item) })} />;
       const action = film ? small('Upload', { onClick: () => onFilm(item) }) : item.projectId ? small('Open', { href: reelHref(item) }) : small('Check', { href: READY_HREF(item.id) });
       return <Row className="ui-row-wrap" lead={cover ?? <IconTile name={film ? 'camera' : 'warning'} />} title={item.title} sub={item.problem ?? 'Needs you'}
         pill={<Pill status="problem">{film ? 'Not filmed' : item.problem?.startsWith('Your turn') ? 'Your turn' : 'Needs you'}</Pill>}
@@ -167,13 +170,14 @@ export function MentorWeekView({ week, now, owner, onFilm, onOpen, onChanged, on
 
 const TIPS = ['Phone upright, camera at eye level, about an arm away.', 'Face a window or a lamp; a quiet room.', 'Say it in your own words. Pauses and mistakes are cut out for you.'];
 /** "Film this reel": what to film and say, then record with the teleprompter or upload a video she already has. */
-export function FilmSheet({ item, now, onRecord, onUpload, onClose }: { item: WeekItem; now: Date; onRecord: () => void; onUpload: () => void; onClose: () => void }) {
+export function FilmSheet({ item, now, onRecord, onUpload, onClose, onSkip }: { item: WeekItem; now: Date; onRecord: () => void; onUpload: () => void; onClose: () => void; /** owner, once it is 2 days late (R7) */ onSkip?: () => void }) {
   const look = filmLook(item, now); const lines = (item.lines ?? []).filter((line) => line.trim());
   return <Sheet title="Film this reel" onClose={onClose} aboveTabs className="ui-sheet-tall"
     footer={<>
       <p>{`About ${item.seconds ? `${item.seconds} s` : 'a minute'} of you talking. We clean it, add captions and pictures, and post it ${slotWords(item.day, item.time, now)}.`}</p>
       <Button kind="primary" block icon="camera" onClick={onRecord}>Record with teleprompter</Button>
       <div className="ui-actions"><Button kind="secondary" icon="upload" onClick={onUpload}>Upload a video I shot</Button></div>
+      {onSkip && <div className="ui-actions"><Button kind="secondary" onClick={() => { if (window.confirm('Skip this reel? She does not film it, and it is not posted.')) onSkip(); }}>Skip this reel</Button></div>}
     </>}>
     <List><Row className="ui-row-wrap" lead={<DayTile day={item.day} tone={look.tone} />} title={item.title} sub={facts(item, [timeLabel(item.time), movedNote(item)])} pill={<Pill status={look.pill}>{look.text}</Pill>} chevron={false} /></List>
     {item.firstFrame && <Section title="WHAT TO FILM"><p className="ui-sheet-help">{`Start with: ${item.firstFrame}`}</p></Section>}
@@ -182,11 +186,14 @@ export function FilmSheet({ item, now, onRecord, onUpload, onClose }: { item: We
   </Sheet>;
 }
 
+/** The India day and time as a moment (ms). */
+const postMomentOf = (day: string, time: string) => Date.parse(`${day}T${time}:00+05:30`);
+
 /** Owner: a made mentor reel waiting for its slot: watch it, post it now, another slot, or don't post it by itself. */
 export function ReadySheet({ item, slots, now, onClose, onDone, onToast }: { item: WeekItem; slots: MentorWeek['slots']; now: Date; onClose: () => void; onDone: () => void; onToast: (text: string) => void }) {
   const planned = `${item.day} ${item.time}`;
   // Now, its planned slot and the next free one, in time order (three fit on a phone, like the Post sheet).
-  const choices = [{ id: 'now', label: 'Now' }, ...[{ id: planned, label: slotLabel(item.day, item.time, now) },
+  const choices = [...(item.projectId ? [{ id: 'now', label: 'Now' }] : []), ...[{ id: planned, label: slotLabel(item.day, item.time, now) },
     ...slots.filter((slot) => `${slot.day} ${slot.time}` !== planned).slice(0, 1).map((slot) => ({ id: `${slot.day} ${slot.time}`, label: slotLabel(slot.day, slot.time, now) }))].sort((a, b) => a.id.localeCompare(b.id))];
   const [choice, setChoice] = useState(planned);
   const [kept, setKept] = useState(Boolean(item.kept));
@@ -204,7 +211,8 @@ export function ReadySheet({ item, slots, now, onClose, onDone, onToast }: { ite
       if (kept !== Boolean(item.kept)) await api.mentorKeep(item.id, kept);
     }, kept ? 'It waits here until you post it' : `Goes out ${slotWords(day, time, now)}`);
   };
-  const changed = choice === 'now' || choice !== planned || kept !== Boolean(item.kept);
+  // a reel that missed its time twice waits until the owner picks a time: its own slot counts as a choice (R7)
+  const changed = choice === 'now' || choice !== planned || kept !== Boolean(item.kept) || (Boolean(item.missed) && postMomentOf(item.day, item.time) > now.getTime());
   const hint = choice === 'now' ? 'Goes to Instagram now.' : kept ? 'It waits here until you post it.' : `Leave it and it posts itself ${choice === planned ? slotWords(item.day, item.time, now) : slotWords(choice.split(' ')[0], choice.split(' ')[1], now)}.`;
   return <Sheet title={item.title} onClose={onClose} aboveTabs
     footer={<><p>{hint}</p><Button kind="primary" block disabled={Boolean(busy) || !changed} onClick={() => void save()}>{busy || (choice === 'now' ? 'Post now' : changed ? 'Save' : 'No changes')}</Button></>}>
@@ -219,6 +227,8 @@ export function ReadySheet({ item, slots, now, onClose, onDone, onToast }: { ite
       <Row className="ui-row-wrap" lead={<IconTile name="clock" />} title="Don't post it by itself" sub="It waits in Ready to publish until you post it"
         trail={<Toggle label="Don't post it by itself" checked={kept} disabled={choice === 'now'} onChange={setKept} />} chevron={false} />
       {item.projectId && <Row lead={<IconTile name="sparkle" />} title="Fix, cover & caption" sub="On the reel's own page" href={`#reel-${encodeURIComponent(item.projectId)}`} />}
+      <Row className="ui-row-wrap" lead={<IconTile name="warning" />} title="Skip this reel" sub="It is not posted, and your mentor sees it as dropped"
+        trail={<Button kind="secondary" small disabled={Boolean(busy)} onClick={() => { if (window.confirm('Skip this reel? It will not be posted.')) void act('Skipping…', () => api.mentorSkip(item.id), 'Skipped'); }}>Skip</Button>} chevron={false} />
     </List>
   </Sheet>;
 }

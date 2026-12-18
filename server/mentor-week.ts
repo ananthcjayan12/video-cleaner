@@ -112,6 +112,8 @@ export type WeekItem = {
   problem?: string;
   /** Planned for another time before it moved along the queue ("YYYY-MM-DD HH:MM"). */
   movedFrom?: string;
+  /** R7: missed its time twice; the owner picks a time or skips it. */
+  missed?: boolean;
   /** Made, but "Don't post it by itself": it waits in Ready to publish. */
   kept?: boolean;
   /** Being made by the autopilot in 10 minutes unless someone makes it first. */

@@ -48,6 +48,17 @@ test('queue: paused, a missed reel moves to the next slot and pushes the later o
   assert.deepEqual(requeue([{ id: 'a', day: '2026-12-14', time: '19:00' }, { id: 'b', day: '2026-12-15', time: '09:00' }], times, now, true), []);
 });
 
+test('queue (R7): a reel that already moved once for a missed time stops and waits in Needs you; the next reels keep their slots', () => {
+  const times = ['09:00', '13:00', '19:00'];
+  const now = at('2026-12-14T07:45:00Z'); // 1:15 pm India
+  const items = [{ id: 'a', day: '2026-12-14', time: '09:00', missedOnce: true }, { id: 'b', day: '2026-12-14', time: '19:00' }, { id: 'f', day: '2026-12-14', time: '13:00', film: true, missedOnce: true }];
+  assert.deepEqual(requeue(items, times, now, true), [
+    { id: 'a', day: '2026-12-14', time: '09:00', missed: true, needs: true },
+    { id: 'f', day: '2026-12-14', time: '19:00', missed: true }, // her own video keeps moving (2-day grace)
+    { id: 'b', day: '2026-12-15', time: '09:00', missed: false },
+  ]);
+});
+
 test('queue: on, missed reels are left to the autopilot, but two reels never share a slot', () => {
   const times = ['09:00', '13:00', '19:00'];
   const now = at('2026-12-14T07:45:00Z');

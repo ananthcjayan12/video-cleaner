@@ -44,6 +44,10 @@ export type AutopilotRecord = {
   placedAt?: string;
   /** "YYYY-MM-DD HH:MM" it was first planned for, before the queue moved it (the queue keeps first-planned reels first). */
   movedFrom?: string;
+  /** R7 (2026-12-18): moved once already because it missed its time; missing again sends it to Needs you. */
+  missedOnce?: boolean;
+  /** R7: missed its time twice (auto posting paused): it waits in Needs you (pick a time or skip), never posted by itself. */
+  missedAt?: string;
   /** The rules version its script was written with (mentor-rules.ts); lower than the account's = made with old rules. */
   rulesVersion?: number;
   /** Its script is being written again with new rules (the mentor app holds it): the autopilot waits (rewriteWait). */
@@ -221,8 +225,9 @@ export function autoReelRequest(title: string, photoFirst: boolean) {
  * reels after it one slot on, like a queue. Turned back on, each reel goes out at its (moved) slot.
  */
 /** film: a reel she films herself; when its time comes unfilmed it moves on even while auto posting is on. */
-export type QueueItem = { id: string; day: string; time?: string; film?: boolean; placedAt?: string; movedFrom?: string };
-export type QueueMove = { id: string; day: string; time: string; missed: boolean };
+export type QueueItem = { id: string; day: string; time?: string; film?: boolean; placedAt?: string; movedFrom?: string; missedOnce?: boolean };
+/** needs: missed its time a second time; it stays where it is and waits in Needs you (R7). */
+export type QueueMove = { id: string; day: string; time: string; missed: boolean; needs?: boolean };
 
 /** Day and time in India for a moment. */
 export function indiaSlot(at: Date) {
@@ -263,6 +268,9 @@ export function requeue(items: QueueItem[], times: string[], now: Date, paused: 
   for (const { item, at } of timed) {
     const due = at.getTime() <= now.getTime();
     if (due && !paused && !item.film) continue; // on: the autopilot handles it at its time
+    // R7 (2026-12-18, Black Spot moved 8 times): a reel moves once for a missed time; missing again, it stops moving and
+    // waits in Needs you. Her own video keeps its 2-day grace (filmOverdue).
+    if (due && !item.film && item.missedOnce) { moves.push({ id: item.id, day: item.day, time: item.time ?? DEFAULT_POST_TIME, missed: true, needs: true }); continue; }
     if (at.getTime() > previous.getTime()) { previous = at; continue; }
     const to = nextSlot(previous, times); previous = to;
     moves.push({ id: item.id, ...indiaSlot(to), missed: due });
