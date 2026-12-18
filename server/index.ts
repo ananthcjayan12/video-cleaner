@@ -24,7 +24,7 @@ import { mentorCard, type MentorCard } from './mentor-card.js';
 import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
-import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, dropLeadingLabels, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
+import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, dropLeadingLabels, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, SPEAKER, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, moodLook, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
@@ -3550,7 +3550,13 @@ async function planMotionForReel(project: Project, job: AutoJob, scenes: BrollSc
   const pack = await projectPack(project); const theme = await loadBrandTheme(projectWorkspaceId(project), pack);
   const clinic = theme.logo ? [theme.logo.above, theme.logo.name, theme.logo.below].filter(Boolean).join(' ') : undefined;
   const [freebies, mascots] = await Promise.all([projectFreebies(project), loadMascots(projectWorkspaceId(project))]);
-  const extras = { freebies: freebies.map(({ keyword, title, about }) => ({ keyword, title, about })), mascots: (mascots?.clips ?? []).map(({ id, useWhen }) => ({ id, useWhen })) };
+  // An English account (Roniya, 2026-12-18) gets English on-screen text only; an expert account (landscape) is named as itself,
+  // not as "a healthcare practitioner".
+  const account = await projectStudioAccount(project);
+  const studio = await loadStudioSettings(account).catch(() => null);
+  const niche = account?.niche ?? studio?.niche;
+  const extras = { freebies: freebies.map(({ keyword, title, about }) => ({ keyword, title, about })), mascots: (mascots?.clips ?? []).map(({ id, useWhen }) => ({ id, useWhen })),
+    ...(studio?.scriptLanguage === 'english' ? { english: true } : {}), ...(niche && isExpertNiche(niche) ? { speaker: `a ${SPEAKER[niche]}` } : {}) };
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
   return planReelMotion({ textConfig: settings, choice: stepText(settings, 'reel-motion'), workDir: project.workDir, words, ranges, broll, duration, field: pack.label, clinic, category: pack.id === 'business-ai' ? pack.category : undefined, extras, hybrid,
     notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined });

@@ -15,7 +15,7 @@ export const NICHES: Array<{ id: Niche; label: string }> = [
  * Fields where the creator is an expert talking to the public, neither a clinic (health rules, the doctor's voice) nor
  * Ananthu's business-AI story method (owner, 2026-12-18: Roniya, a landscape architect, speaking English to home owners).
  */
-export const isExpertNiche = (niche: Niche | undefined) => niche === 'landscape';
+export const isExpertNiche = (niche?: string) => niche === 'landscape';
 export const nicheValue = (value: unknown): Niche => NICHES.some((n) => n.id === value) ? value as Niche : 'dental';
 
 export type IdeaKind = 'Myth' | 'Patient question' | 'Quick tip' | 'Habit' | 'AI build' | 'Case study' | 'Playbook' | 'Owner question' | 'Mistake';

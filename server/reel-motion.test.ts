@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { animatedFor, motionStates, pdfWindow, timeTheMotion, validateMotionPlan } from './reel-motion.js';
+import { animatedFor, buildMotionPrompt, motionStates, pdfWindow, timeTheMotion, validateMotionPlan } from './reel-motion.js';
 import { followAskLast } from './auto-reel.js';
 import type { Word } from './project-store.js';
 
@@ -173,4 +173,36 @@ test('hybrid reels: nothing over stick scenes, only big words on the AI face, fo
   assert.deepEqual(timed.noCaptions?.[0], [4, timed.graphics[0].end].map(Number) as [number, number]);
   assert.ok(timed.noCaptions?.some(([a, b]) => a === 6.5 && b === 12), 'the stick scene keeps its own captions');
   assert.ok(timed.sounds.some((cue) => Math.abs(cue.at - 12) < 0.01), 'every cut has a sound');
+});
+
+test('an English account gets English on-screen text: the prompt says so and Malayalam that slips through is taken out (Roniya)', () => {
+  const words = [{ id: 'w1', text: 'Who', at: 0 }, { id: 'w2', text: 'is', at: 0.3 }, { id: 'w3', text: 'your', at: 0.5 }, { id: 'w4', text: 'yard', at: 0.7 }, { id: 'w5', text: 'for?', at: 0.9 }];
+  const english = buildMotionPrompt({ words, broll: [], duration: 30, field: 'Landscape architecture', english: true, speaker: 'a landscape architect' });
+  assert.match(english, /The talk is in English\./);
+  assert.match(english, /LANGUAGE: the speaker talks English/);
+  assert.match(english, /by a landscape architect/);
+  assert.doesNotMatch(english, /mixes Malayalam|healthcare practitioner|short Malayalam|Malayalam with English words in English letters/);
+  const malayali = buildMotionPrompt({ words, broll: [], duration: 30, field: 'Dentistry' });
+  assert.match(malayali, /mixes Malayalam with English words/);
+  assert.match(malayali, /healthcare practitioner/);
+  assert.doesNotMatch(malayali, /LANGUAGE: the speaker talks English/);
+
+  const raw = {
+    hook: { tag: 'FRONT YARD', line: 'Yard ആർക്ക് വേണ്ടി?', ribbon: 'Neighbors-ന് അല്ല', emoji: '🏡', sfx: '' },
+    graphics: [{ kind: 'checklist', wordId: 'w2', sfx: '', title: 'ആദ്യം Check ചെയ്യൂ', items: [{ text: 'Slope', wordId: 'w2' }, { text: 'Drainage', wordId: 'w3' }] },
+      { kind: 'checklist', wordId: 'w3', sfx: '', title: 'Check these first', items: [{ text: 'Slope', wordId: 'w3' }, { text: 'Drainage', wordId: 'w4' }] }],
+    punches: [{ wordId: 'w4', text: 'ഒരു മരം', emotion: '', sfx: '' }, { wordId: 'w5', text: 'ONE TREE', emotion: '', sfx: '' }],
+    kicks: [], transitions: [], cta: { wordId: 'w5', keyword: 'A, B or C', line: 'നിങ്ങളുടെ Pick Comment ചെയ്യൂ', sfx: '' },
+  };
+  const ids = new Set(words.map((w) => w.id));
+  const plan = validateMotionPlan(raw, ids, [], { english: true });
+  assert.equal(plan.hook, undefined);
+  assert.deepEqual(plan.graphics.map((g) => (g as { title?: string }).title), ['Check these first']);
+  assert.deepEqual(plan.punches.map((p) => p.text), ['ONE TREE']);
+  assert.equal(plan.cta?.keyword, 'A, B OR C', 'a pick between options keeps its own word, never "PDF"');
+  assert.equal(plan.cta?.line, '');
+  const kept = validateMotionPlan(raw, ids, []); // a Malayalam account keeps its Malayalam
+  assert.equal(kept.hook?.line, 'Yard ആർക്ക് വേണ്ടി?');
+  assert.equal(kept.graphics.length, 2);
+  assert.equal(validateMotionPlan({ ...raw, cta: { ...raw.cta, keyword: 'CRM' } }, ids, []).cta?.keyword, 'PDF', 'other comment words still become the freebie word');
 });

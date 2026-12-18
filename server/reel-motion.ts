@@ -62,7 +62,12 @@ export type ReelMotionPlan = {
 export type ReelGraphic = { kind: 'headline' | 'mythfact' | 'counter' | 'checklist' | 'comment' | 'punch' | 'split' | 'watermark' | 'viewer' | (typeof HYBRID_KINDS)[number]; start: number; end: number; [prop: string]: unknown };
 export type TimedMotion = { graphics: ReelGraphic[]; kicks: number[]; /** Spans with no glass captions (stick scenes keep their own, kinetic/statement text replaces them). */ noCaptions?: Array<[number, number]>; sounds: ReelSoundCue[]; transitions: Record<string, BrollTransition>; /** The caricature end screen over her closing follow/subscribe line (clip id; '' = the clinic's default clip). */ mascot?: { id: string; start: number; end: number } };
 /** Extra things a clinic can have in its reels (offered to the planner): free PDFs and mascot clips. */
-export type MotionExtras = { freebies?: Array<{ keyword: string; title: string; about: string }>; mascots?: Array<{ id: string; useWhen: string }> };
+export type MotionExtras = { freebies?: Array<{ keyword: string; title: string; about: string }>; mascots?: Array<{ id: string; useWhen: string }>;
+  /** The account writes its scripts in English (Roniya, 2026-12-18): every on-screen text in English, never Malayalam. */
+  english?: boolean;
+  /** Who speaks, for accounts that are neither a clinic nor the business pack (e.g. "a landscape architect"). */
+  speaker?: string };
+const MALAYALAM_SCRIPT = /[\u0D00-\u0D7F]/;
 
 const SOUND_IDS = new Set(MOTION_SOUNDS.map((sound) => sound.id));
 const EMOTION = new Map(EMOTIONS.map((emotion) => [emotion.id, emotion]));
@@ -122,7 +127,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     'Extra graphics for this reel (use 6-10 graphics in total, at least 2 s apart, mixing kinds; each needs its own wordIds):',
     '  - kinetic: 2-4 huge words that slam in one by one on the chest area / middle of the frame, replacing the captions while shown. words: each {text (1 word, max 10 characters, Malayalam words in Malayalam script, never Malayalam in English letters), wordId where it is said}; strong: the index of the one word to invert (0-based). Best on AI FACE beats (the hook, a twist) and FULL-SCREEN PICTURES.',
     '  - statement: the one key sentence of a beat in elegant italic serif, words rising in as said, replacing the captions while shown. words: 3-7 words with their wordIds, written exactly as said (Malayalam words in Malayalam script, English words in English; never Malayalam in English letters); sub: "" or a tiny label. On AI FACE beats or FULL-SCREEN PICTURES only.',
-    '  - bubble: a thought bubble filling word by word with what an owner thinks/says (e.g. "സമയം തികയുന്നില്ല"). words: 2-6 words with wordIds; strong: index of the last punch word. Not on AI FACE beats.',
+    `  - bubble: a thought bubble filling word by word with what an owner thinks/says (e.g. "${options.english ? 'No time for this' : 'സമയം തികയുന്നില്ല'}"). words: 2-6 words with wordIds; strong: index of the last punch word. Not on AI FACE beats.`,
     '  - bars: a small bar chart that draws itself, ONLY from numbers the speaker says (e.g. hours before vs after). title max 22 characters; bars: 2-4 {label max 10, value, shown e.g. "12 hrs"}; delta: "" or the change e.g. "-80%". Not on AI FACE beats.',
     '  - icons: 2-3 app-style tiles that pop in, then get a cross (old way) or a tick (new way), e.g. 📝 Script ✗ → 🤖 AI ✓. icons: {emoji, label max 10, mark x|check|"", wordId}. title max 22 characters or "". Not on AI FACE beats.',
     '  - focus: corner brackets closing in on the middle of a FULL-SCREEN PICTURE with a label pill (max 24 characters) naming what we look at. Only on FULL-SCREEN PICTURES.',
@@ -139,7 +144,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     'Extra graphic kinds (together with mythfact, counter and checklist use 5-8 graphics in total, at least 3 s apart, mixing kinds, never the same kind twice in a row; each needs its own wordIds):',
     '  - kinetic: 2-4 huge words that slam in one by one on the chest area / middle of the frame, replacing the captions while shown. words: each {text (1 word, max 10 characters, Malayalam words in Malayalam script, never Malayalam in English letters), wordId where it is said}; strong: the index of the one word to invert (0-based). Best for the hook and a twist.',
     '  - statement: the one key sentence of a beat in elegant italic serif in the middle of the frame, words rising in as said, replacing the captions while shown. words: 3-7 words with their wordIds, written exactly as said (Malayalam words in Malayalam script, English words in English; never Malayalam in English letters); sub: "" or a tiny label.',
-    `  - bubble: a thought bubble filling word by word with what ${isBusiness ? 'an owner' : 'a patient'} thinks/says (e.g. "${isBusiness ? 'സമയം തികയുന്നില്ല' : 'വേദന ഇല്ലല്ലോ'}"). words: 2-6 words with wordIds; strong: index of the last punch word.`,
+    `  - bubble: a thought bubble filling word by word with what ${isBusiness ? 'an owner' : 'a patient'} thinks/says (e.g. "${options.english ? 'It does not hurt, so it is fine' : isBusiness ? 'സമയം തികയുന്നില്ല' : 'വേദന ഇല്ലല്ലോ'}"). words: 2-6 words with wordIds; strong: index of the last punch word.`,
     '  - bars: a small bar chart that draws itself, ONLY from numbers the speaker says. title max 22 characters; bars: 2-4 {label max 10, value, shown e.g. "2 min"}; delta: "" or the change.',
     '  - icons: 2-3 app-style tiles that pop in, then get a cross (wrong way) or a tick (right way), e.g. 🪥 Hard ✗ → 🪥 Soft ✓. icons: {emoji, label max 10, mark x|check|"", wordId}. title max 22 characters or "".',
     '  - steps: numbered cards stacking in as each step is said (2-4 steps). title max 20, items each max 22 characters with the wordId where said.',
@@ -148,9 +153,11 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
   return [
     isBusiness
       ? 'You are the motion designer and sound designer for a vertical (9:16) talking-head Instagram reel by a Kerala AI engineer and business-automation creator, edited like a top creator reel (MrBeast / Malayalam tech & finance-creator style): something new on screen every few seconds, bold graphics that explain, never clutter.'
-      : `You are the motion designer and sound designer for a vertical (9:16) talking-head Instagram reel by ${options.field && /business/i.test(options.field) ? 'a business coach' : 'a healthcare practitioner'}, edited like a top creator reel (MrBeast / Malayalam finance-creator style): something new on screen every few seconds, bold graphics that explain, never clutter.`,
-    `The reel is ${options.duration.toFixed(1)} s long.${options.field ? ` Field: ${options.field}.` : ''}${options.clinic ? ` ${isBusiness ? 'Brand' : 'Clinic'}: ${options.clinic}.` : ''} The talk mixes Malayalam with English words.`,
-    isBusiness
+      : `You are the motion designer and sound designer for a vertical (9:16) talking-head Instagram reel by ${options.speaker ?? (options.field && /business/i.test(options.field) ? 'a business coach' : 'a healthcare practitioner')}, edited like a top creator reel (MrBeast / Malayalam finance-creator style): something new on screen every few seconds, bold graphics that explain, never clutter.`,
+    `The reel is ${options.duration.toFixed(1)} s long.${options.field ? ` Field: ${options.field}.` : ''}${options.clinic ? ` ${isBusiness ? 'Brand' : 'Clinic'}: ${options.clinic}.` : ''}${options.english ? ' The talk is in English.' : ' The talk mixes Malayalam with English words.'}`,
+    options.english
+      ? 'All graphics sit at the top of the frame, above the speaker\'s head, in the brand\'s colours. Write every on-screen text in plain, natural English only (never Malayalam script, never Manglish), short and punchy. Only say what the speaker says; never add a claim, promise or number she did not say.'
+      : isBusiness
       ? 'All graphics sit at the top of the frame, above the speaker\'s head, in the brand\'s colours. Write on-screen text in crisp Manglish or Malayalam with English tech/business terms in English letters (e.g. "AI Receptionist 24/7", "Missed Calls = Lost ₹"), short and punchy. Only say what the speaker says; never invent revenue promises or numbers the speaker did not say.'
       : 'All graphics sit at the top of the frame, above the speaker\'s head, in the clinic\'s brand colours. Write on-screen text the way the clinic writes its Instagram posts: Malayalam with English words in English letters (e.g. "പല്ല് Clean ചെയ്താൽ"), short and punchy. Only say what the speaker says; never add a medical claim, promise or number she did not say.',
     '',
@@ -164,7 +171,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
       : '  - mythfact: when she busts a belief. wordId where the myth is raised, factWordId where she gives the truth. myth and fact: max 34 characters each.',
     '  - counter: when the speaker says a number (rupees, hours, percent, calls, days, branches). value: the number to count up to, from: 0 or a smaller start, prefix/suffix (e.g. "₹", "%", "x"), label: a unit in English capitals (e.g. "CALLS", "HOURS", "MONTHS"), sub: max 28 characters.',
     '  - checklist: when the speaker lists 2-4 things (steps, tools, leaks, tips). title max 20 characters; items: each max 24 characters with the wordId where it is said.',
-    '- punches: 2-5 punch boxes, each 1-4 words or a number (English in capitals, or short Malayalam) slammed in on the wordId where that idea is said, at least 4 s apart and not near a graphic.',
+    `- punches: 2-5 punch boxes, each 1-4 words or a number (English in capitals${options.english ? '' : ', or short Malayalam'}) slammed in on the wordId where that idea is said, at least 4 s apart and not near a graphic.`,
     '- kicks: 4-8 quick camera punch-ins on punchline words that have no graphic or punch box, at least 2 s apart. sfx may be "" for a silent kick.',
     isBusiness
       ? `- cta: when the speaker asks viewers to comment a keyword (our reels use "${FREEBIE_KEYWORD}" for the free PDF), follow, save or message: wordId where they ask, keyword in capitals (the word they say),`+' line: what they get, max 26 characters. If they do not ask, wordId "".'
@@ -188,6 +195,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     ...cameraRules,
     ...hybridRules,
     ...(options.notes ? ['', `${options.notes}\n(For the on-screen text, titles, hook, punch words, checklists, sounds and captions: follow these directions over your own taste.)`] : []),
+    ...(options.english ? ['', 'LANGUAGE: the speaker talks English and the channel is English only. Every on-screen text (hook tag, line and ribbon, titles, labels, items, punch words, cta line) is in English letters and English words; no Malayalam script and no Manglish, even where the examples above show Malayalam.'] : []),
     '',
     'TALK (wordId:word, with the reel time of each line). Every wordId you return must be copied exactly from here:',
     ...lines,
@@ -242,14 +250,16 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
   // A comment ask always shows the one freebie word (owner, 2026-12-07: a CRM reel showed "Comment CRM"); a follow, save
   // or share ask keeps its own word.
   const asked = cleanText(raw?.cta?.keyword, 16);
-  const keyword = !asked ? '' : /^(FOLLOW|SAVE|SHARE)$/i.test(asked) ? asked.toUpperCase() : FREEBIE_KEYWORD;
+  // "Comment A, B or C" (Roniya, 2026-12-18: the card said "Comment PDF") is a pick between options, not the freebie word.
+  const pick = /^[A-D](\s*(,|\/|OR)\s*[A-D])*$/i.test(asked);
+  const keyword = !asked ? '' : /^(FOLLOW|SAVE|SHARE)$/i.test(asked) || pick ? asked.toUpperCase() : FREEBIE_KEYWORD;
   const mascotIds = (extras.mascots ?? []).map((m) => m.id);
   const pdfKeyword = cleanText(raw?.pdf?.keyword, 16).toUpperCase();
   const pdf = (extras.freebies ?? []).some((f) => f.keyword === pdfKeyword) && wordIds.has(raw?.pdf?.wordId) && wordIds.has(raw?.pdf?.endWordId)
     ? { keyword: pdfKeyword, wordId: raw.pdf.wordId as string, endWordId: raw.pdf.endWordId as string } : undefined;
   const foley = list(raw?.foley).filter((f: any) => wordIds.has(f?.wordId) && cleanText(f?.query, 40).length >= 3).slice(0, 8)
     .map((f: any) => ({ wordId: f.wordId as string, query: cleanText(f.query, 40), sfx: typeof f.sfx === 'string' && SOUND_IDS.has(f.sfx) ? f.sfx : '' }));
-  return {
+  const plan: ReelMotionPlan = {
     version: 2,
     hook: hookLine ? { tag: cleanText(raw.hook.tag, 16).toUpperCase(), line: hookLine, ribbon: cleanText(raw.hook.ribbon, 24), emoji: cleanText(raw.hook.emoji, 4), sfx: pickSound(raw.hook.sfx, HOOK_SOUNDS) } : undefined,
     graphics, punches, kicks,
@@ -258,6 +268,17 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
     ...(pdf ? { pdf } : {}),
     transitions, ...(foley.length ? { foley } : {}), createdAt: new Date().toISOString(),
   };
+  return extras.english ? englishOnly(plan) : plan;
+}
+
+/** An English account's plan with every text that still has Malayalam script in it taken out (owner, 2026-12-18: Roniya's
+ * reel opened on "Yard ആർക്ക് വേണ്ടി?"). A hook or cta loses only its Malayalam line; a graphic or punch box with any goes. */
+export function englishOnly(plan: ReelMotionPlan): ReelMotionPlan {
+  const ml = (value: unknown) => MALAYALAM_SCRIPT.test(JSON.stringify(value ?? ''));
+  const hook = plan.hook && !ml(plan.hook.line) ? { ...plan.hook, ribbon: ml(plan.hook.ribbon) ? '' : plan.hook.ribbon, tag: ml(plan.hook.tag) ? '' : plan.hook.tag } : undefined;
+  return { ...plan, hook, graphics: plan.graphics.filter((g) => !ml(g)), punches: plan.punches.filter((p) => !ml(p.text)),
+    cta: plan.cta && ml(plan.cta.line) ? { ...plan.cta, line: '' } : plan.cta,
+    transitions: plan.transitions.map((t) => ('title' in t && ml(t.title) ? { sceneId: t.sceneId, kind: 'slide' as BrollTransition } : t)) };
 }
 
 /** Ask the planning engine for the motion plan. Times in the prompt are on the edited reel. */
