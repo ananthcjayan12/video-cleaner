@@ -2513,7 +2513,8 @@ async function setInstagramPost(project: Project, post: InstagramPost) {
   project.instagramPost = post;
   if (post.status === 'published' && !project.postedAt) project.postedAt = new Date().toISOString();
   await saveProject(project, false);
-  if (post.status === 'published' && !wasPublished) void notify(projectWorkspaceId(project), { title: 'Your reel is on Instagram', body: `${project.name} was posted to @${post.account}.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `instagram-${project.id}` });
+  // a mentor reel the autopilot posted says so itself ("Posted as a trial reel" / "Your reel is on Instagram"): one push, not two
+  if (post.status === 'published' && !wasPublished && !(await anyAutopilotRecordFor(project))) void notify(projectWorkspaceId(project), { title: 'Your reel is on Instagram', body: `${project.name} was posted to @${post.account}.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `instagram-${project.id}` });
 }
 /** Ask PostPilot how the post is doing (skipped when nothing can change). */
 async function refreshInstagramPost(project: Project) {
@@ -2865,7 +2866,9 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
       job.finishedAt = Date.now(); job.queuePosition = undefined; job.cost = await reelCost(project).catch(() => undefined); void persistAutoJob(project, job);
       const workspaceId = projectWorkspaceId(project); const url = `/#reel-${project.id}`;
       if (restored) void notify(workspaceId, { title: 'Your edit could not be made', body: `${project.name}: the reel is as it was before your edit${job.editFailed === 'Stopped' ? '' : ' and still goes out as planned'}.`, url, tag: `reel-${project.id}` });
-      else if (job.state === 'completed') void notify(workspaceId, { title: 'Your reel is ready', body: `${project.name}: save it and post.`, url, tag: `reel-${project.id}` });
+      // A reel the autopilot made (overnight or at its slot) posts by itself: no "save it and post" push, and none at 1-4 am;
+      // the 7 am summary says what is ready. A reel someone is making themselves still gets it.
+      else if (job.state === 'completed' && !(await anyAutopilotRecordFor(project))) void notify(workspaceId, { title: 'Your reel is ready', body: `${project.name}: save it and post.`, url, tag: `reel-${project.id}` });
       // Its PDF on the catalogue (catalogue.srshti.co.in/<who>/<slug>) with the reel's cover: the link for the comment DM.
       // Automatic for the owner's and Jithu's reels; a clinic's goes on with its "Get a link" button.
       if (job.state === 'completed' && (await fs.stat(guidePdf(project.workDir)).catch(() => null)) && await guidePersonaFor(project)) {
@@ -4686,7 +4689,10 @@ app.post('/api/mentor/script', route(async (req, res) => {
   else if (old && inPlace && (rulesOnly || old.mentor.movedFrom || old.mentor.placedAt)) card = { ...card, ...slotOf(old.mentor) };
   if (remake && record) card = { ...card, day: record.day, time: record.time, ...(record.movedFrom ? { movedFrom: record.movedFrom } : {}), ...(record.placedAt ? { placedAt: record.placedAt } : {}) };
   const mediaKept = old && req.body?.keepMedia === true && !media.length ? old.media ?? [] : media;
-  const ready = await writeMentorReady(ctx, {
+  // R6 (2026-12-18): written at night for the day after tomorrow: its AI calls go through the Batch API until 6:30 am
+  // (half price where the account pays per call; a call not done in time runs the normal way).
+  const now_ = new Date(); const nightUntil = req.body?.night === true && isNight(now_) ? nightBatchUntil(new Date(now_.getTime() + 2 * 86400_000), now_) : 0;
+  const ready = await runWithUsage(nightUntil ? { batchUntil: nightUntil } : {}, () => writeMentorReady(ctx, {
     media: mediaKept, proofMissing: proofMissing || (req.body?.keepMedia === true ? old?.proofMissing : undefined) || undefined,
     concept: mentorConcept(reel) + proofLine, seconds: Number(reel.seconds) || undefined, previous: scriptFromBody(req.body?.previous),
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
@@ -4696,7 +4702,7 @@ app.post('/api/mentor/script', route(async (req, res) => {
       : remake ? async () => canRemake(await loadAutopilot(replaces!), new Date(), force) : undefined,
     // what the mentor planned (day, format, why, the reel it adapts): shown with the script, apart from other scripts
     card,
-  });
+  }));
   if (!ready) return void res.json({ made: true, reason: 'It was made while the new script was being written.' });
   if (remake && record) await startRemake(ready as ReadyScript & { mentor: MentorCard }, record);
   res.json({ id: ready.id, title: ready.title, lines: ready.lines, rulesVersion: ready.rulesVersion, ...(remake ? { remade: true } : {}), url: `/?mode=stick-reel&ready=${encodeURIComponent(ready.id)}` });
@@ -7094,6 +7100,9 @@ async function restoreReelEdit(project: Project, job: AutoJob, why: string) {
   console.log(`[edit ${project.id}] edit not made (${why.slice(0, 120)}); the reel from before it is back`);
 }
 /** The autopilot's record of this reel, while it has not gone out yet. */
+/** Any autopilot record of this reel, whatever its state (a mentor reel the autopilot makes and posts). */
+const anyAutopilotRecordFor = (project: Project) => loadAutopilotRecords().then((records) => [...records.values()].some((record) => record.projectId === project.id
+  || (!record.projectId && record.account === projectWorkspaceId(project) && record.title.trim() === project.name.trim())), () => false);
 async function autopilotRecordFor(projectId: string) {
   return [...(await loadAutopilotRecords()).values()].find((record) => record.projectId === projectId && !['posting', 'posted'].includes(record.state));
 }
