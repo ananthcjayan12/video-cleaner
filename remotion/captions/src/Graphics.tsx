@@ -288,11 +288,12 @@ function StripIcon({ icon, color }: { icon?: string; color: string }) {
  */
 function DoctorName({ t, theme, name = '', role, clinic, icon, placement }: GraphicProps & { theme: BrandTheme }) {
   const s = ease(t, 0, 0.55); const text = ease(t, 0.18, 0.75);
-  // AI reels' split face beats: compact, between her subtitle (inside the face panel) and the picture card below.
+  // AI reels' split face beats: compact, at the very top above her head (her subtitle can wrap to two lines, so the
+  // gap between it and the picture card is not safe).
   const split = placement === 'split';
   const size = name.length > 24 ? 50 : name.length > 18 ? 54 : 60;
   return (
-    <div style={{ position: 'absolute', left: 54, top: split ? 1040 : 1330, maxWidth: 972, opacity: Math.min(1, s * 1.4), transformOrigin: 'left top', transform: `translateX(${((1 - s) * -70).toFixed(1)}px)${split ? ' scale(0.8)' : ''}` }}>
+    <div style={{ position: 'absolute', left: 54, top: split ? 40 : 1330, maxWidth: 972, opacity: Math.min(1, s * 1.4), transformOrigin: 'left top', transform: `translateX(${((1 - s) * -70).toFixed(1)}px)${split ? ' scale(0.8)' : ''}` }}>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 26, padding: '26px 44px 26px 34px', borderRadius: 30, overflow: 'hidden',
         background: 'linear-gradient(115deg, rgba(16,22,24,.74), rgba(26,34,36,.58) 60%, rgba(255,255,255,.16))', backdropFilter: 'blur(18px)',
         border: '1.5px solid rgba(255,255,255,.28)', boxShadow: '0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25)' }}>

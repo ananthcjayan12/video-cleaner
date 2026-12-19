@@ -520,7 +520,7 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     // Camera reels: anywhere her face is free. Hybrid (AI) reels: inside one face beat; a full-face beat first, else a
     // split face beat (face on top, picture card below), where a compact strip sits between her subtitle and the card.
     const beat = (a: number, b: number, split: boolean) => hybrid?.some((v) => v.kind === 'talking' && (v.mode === 'split') === split && a >= v.start + 0.25 && b <= v.end - 0.1);
-    const fits = (a: number, b: number, split: boolean) => b <= duration - 1 && (hybrid ? beat(a, b, split) : !split) && clear(mid, a, b)
+    const fits = (a: number, b: number, split: boolean) => b <= duration - 1 && (hybrid ? beat(a, b, split) : !split) && clear(mid, a, b) && (!split || clear(top, a, b))
       && (split || !covered(a, b)) && !graphics.some((g) => g.kind === 'split' && a < g.end + 0.15 && b > g.start - 0.15);
     placing: for (const split of [false, true]) for (const hold of [3.6, 2.8, 2.2]) {
       for (let t = opening; t <= Math.min(duration * 0.6, duration - hold - 1); t += 0.1) {
