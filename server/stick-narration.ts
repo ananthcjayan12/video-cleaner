@@ -109,6 +109,9 @@ export type StickStudioSettings = {
   cloneVoiceId: string;
   /** The talking-head portrait (file in ~/.video-cleaner/looks) for "My face + my voice" reels. */
   faceLook: string;
+  /** More portraits of the same person (same coat, other poses). With faceRotate on, each new AI reel takes the next
+   *  one of [faceLook, ...faceLooks] in turn (owner, 2026-12-19, Dr Athira: "each time different poses"). */
+  faceLooks?: string[]; faceRotate?: boolean;
 };
 
 export const DEFAULT_STUDIO_SETTINGS: StickStudioSettings = {

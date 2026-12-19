@@ -6710,6 +6710,20 @@ app.post('/api/stick/hybrid', studioRoute(async (req, res, ctx) => {
 }));
 /** "Sounds good, make the video" for a face + voice reel; also started by itself when a voice made with "Approve &
  *  make the reel" is ready (POST /api/stick/narrate with `then`). Returns the reel's id. */
+/** The face for a new AI reel: the account's look, or with faceRotate the next of its looks in turn (the turn is kept in
+ *  ~/.video-cleaner/looks/rotation.json per account; a look file that is missing is skipped). */
+async function nextFaceLook(account: string, studio: { faceLook: string; faceLooks?: string[]; faceRotate?: boolean }) {
+  const all = [...new Set([studio.faceLook, ...(studio.faceLooks ?? [])].filter(Boolean))];
+  if (!studio.faceRotate || all.length < 2) return studio.faceLook;
+  const dir = path.join(os.homedir(), '.video-cleaner', 'looks');
+  const ready = (await Promise.all(all.map(async (look) => (await fs.stat(path.join(dir, look)).catch(() => null)) ? look : null))).filter((look): look is string => Boolean(look));
+  if (!ready.length) return studio.faceLook;
+  const file = path.join(dir, 'rotation.json');
+  const turns = await fs.readFile(file, 'utf8').then((text) => JSON.parse(text) as Record<string, number>, () => ({} as Record<string, number>));
+  const turn = Number(turns[account] ?? 0) || 0;
+  turns[account] = turn + 1; await fs.writeFile(file, JSON.stringify(turns, null, 2));
+  return ready[turn % ready.length];
+}
 async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): Promise<string> {
   const req = { body }; // the same fields the phone sends to POST /api/stick/hybrid
   const studio = await loadStudioSettings(ctx.account); // no account = the owner's studio (Jithu)
@@ -6732,7 +6746,7 @@ async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): P
   // owner 2026-12-09: shortest by default), no stick hook, at most 1 stick scene.
   const photoFirst = studio.hybridStyle === 'photo';
   const asked = raw.talking?.minSec !== undefined || raw.talking?.maxSec !== undefined;
-  const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(photoFirst && !asked ? { minSec: 2, maxSec: 3.2 } : {}), ...(raw.talking ?? {}), look: studio.faceLook },
+  const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(photoFirst && !asked ? { minSec: 2, maxSec: 3.2 } : {}), ...(raw.talking ?? {}), look: existing ? studio.faceLook : await nextFaceLook(ctx.workspace.id, studio) },
     ...(photoFirst ? { stick: { ...(raw.stick ?? {}), hook: false, maxScenes: Math.min(1, Number(raw.stick?.maxScenes ?? 0) || 0) } } : {}) });
   // An expert account (Roniya, owner 2026-12-18): build-up pictures and drawings like an architecture channel, and her
   // face at most 3 short times.
