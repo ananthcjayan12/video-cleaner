@@ -35,7 +35,7 @@ export const SMILE_CRAFT: BrandTheme = {
   logo: { above: "Dr. Pooja's", name: 'Smile Craft', below: 'DENTAL CLINIC' }, tagline: 'A confident smile changes everything',
 };
 
-export type GraphicKind = 'headline' | 'mythfact' | 'counter' | 'checklist' | 'split' | 'comment' | 'punch' | 'watermark'
+export type GraphicKind = 'headline' | 'mythfact' | 'counter' | 'checklist' | 'split' | 'comment' | 'punch' | 'watermark' | 'doctor'
   | 'kinetic' | 'bars' | 'bubble' | 'icons' | 'focus' | 'statement' | 'steps' | 'viewer';
 export type GraphicProps = {
   kind: GraphicKind; t: number; theme?: BrandTheme;
@@ -46,13 +46,15 @@ export type GraphicProps = {
   text?: string;
   speaker?: string; picture?: string;
   keyword?: string; line?: string;
-  /** comment: 'bottom' over the mascot end screen (its blacked-out strip below the doctor), else at the top. */ placement?: 'top' | 'bottom';
+  /** comment: 'bottom' over the mascot end screen (its blacked-out strip below the doctor), else at the top. */ placement?: 'top' | 'bottom' | 'split';
   /** kinetic / bubble / statement: words and when each lands (seconds from the start); strong = the inverted word. */
   words?: string[]; wordAt?: number[]; strong?: number;
   /** bars: a small chart drawn on; delta = the change label on the arrow (e.g. "-80%"). */
   bars?: Array<{ label: string; value: number; shown: string }>; delta?: string;
   /** icons: app-style tiles that pop, then get a cross or a tick. */
   icons?: Array<{ emoji: string; label: string; mark: 'x' | 'check' | '' }>;
+  /** doctor: the name strip (lower-third): name with degrees, designation, clinic and place, a small line icon. */
+  name?: string; role?: string; clinic?: string; icon?: string;
 };
 
 const pop = (t: number, delay = 0, config = { damping: 10, stiffness: 210, mass: 0.6 }) => spring({ frame: (t - delay) * FPS, fps: FPS, config });
@@ -261,6 +263,48 @@ function Watermark({ t, theme }: GraphicProps & { theme: BrandTheme }) {
         {theme.logo.above && <span style={{ fontSize: 20, fontWeight: 600, color: theme.soft }}>{theme.logo.above}</span>}
         <span style={{ fontSize: 34, fontWeight: 800 }}>{theme.logo.name}</span>
       </div>}
+    </div>
+  );
+}
+
+/** Small line icons for the doctor's name strip. */
+function StripIcon({ icon, color }: { icon?: string; color: string }) {
+  const p = { fill: 'none', stroke: color, strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  if (icon === 'none') return null;
+  return (
+    <svg width={64} height={64} viewBox="0 0 32 32" style={{ flex: 'none' }}>
+      {icon === 'tooth' ? <path {...p} d="M10 5c-3 0-5 2.5-5 6 0 3 1.5 5 2.3 8.5.8 3.5 1.2 7.5 3.2 7.5 2.4 0 2-6 5.5-6s3.1 6 5.5 6c2 0 2.4-4 3.2-7.5C25.5 16 27 14 27 11c0-3.5-2-6-5-6-2.5 0-3.6 1.6-6 1.6S12.5 5 10 5z" />
+        : icon === 'spine' ? <g {...p}><rect x="12" y="3" width="8" height="4.4" rx="2" /><rect x="11.4" y="9.6" width="9.2" height="4.4" rx="2" /><rect x="11" y="16.2" width="10" height="4.4" rx="2" /><rect x="11.4" y="22.8" width="9.2" height="4.4" rx="2" /></g>
+        : icon === 'leaf' ? <g {...p}><path d="M6 26C6 13 14 6 27 5c0 13-7 21-21 21z" /><path d="M6 26 19 13" /></g>
+        : <g {...p}><path d="M2.5 16S8 7 16 7s13.5 9 13.5 9S24 25 16 25 2.5 16 2.5 16z" /><circle cx="16" cy="16" r="4.6" /></g>}
+    </svg>
+  );
+}
+
+/**
+ * Doctor's name strip (owner, 2026-12-19, replaces the top-left badge): a frosted-glass card at the bottom left with a
+ * glowing accent bar, a line icon, the name with degrees (serif), the designation (spaced capitals in the glow colour)
+ * and the clinic with its place. It slides in from the left once, the first time her face talks.
+ */
+function DoctorName({ t, theme, name = '', role, clinic, icon, placement }: GraphicProps & { theme: BrandTheme }) {
+  const s = ease(t, 0, 0.55); const text = ease(t, 0.18, 0.75);
+  // AI reels' split face beats: compact, between her subtitle (inside the face panel) and the picture card below.
+  const split = placement === 'split';
+  const size = name.length > 24 ? 50 : name.length > 18 ? 54 : 60;
+  return (
+    <div style={{ position: 'absolute', left: 54, top: split ? 1040 : 1330, maxWidth: 972, opacity: Math.min(1, s * 1.4), transformOrigin: 'left top', transform: `translateX(${((1 - s) * -70).toFixed(1)}px)${split ? ' scale(0.8)' : ''}` }}>
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 26, padding: '26px 44px 26px 34px', borderRadius: 30, overflow: 'hidden',
+        background: 'linear-gradient(115deg, rgba(16,22,24,.74), rgba(26,34,36,.58) 60%, rgba(255,255,255,.16))', backdropFilter: 'blur(18px)',
+        border: '1.5px solid rgba(255,255,255,.28)', boxShadow: '0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25)' }}>
+        <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 9, background: theme.ribbon, boxShadow: `0 0 18px ${theme.ribbon}` }} />
+        <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(100deg, transparent ${(20 + 70 * s).toFixed(0)}%, rgba(255,255,255,.10) ${(30 + 70 * s).toFixed(0)}%, transparent ${(42 + 70 * s).toFixed(0)}%)` }} />
+        {icon !== 'none' && <><StripIcon icon={icon} color={theme.glow} /><div style={{ width: 2, alignSelf: 'stretch', margin: '6px 0', background: 'rgba(255,255,255,.35)' }} /></>}
+        <div style={{ display: 'grid', gap: 6, opacity: text, transform: `translateY(${((1 - text) * 10).toFixed(1)}px)` }}>
+          <div style={{ fontFamily: "'VC Playfair', serif", fontWeight: 700, fontSize: size, lineHeight: 1.08, color: '#FFFFFF', whiteSpace: 'nowrap' }}>{name}</div>
+          {role && <div style={{ fontFamily: "'VC Montserrat', sans-serif", fontWeight: 700, fontSize: 29, letterSpacing: 4.5, lineHeight: 1.2, color: theme.glow, whiteSpace: 'nowrap' }}>{role.toUpperCase()}</div>}
+          {clinic && <div style={{ fontFamily: "'VC Montserrat', sans-serif", fontWeight: 500, fontSize: 31, lineHeight: 1.25, color: 'rgba(255,255,255,.86)', whiteSpace: 'nowrap' }}>{clinic}</div>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -488,6 +532,7 @@ function Graphic(p: GraphicProps & { theme: BrandTheme }) {
     case 'comment': return <Comment {...p} />;
     case 'punch': return <Punch {...p} />;
     case 'watermark': return <Watermark {...p} />;
+    case 'doctor': return <DoctorName {...p} />;
     case 'kinetic': return <Kinetic {...p} />;
     case 'bars': return <Bars {...p} />;
     case 'bubble': return <Bubble {...p} />;
@@ -529,7 +574,7 @@ export const ReelGraphics: React.FC<{ graphics: ReelGraphic[]; frameTimes: numbe
     <AbsoluteFill>
       {graphics.filter((g) => time >= g.start && time < g.end).map((g, i) => {
         const out = interpolate(time, [g.end - GRAPHIC_OUT, g.end], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-        return <AbsoluteFill key={i} style={{ opacity: out, transform: g.kind === 'split' || g.kind === 'watermark' ? undefined : `scale(${(0.92 + 0.08 * out).toFixed(3)})` }}><Graphic {...g} t={time - g.start} theme={theme} /></AbsoluteFill>;
+        return <AbsoluteFill key={i} style={{ opacity: out, transform: g.kind === 'split' || g.kind === 'watermark' || g.kind === 'doctor' ? undefined : `scale(${(0.92 + 0.08 * out).toFixed(3)})` }}><Graphic {...g} t={time - g.start} theme={theme} /></AbsoluteFill>;
       })}
     </AbsoluteFill>
   );

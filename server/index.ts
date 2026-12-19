@@ -2949,7 +2949,7 @@ async function cameraTalk(project: Project, python: string, W: number, H: number
   const dir = path.join(project.workDir, 'auto', 'camera-cut'); await fs.mkdir(dir, { recursive: true });
   const words = project.transcript!.words; const keepFile = path.join(dir, 'keep.json');
   const savedEnding = await loadBrandOutro(projectWorkspaceId(project));
-  const keep = JSON.stringify({ keep: followAskLast(words, keepIndexRanges(words, project.edl!.keepRanges), savedEnding ? 'drop' : 'last') });
+  const keep = JSON.stringify({ keep: followAskLast(words, keepIndexRanges(words, project.edl!.keepRanges), savedEnding && !savedEnding.voiceless ? 'drop' : 'last') });
   const done = await Promise.all(['video.mp4', 'speech-master.wav', 'edit.json'].map((name) => fs.stat(path.join(dir, name)).then(() => true, () => false)));
   if (!done.every(Boolean) || await fs.readFile(keepFile, 'utf8').catch(() => '') !== keep) {
     note?.('Cutting your recording (cleaned talk, no zoom)…');
@@ -3678,7 +3678,8 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
     broll = [...broll, ...cutaways.map(({ id, start, end, video, image, transition }) => ({ id, start, end, ...(video ? { video } : { image }), transition }))].sort((a, b) => a.start - b.start);
   }
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
-  const timed = motionPlan ? timeTheMotion(motionPlan, words, ranges, broll, duration, { watermark: Boolean(theme.avatar || theme.logo), hybrid, viewerComment: await viewerCommentOf(project) }) : undefined;
+  const nameStrip = workspaceId ? (await loadClinic(workspaceId)).nameStrip : undefined; // the doctor's name strip (2026-12-19)
+  const timed = motionPlan ? timeTheMotion(motionPlan, words, ranges, broll, duration, { hybrid, viewerComment: await viewerCommentOf(project), ...(nameStrip?.name && nameStrip.enabled !== false ? { doctor: nameStrip } : {}) }) : undefined;
   // The clinic's caricature end screen over her closing follow/subscribe line (nothing drawn over it; user, 2026-11-29).
   // The clinic's saved ending (caricature + name plate + her follow line) plays after the talk instead, when it has one.
   const savedEnding = await loadBrandOutro(workspaceId);
@@ -3688,7 +3689,7 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
   if (mascotClip && !mascotClip.loop && timed!.mascot!.end - timed!.mascot!.start > 5.9) mascotClip = mascots!.clips.find((clip) => clip.loop) ?? mascotClip;
   const mascot = mascotClip ? { file: mascotClip.file, start: timed!.mascot!.start, end: timed!.mascot!.end, plateFrom: mascots!.plateFrom } : null;
   let overlay: string | null = null;
-  const shown = timed?.graphics.filter((g) => g.kind !== 'watermark').length ?? 0;
+  const shown = timed?.graphics.length ?? 0;
   if (timed?.graphics.length) {
     note(`Drawing ${shown} graphics…`);
     overlay = await renderMotionLayer({ theme, graphics: timed.graphics, duration, outputPath: path.join(dir, 'motion-layer.txt'), chromeBin: await detectChromeBin(), workDir: dir, ffmpegBin, onProgress: (f) => note(`Drawing graphics ${Math.round(f * 100)}%`) })
@@ -4083,7 +4084,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     // Kept passages in play order: her follow/subscribe line goes last when she recorded it before the closing ask, or is
     // left out when the clinic has a saved ending (brand-outro.ts: the caricature + her follow line, after every reel).
     const savedEnding = await loadBrandOutro(projectWorkspaceId(project));
-    await fs.writeFile(path.join(dir, 'keep.json'), JSON.stringify({ keep: followAskLast(words, keepIndexRanges(words, project.edl!.keepRanges), savedEnding ? 'drop' : 'last') }));
+    await fs.writeFile(path.join(dir, 'keep.json'), JSON.stringify({ keep: followAskLast(words, keepIndexRanges(words, project.edl!.keepRanges), savedEnding && !savedEnding.voiceless ? 'drop' : 'last') }));
     // Every clip with its place on the project timeline, its own analysis audio and its own colour conversion.
     const clips = syncProjectTimeline(project).map((clip) => ({ path: clip.sourcePath, start: clip.timelineStart, end: clip.timelineEnd, audio: clip.audioPath ?? '', color: colorVideoFilter(clip.media, false) }));
     await fs.writeFile(path.join(dir, 'clips.json'), JSON.stringify(clips));
@@ -7850,7 +7851,7 @@ async function timedSoundsFor(project: Project, job: AutoJob, talkSeconds: numbe
   const placed = JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'broll-placed.json'), 'utf8').catch(() => '{"scenes":[]}')) as { scenes: Array<{ id: string; start: number; end: number; image?: string; video?: string }> };
   const theme = await loadBrandTheme(projectWorkspaceId(project), await projectPack(project));
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
-  return timeTheMotion(plan, project.transcript.words, ranges, placed.scenes, talkSeconds, { watermark: Boolean(theme.avatar || theme.logo), hybrid, viewerComment: await viewerCommentOf(project) }).sounds;
+  return timeTheMotion(plan, project.transcript.words, ranges, placed.scenes, talkSeconds, { hybrid, viewerComment: await viewerCommentOf(project) }).sounds;
 }
 /** Make the reel `speed` times faster from its 1x files (waits until done). */
 async function makeReelSpeed(project: Project, job: AutoJob, speed: number, ffmpegBin: string) {
@@ -8033,7 +8034,7 @@ async function applySavedEnding(project: Project, job: AutoJob, log: (line: stri
   const talk = (ranges: EditRange[]) => Math.round(ranges.reduce((sum, range) => sum + range.end - range.start, 0) * 1000) / 1000;
   // Her own follow line: the last kept range, when the reel's closing follow sentence starts in it.
   const last = edit.ranges.at(-1)!; const followAt = closingFollowAsk(words, edit.ranges);
-  const dropLast = followAt !== undefined && edit.ranges.length > 1 && followAt >= talk(edit.ranges.slice(0, -1)) - 0.01;
+  const dropLast = !outro.voiceless && followAt !== undefined && edit.ranges.length > 1 && followAt >= talk(edit.ranges.slice(0, -1)) - 0.01;
   const ranges = dropLast ? edit.ranges.slice(0, -1) : edit.ranges; const talkEnd = talk(ranges);
   if (dropLast) {
     log(`her own follow line (${words.slice(last.words[0], last.words[1] + 1).map((w) => w.text).join(' ')}) is taken out; the talk now ends at ${talkEnd.toFixed(2)} s`);

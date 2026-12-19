@@ -9,7 +9,8 @@
  * - the clinic's free PDF scrolling on a phone while the speaker talks about it (brands/<id>/freebies),
  * - a transition for each B-roll picture (dissolve, slide, zoom, flash, or a split screen with a title),
  * - a sound for every moment from the local motion-sfx library (never the same sound twice in a row).
- * The clinic's avatar badge shows as a watermark whenever nothing else is at the top of the frame.
+ * The top-left clinic badge (watermark) is gone for every account (owner, 2026-12-19: "looks unprofessional"); a
+ * doctor's name strip (name, designation, clinic) shows once instead, at the bottom, the first time her face talks.
  *
  * The plan stores word ids; timeTheMotion() turns it into times on the edited reel once the cut is final.
  */
@@ -59,7 +60,9 @@ export type ReelMotionPlan = {
 };
 
 /** A timed graphic on the edited reel; mirrors ReelGraphic in Graphics.tsx (props are the template's props). */
-export type ReelGraphic = { kind: 'headline' | 'mythfact' | 'counter' | 'checklist' | 'comment' | 'punch' | 'split' | 'watermark' | 'viewer' | (typeof HYBRID_KINDS)[number]; start: number; end: number; [prop: string]: unknown };
+/** A doctor's lower-third: name with degrees, designation, clinic and place; icon = eye | tooth | spine | leaf. */
+export type DoctorStrip = { name: string; role?: string; clinic?: string; icon?: string };
+export type ReelGraphic = { kind: 'headline' | 'mythfact' | 'counter' | 'checklist' | 'comment' | 'punch' | 'split' | 'watermark' | 'doctor' | 'viewer' | (typeof HYBRID_KINDS)[number]; start: number; end: number; [prop: string]: unknown };
 export type TimedMotion = { graphics: ReelGraphic[]; kicks: number[]; /** Spans with no glass captions (stick scenes keep their own, kinetic/statement text replaces them). */ noCaptions?: Array<[number, number]>; sounds: ReelSoundCue[]; transitions: Record<string, BrollTransition>; /** The caricature end screen over her closing follow/subscribe line (clip id; '' = the clinic's default clip). */ mascot?: { id: string; start: number; end: number } };
 /** Extra things a clinic can have in its reels (offered to the planner): free PDFs and mascot clips. */
 export type MotionExtras = { freebies?: Array<{ keyword: string; title: string; about: string }>; mascots?: Array<{ id: string; useWhen: string }>;
@@ -299,6 +302,7 @@ export async function planReelMotion(options: {
 export function animatedFor(graphic: ReelGraphic) {
   switch (graphic.kind) {
     case 'watermark': return 0.35;
+    case 'doctor': return 0.9;
     case 'punch': return 0.6;
     case 'headline': return 0.9;
     case 'viewer': return 0.6;
@@ -354,7 +358,9 @@ const PUNCH_HOLD = 1.6;
  * a B-roll picture, crowd another graphic at the top of the frame or run off the end is dropped here, so a sloppy
  * plan stays tidy. `broll` is the placed B-roll (edited times).
  */
-export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditRange[], broll: Array<{ id: string; start: number; end: number; image?: string; video?: string }>, duration: number, options: { watermark?: boolean; hybrid?: HybridVisual[];
+export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditRange[], broll: Array<{ id: string; start: number; end: number; image?: string; video?: string }>, duration: number, options: { /** Ignored since 2026-12-19 (no badge). */ watermark?: boolean; hybrid?: HybridVisual[];
+  /** The doctor's name strip (clinic.json nameStrip): shown once, ~3.6 s, the first time her face talks after the opening. */
+  doctor?: DoctorStrip;
   /** A real viewer comment the reel answers (owner, 2026-12-15): its reply card opens the reel instead of the hook headline. */
   viewerComment?: string } = {}): TimedMotion {
   const index = new Map(words.map((word, i) => [word.id, i]));
@@ -506,14 +512,24 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
     if (scene.end < duration - 0.5) sound(scene.end, next('back'), 0.55);
   }
 
-  // Watermark: the clinic's badge, whenever the top of the frame is free (also over split-screen cards; not over the PDF).
-  if (options.watermark) {
-    const busy = [...top, ...broll.filter((scene) => scene.video).map((scene) => [scene.start, scene.end] as [number, number]), ...(mascot ? [[mascot.start, mascot.end] as [number, number]] : [])].sort((a, b) => a[0] - b[0]);
-    let from = 0.3;
-    for (const [a, b] of [...busy, [duration + 1, duration + 1] as [number, number]]) {
-      const until = Math.min(a - 0.15, duration);
-      if (until - from >= 1.2) graphics.push({ kind: 'watermark', start: from, end: until });
-      from = Math.max(from, b + 0.15);
+  // Doctor's name strip (owner, 2026-12-19): once, bottom left in the caption band (captions step aside for it), the first
+  // time her face is on screen and free for ~3.6 s after the opening (never over pictures, stick scenes, split cards,
+  // the caricature or middle text). It replaces the old top-left badge.
+  if (options.doctor?.name) {
+    const opening = Math.max(2.4, ...graphics.filter((g) => g.kind === 'headline' || g.kind === 'viewer').map((g) => g.end + 0.2));
+    // Camera reels: anywhere her face is free. Hybrid (AI) reels: inside one face beat; a full-face beat first, else a
+    // split face beat (face on top, picture card below), where a compact strip sits between her subtitle and the card.
+    const beat = (a: number, b: number, split: boolean) => hybrid?.some((v) => v.kind === 'talking' && (v.mode === 'split') === split && a >= v.start + 0.25 && b <= v.end - 0.1);
+    const fits = (a: number, b: number, split: boolean) => b <= duration - 1 && (hybrid ? beat(a, b, split) : !split) && clear(mid, a, b)
+      && (split || !covered(a, b)) && !graphics.some((g) => g.kind === 'split' && a < g.end + 0.15 && b > g.start - 0.15);
+    placing: for (const split of [false, true]) for (const hold of [3.6, 2.8, 2.2]) {
+      for (let t = opening; t <= Math.min(duration * 0.6, duration - hold - 1); t += 0.1) {
+        if (!fits(t, t + hold, split)) continue;
+        const { name, role, clinic, icon } = options.doctor;
+        graphics.push({ kind: 'doctor', start: t, end: t + hold, name, ...(role ? { role } : {}), ...(clinic ? { clinic } : {}), ...(icon ? { icon } : {}), ...(split ? { placement: 'split' } : {}) });
+        sound(t, 'ui-pop-sound', 0.45);
+        break placing;
+      }
     }
   }
 
@@ -539,7 +555,7 @@ export function timeTheMotion(plan: ReelMotionPlan, words: Word[], ranges: EditR
   // Kinetic words and statement lines replace the captions while shown (camera reels too); stick scenes keep their own,
   // and split face beats have their subtitle drawn inside the face panel (hybrid_base.py, owner 2026-12-09).
   const splitFaces = (hybrid ?? []).filter((v) => v.kind === 'talking' && v.mode === 'split');
-  const noCaptions: Array<[number, number]> = [...sticks.map((v) => [v.start, v.end] as [number, number]), ...splitFaces.map((v) => [v.start, v.end] as [number, number]), ...graphics.filter((g) => MID_GRAPHICS.has(g.kind)).map((g) => [g.start, g.end] as [number, number])].sort((a, b) => a[0] - b[0]);
+  const noCaptions: Array<[number, number]> = [...sticks.map((v) => [v.start, v.end] as [number, number]), ...splitFaces.map((v) => [v.start, v.end] as [number, number]), ...graphics.filter((g) => MID_GRAPHICS.has(g.kind) || g.kind === 'doctor').map((g) => [g.start, g.end] as [number, number])].sort((a, b) => a[0] - b[0]);
   return { graphics: graphics.sort((a, b) => a.start - b.start), kicks, sounds: spaced, transitions, ...(noCaptions.length ? { noCaptions } : {}), ...(mascot ? { mascot } : {}) };
 }
 

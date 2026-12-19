@@ -23,6 +23,8 @@ const exec = promisify(execFile);
 export type ClinicInfo = {
   clinicName?: string; doctorName?: string; pronoun?: 'she' | 'he' | 'they'; about?: string; place?: string; phone?: string; address?: string; hours?: string;
   instagram?: string; caricature?: 'doctor' | 'mascot'; flowAccount?: string;
+  /** The doctor's name strip on her reels (owner, 2026-12-19); no strip without it. */
+  nameStrip?: { name: string; role?: string; clinic?: string; icon?: 'eye' | 'tooth' | 'spine' | 'leaf' | 'none'; enabled?: boolean };
 };
 const CLINIC_KEYS = ['clinicName', 'doctorName', 'about', 'place', 'phone', 'address', 'hours', 'instagram', 'flowAccount'] as const;
 

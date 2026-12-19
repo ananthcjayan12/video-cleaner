@@ -33,7 +33,7 @@ test('a sloppy AI plan is cleaned: unknown words, sounds, kinds and long texts a
   assert.deepEqual(plan.transitions, [{ sceneId: 's1', kind: 'slide' }, { sceneId: 's2', kind: 'slide' }]);
 });
 
-test('timing keeps graphics off pictures and apart, places the watermark in the gaps, and never repeats a sound', () => {
+test('timing keeps graphics off pictures and apart, shows the doctor name strip once (no badge), and never repeats a sound', () => {
   const plan = validateMotionPlan({
     hook: { tag: 'TIPS', line: 'Hook', ribbon: '', emoji: '', sfx: 'impacts-deep-hit-2' },
     graphics: [
@@ -46,16 +46,20 @@ test('timing keeps graphics off pictures and apart, places the watermark in the 
     cta: { wordId: 'w58', keyword: 'CLEAN', line: 'Free PDF', sfx: 'ui-success' },
     transitions: [{ sceneId: 'b1', kind: 'flash' }],
   }, ids, ['b1']);
-  const timed = timeTheMotion(plan, words, ranges, [{ id: 'b1', start: 9.5, end: 12, image: '/x.png' }], 30, { watermark: true });
-  const shown = timed.graphics.filter((g) => g.kind !== 'watermark');
+  const timed = timeTheMotion(plan, words, ranges, [{ id: 'b1', start: 9.5, end: 12, image: '/x.png' }], 30, { watermark: true, doctor: { name: 'Dr. Athira', role: 'Eye & ENT', clinic: 'Nethra Sanjeevani', icon: 'eye' } });
+  const shown = timed.graphics.filter((g) => g.kind !== 'doctor');
   assert.deepEqual(shown.map((g) => [g.kind, g.start]), [['headline', 0.1], ['mythfact', 4], ['checklist', 17], ['punch', 23], ['comment', 27.5]]);
   assert.equal(shown.find((g) => g.kind === 'mythfact')!.end, 8.4); // fact at 2 s + 2.4 s to read it
   assert.deepEqual(shown.find((g) => g.kind === 'checklist')!.itemAt, [0.5, 1.5]);
   assert.deepEqual(timed.kicks, [23, 25]); // w47 (23.5 s) is too close to the punch at 23 s
   assert.equal(timed.transitions.b1, 'flash');
-  // Watermark only where the top of the frame is free.
-  for (const mark of timed.graphics.filter((g) => g.kind === 'watermark')) for (const g of shown) assert.ok(mark.end <= g.start || mark.start >= g.end, `${mark.start}-${mark.end} vs ${g.kind}`);
-  assert.ok(timed.graphics.some((g) => g.kind === 'watermark'));
+  // No badge any more (owner, 2026-12-19); the name strip shows once after the opening, off the picture, captions aside.
+  assert.ok(!timed.graphics.some((g) => g.kind === 'watermark'));
+  const strip = timed.graphics.filter((g) => g.kind === 'doctor');
+  assert.equal(strip.length, 1);
+  assert.ok(strip[0].start >= 3 && strip[0].end <= 9.5 - 0.15, `${strip[0].start}-${strip[0].end}`);
+  assert.equal(strip[0].name, 'Dr. Athira');
+  assert.ok(timed.noCaptions?.some(([a, b]) => a === strip[0].start && b === strip[0].end));
   for (let i = 1; i < timed.sounds.length; i++) {
     assert.notEqual(timed.sounds[i].sfx, timed.sounds[i - 1].sfx);
     assert.ok(timed.sounds[i].at - timed.sounds[i - 1].at >= 0.45);
@@ -205,4 +209,17 @@ test('an English account gets English on-screen text: the prompt says so and Mal
   assert.equal(kept.hook?.line, 'Yard ആർക്ക് വേണ്ടി?');
   assert.equal(kept.graphics.length, 2);
   assert.equal(validateMotionPlan({ ...raw, cta: { ...raw.cta, keyword: 'CRM' } }, ids, []).cta?.keyword, 'PDF', 'other comment words still become the freebie word');
+});
+
+test('AI reels: the doctor name strip sits in a face beat, a compact one between face and card in a split beat', () => {
+  const words = Array.from({ length: 60 }, (_, i) => ({ id: `w${i}`, text: `w${i}`, start: i * 0.5, end: i * 0.5 + 0.4 }));
+  const ranges = [{ words: [0, 59] as [number, number], start: 0, end: 30 }];
+  const plan = validateMotionPlan({ graphics: [], punches: [], kicks: [], transitions: [] }, new Set(words.map((w) => w.id)), []);
+  const doctor = { name: 'Dr. Abhisha', role: 'Physiotherapist', clinic: 'Rebirth', icon: 'spine' };
+  const split = [{ kind: 'broll', mode: 'full', start: 0, end: 6.6 }, { kind: 'talking', mode: 'split', start: 6.6, end: 9.2 }, { kind: 'broll', mode: 'full', start: 9.2, end: 30 }] as never;
+  const a = timeTheMotion(plan, words, ranges, [], 30, { hybrid: split, doctor }).graphics.filter((g) => g.kind === 'doctor');
+  assert.equal(a.length, 1); assert.equal(a[0].placement, 'split'); assert.ok(a[0].start >= 6.85 && a[0].end <= 9.1);
+  const full = [{ kind: 'talking', mode: 'split', start: 3, end: 6 }, { kind: 'talking', start: 10, end: 15 }, { kind: 'broll', mode: 'full', start: 15, end: 30 }] as never;
+  const b = timeTheMotion(plan, words, ranges, [], 30, { hybrid: full, doctor }).graphics.filter((g) => g.kind === 'doctor');
+  assert.equal(b.length, 1); assert.equal(b[0].placement, undefined); assert.ok(b[0].start >= 10.25);
 });

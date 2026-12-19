@@ -13,3 +13,4 @@ NotoSansMono-ExtraBold.ttf: Noto Sans Mono by Google, SIL Open Font License 1.1 
 - Noto Serif Display Italic + Noto Serif Malayalam Medium (Google), SIL Open Font License 1.1 (hybrid reel statement lines)
 - Chilanka (Santhosh Thottingal, SMC) https://github.com/google/fonts/tree/main/ofl/chilanka   (split face-beat captions, Malayalam)
 - Comfortaa (Johan Aakerlund)         https://github.com/google/fonts/tree/main/ofl/comfortaa  (split face-beat captions, English)
+- Playfair Display (Claus Eggers Sørensen) https://github.com/google/fonts/tree/main/ofl/playfairdisplay (doctor name strip)

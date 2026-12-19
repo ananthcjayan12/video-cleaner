@@ -20,6 +20,8 @@ const FONTS: Array<{ family: string; file: string; weight: string }> = [
   // Statement lines in hybrid reels (elegant italic serif, as in editorial creator reels); Malayalam falls to Noto Serif Malayalam.
   { family: 'VC Serif Italic', file: 'fonts/NotoSerifDisplay-Italic.ttf', weight: '100 900' },
   { family: 'VC Serif Malayalam', file: 'fonts/NotoSerifMalayalam-Medium.ttf', weight: '100 900' },
+  // Doctor name strip (lower-third): Playfair Display for the name.
+  { family: 'VC Playfair', file: 'fonts/PlayfairDisplay-VF.ttf', weight: '400 900' },
 ];
 export const SERIF_STACK = "'VC Serif Italic', 'VC Serif Malayalam', serif";
 

@@ -18,7 +18,8 @@ const exec = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FONTS = path.join(repoRoot, 'remotion', 'captions', 'public', 'fonts');
 
-export type BrandOutro = { video: string; voice: string; seconds: number; voiceSeconds: number };
+/** voiceless: a designed end card (owner, 2026-12-19) with no line of its own, so her own closing line stays in the edit. */
+export type BrandOutro = { video: string; voice: string; seconds: number; voiceSeconds: number; voiceless?: boolean };
 export type OutroPlate = { above: string; name: string; below: string; place?: string; phone?: string };
 
 /** The clinic's saved ending, or null when it has none. */
@@ -30,7 +31,7 @@ export async function loadBrandOutro(workspaceId: string | undefined): Promise<B
   const video = path.join(dir, 'outro.mp4'); const voice = path.join(dir, 'voice.wav');
   if (!(await fs.stat(video).catch(() => null)) || !(await fs.stat(voice).catch(() => null))) return null;
   const seconds = Number(saved.seconds); const voiceSeconds = Number(saved.voiceSeconds);
-  return seconds > 0.5 && seconds < 10 ? { video, voice, seconds, voiceSeconds: voiceSeconds > 0 ? voiceSeconds : seconds } : null;
+  return seconds > 0.5 && seconds < 10 ? { video, voice, seconds, voiceSeconds: voiceSeconds > 0 ? voiceSeconds : seconds, ...(saved.voiceless ? { voiceless: true } : {}) } : null;
 }
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -80,6 +81,32 @@ export async function makeBrandOutro(options: { workspaceId: string; projectDir:
     '-filter_complex', '[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[m];[m][1:v]overlay=0:0,format=yuv420p[v]',
     '-map', '[v]', '-frames:v', String(Math.round(seconds * 30)), '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p', '-r', '30', '-movflags', '+faststart', path.join(dir, 'outro.mp4')]);
   const info = { seconds, voiceSeconds, plate, from: { project: path.basename(projectDir), start, end }, made: new Date().toISOString() };
+  await fs.writeFile(path.join(dir, 'outro.json'), JSON.stringify(info, null, 2));
+  return { dir, ...info };
+}
+
+/**
+ * The clinic's designed END CARD as its saved ending (owner, 2026-12-19: logo, doctor, designation, address, phone,
+ * hours; the design approved as a still): brands/<id>/outro/endcard.png becomes outro.mp4, the card settling in with a
+ * soft push (0.6 s) and then holding, with a silent voice track. It has no line of its own (voiceless), so her own
+ * closing follow line stays in the reel and the card comes after it. The old caricature ending, if any, is kept aside.
+ */
+export async function makeEndCard(options: { workspaceId: string; image: string; ffmpegBin: string; seconds?: number }) {
+  const dir = path.join(brandDir(options.workspaceId), 'outro'); await fs.mkdir(dir, { recursive: true });
+  const seconds = options.seconds ?? 3.5;
+  const old = await fs.readFile(path.join(dir, 'outro.json'), 'utf8').then((text) => JSON.parse(text) as { kind?: string }, () => null);
+  if (old && old.kind !== 'endcard') {
+    const keep = path.join(dir, `caricature-ending-${new Date().toISOString().slice(0, 10)}`); await fs.mkdir(keep, { recursive: true });
+    for (const name of ['outro.json', 'outro.mp4', 'voice.wav', 'plate.png', 'plate.html']) await fs.rename(path.join(dir, name), path.join(keep, name)).catch(() => undefined);
+  }
+  const card = path.join(dir, 'endcard.png');
+  if (path.resolve(options.image) !== path.resolve(card)) await fs.copyFile(options.image, card);
+  const frames = Math.round(seconds * 30);
+  await exec(options.ffmpegBin, ['-v', 'error', '-y', '-loop', '1', '-framerate', '30', '-i', card, '-vf',
+    "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='2*trunc(540*(1+0.06*pow(max(0,1-t/0.6),3)))':h=-2:eval=frame,crop=1080:1920,setsar=1,fade=t=in:st=0:d=0.25:color=black,format=yuv420p",
+    '-frames:v', String(frames), '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p', '-r', '30', '-movflags', '+faststart', path.join(dir, 'outro.mp4')]);
+  await exec(options.ffmpegBin, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', seconds.toFixed(3), path.join(dir, 'voice.wav')]);
+  const info = { kind: 'endcard', voiceless: true, seconds: frames / 30, voiceSeconds: frames / 30, image: 'endcard.png', made: new Date().toISOString() };
   await fs.writeFile(path.join(dir, 'outro.json'), JSON.stringify(info, null, 2));
   return { dir, ...info };
 }
