@@ -273,6 +273,13 @@ export async function loadProjectDirectory(workDir: string): Promise<Project | n
     media: raw.media,
     workspaceId: typeof raw.workspaceId === 'string' && raw.workspaceId ? raw.workspaceId : undefined,
     postedAt: typeof raw.postedAt === 'string' ? raw.postedAt : undefined,
+    // Media cleanup state (2026-12-19: these were dropped on every restart, so cleaned reels were cleaned again, the
+    // R2 link to a posted reel was forgotten and a reel the owner tapped Keep on lost that choice).
+    mediaCleanedAt: typeof raw.mediaCleanedAt === 'string' ? raw.mediaCleanedAt : undefined,
+    mediaCleanVersion: typeof raw.mediaCleanVersion === 'number' ? raw.mediaCleanVersion : undefined,
+    r2Videos: raw.r2Videos && typeof raw.r2Videos === 'object' ? raw.r2Videos : undefined,
+    cleanupNoticeAt: typeof raw.cleanupNoticeAt === 'string' ? raw.cleanupNoticeAt : undefined,
+    keepMedia: raw.keepMedia === true ? true : undefined,
     instagramPost: raw.instagramPost && typeof raw.instagramPost === 'object' && typeof raw.instagramPost.account === 'string' ? raw.instagramPost : undefined,
     youtubePost: raw.youtubePost && typeof raw.youtubePost === 'object' && typeof raw.youtubePost.channelId === 'string' ? raw.youtubePost : undefined,
   };
