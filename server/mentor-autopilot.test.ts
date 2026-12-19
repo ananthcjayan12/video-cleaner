@@ -215,3 +215,12 @@ test('R3: a made reel is never written a second time; a new version stops it; un
   assert.deepEqual(mentorWriteDecision({ ...base, old: false, replaces: false, rulesOnly: true }), { made: 'It was made by hand.' });
   assert.deepEqual(mentorWriteDecision({ ...base, remake: true, old: false, record: { state: 'held' } }), { write: 'remake' });
 });
+
+test('autopilot: an unfilmed reel switches to the AI face 90 min before its slot, never after it', async () => {
+  const { filmAiDue } = await import('./mentor-autopilot.js');
+  const slot = postMoment({ day: '2026-12-20', time: '13:00' })!; // 07:30 UTC
+  assert.equal(filmAiDue(slot, at('2026-12-20T05:59:00Z')), false, '11:29 am: she can still film');
+  assert.equal(filmAiDue(slot, at('2026-12-20T06:00:00Z')), true, '11:30 am');
+  assert.equal(filmAiDue(slot, at('2026-12-20T07:29:00Z')), true);
+  assert.equal(filmAiDue(slot, at('2026-12-20T07:30:00Z')), false, 'the slot is gone: the queue moves it');
+});

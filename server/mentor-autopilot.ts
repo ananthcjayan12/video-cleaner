@@ -122,6 +122,12 @@ export const APPROVED_GRACE_MS = 10 * 60_000;
 /** Starting an approved reel failed this many times: it waits in "Needs you" with a notification. */
 export const APPROVED_TRIES = 2;
 
+/** A reel she films herself, still without her video this long before its slot, is made with her AI face + cloned voice
+ *  instead (accounts whose mentor cadence says unfilmed: "ai_face"; owner, 2026-12-19). A reel takes 15-45 min. */
+export const FILM_AI_LEAD_MS = 90 * 60_000;
+/** Time to switch an unfilmed reel to the AI face: inside the lead window, before its slot (a missed slot is the queue's). */
+export const filmAiDue = (at: Date, now: Date) => now.getTime() >= at.getTime() - FILM_AI_LEAD_MS && now.getTime() < at.getTime();
+
 /** When the autopilot starts an approved reel nobody started: 40 min before its slot, at least 10 min after the approval. */
 export function approvedStartAt(record: Pick<AutopilotRecord, 'day' | 'time' | 'approved' | 'updatedAt'>): Date | null {
   const at = postMoment(record); if (!at) return null;

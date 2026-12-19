@@ -21,7 +21,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRuleList, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, mentorWriteDecision, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
+import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, filmAiDue, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, mentorWriteDecision, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, dropLeadingLabels, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, SPEAKER, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
@@ -5338,6 +5338,44 @@ async function filmReminders(scripts: Awaited<ReturnType<typeof loadReadyMentorS
   }
 }
 
+/** An account's cadence in the Reels Mentor's profiles (by its Instagram handle), or undefined. */
+async function mentorCadence(account: string): Promise<{ unfilmed?: unknown } | undefined> {
+  const handle = (await workspaceFor(account).catch(() => undefined))?.instagram; if (!handle) return undefined;
+  const file = process.env.MENTOR_PROFILES || path.join(os.homedir(), 'phone-insights', 'mentor', 'profiles.json');
+  const profiles = await fs.readFile(file, 'utf8').then((text) => JSON.parse(text) as Record<string, { cadence?: { unfilmed?: unknown } }>, () => ({} as Record<string, never>));
+  return profiles[handle]?.cadence;
+}
+/**
+ * Not filmed in time (owner, 2026-12-19: "if she doesn't film, create it by AI and then post"): a reel she films herself
+ * that still has no video 90 min before its slot is switched to her AI face + cloned voice (as "Make it with my AI face",
+ * but made at once, not waiting for her approval) and goes out at its slot like any automatic reel. Only for accounts
+ * whose cadence says unfilmed: "ai_face" and that have an AI face and cloned voice. A script held for its proof, its
+ * promise or its clarity stays held, as it would be for any automatic reel.
+ */
+async function filmToAi(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
+  const now = new Date();
+  for (const item of scripts) {
+    const account = item.account ?? PERSONAL_WORKSPACE.id; const record = records.get(item.id);
+    if (item.mentor.asked || item.mentor.missedAt || !waitingForFilm(item, record) || reelTitled(account, item.title)) continue;
+    const at = postMoment(item.mentor); if (!at || !filmAiDue(at, now)) continue;
+    if ((await mentorCadence(account))?.unfilmed !== 'ai_face') continue;
+    const ctx = await shareStudio(account, 'admin'); const studio = ctx ? await loadStudioSettings(ctx.account) : null;
+    if (!studio?.faceLook || !studio.cloneVoiceId) continue;
+    const held = item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises'
+      : item.clarityWarning ? 'its script needs a look' : rewriteWait(item.rewriting, at, now) ? 'its script is being written again' : '';
+    if (held) { if (record?.error !== held) { console.log(`[film→ai] ${item.id} (${account}): not filmed, but not made with the AI face: ${held}`); if (record) { const next = { ...record, error: held }; await saveAutopilot(next); records.set(item.id, next); } } continue; }
+    const format = `AI face + her own cloned voice (not filmed in time)${item.mentor.format ? `; was: ${item.mentor.format.replace(/real[- ]?camera|phone (video|camera)|own (phone|camera)|filmed|films?/gi, '').trim()}` : ''}`;
+    const next = { ...item, myFace: account, mentor: { ...item.mentor, film: false, format } };
+    await writeMentorScript(next);
+    await fs.rm(path.join(autopilotDir(), `${item.id}.json`), { force: true }); records.delete(item.id);
+    const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
+    console.log(`[film→ai] ${item.id} (${account}): "${item.title}" not filmed by ${item.mentor.day} ${time}: making it with the AI face`);
+    void notify(account, { title: 'Not filmed, so made with your AI face', body: `${item.title}: no video yet, so PractiReel is making it with your AI face and voice. It goes out ${clockLabel(time)}.`.slice(0, 180), url: '/#home', tag: `film-${item.id}` }, true);
+    await autopilotMake(next, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, updatedAt: '' });
+    const made = await loadAutopilot(item.id); if (made) records.set(item.id, made);
+  }
+}
+
 let autopilotRunning = false;
 // ---- Overnight making (server/mentor-autopilot.ts isNight, owner 2026-12-15): 10 pm-6 am India time the next day's
 // mentor reels are made a few at a time (Claude on the Batch API, faces on one warm GPU) and wait "held" for their slot.
@@ -5415,6 +5453,7 @@ async function autopilotTick() {
     const scripts = await loadReadyMentorScripts(); const records = await loadAutopilotRecords();
     await requeueAll(await postingQueue(scripts, records), scripts, records, paused);
     await filmReminders(scripts, records); // paused or not: she is reminded to film
+    if (!paused) await filmToAi(scripts, records).catch((error) => console.error('[film→ai]', error)); // not filmed in time: her AI face
     // On: a reel made while paused (or filmed early) goes out at its (moved) slot; a kept one waits for the owner.
     if (!paused) for (const record of records.values()) {
       const at = record.state === 'held' && !record.kept && !record.missedAt ? postMoment(record) : null;
