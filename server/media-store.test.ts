@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cleanupStep, encodeKey, removeReelMedia, signR2, type R2Config } from './media-store.js';
+import { cleanupStep, encodeKey, reelMediaToKeep, removeReelMedia, signR2, type R2Config } from './media-store.js';
 
 // Amazon's published Signature V4 examples (S3 docs: "Signature Calculations for the Authorization Header" and
 // "Authenticating Requests: Using Query Parameters"), with their example key.
@@ -53,4 +53,20 @@ test('cleanup removes videos, voice tracks, frame folders and working picture fo
   assert.equal(await removeReelMedia(dir, [outside]), 950);
   for (const rel of ['project.json', 'auto/job.json', 'exports/cover.png', 'thumb-pose/p.png', 'broll/b1.png']) assert.ok(await fs.stat(path.join(dir, rel)), rel);
   for (const rel of ['auto/base.mp4', 'auto/shots', 'auto/captions-glass-frames', 'exports/reel-auto-reel.mp4', 'broll/codex-work', 'auto/hybrid-broll', 'picture-library']) assert.equal(await fs.stat(path.join(dir, rel)).catch(() => null), null, rel);
+});
+
+test('a reel brought back from R2 is not cleaned again for 3 days', () => {
+  const t = Date.parse('2026-12-19T00:00:00Z'); const at = (days: number) => new Date(t - days * 86_400_000).toISOString();
+  assert.equal(cleanupStep({ createdAt: at(30), postedAt: at(10), mediaRestoredAt: at(1) }, t), 'none');
+  assert.equal(cleanupStep({ createdAt: at(30), postedAt: at(10), mediaRestoredAt: at(3) }, t), 'posted');
+});
+
+test('before cleanup: videos, AI face clips, pictures and the source go to R2; rendered frames and Codex scratch do not', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'reel-keep-'));
+  const put = async (rel: string) => { await fs.mkdir(path.dirname(path.join(dir, rel)), { recursive: true }); await fs.writeFile(path.join(dir, rel), 'x'); };
+  for (const rel of ['exports/r-auto-reel.mp4', 'auto/hybrid-talking/seg-04.mp4', 'auto/hybrid-talking/seg-04.mp4.head.json', 'auto/hybrid-broll/seg-02.png',
+    'auto/motion-layer-frames/f1.png', 'broll/codex-work/s/s.png', 'project.json', 'exports/cover.jpg']) await put(rel);
+  const source = path.join(dir, '..', `${path.basename(dir)}-src.mov`); await fs.writeFile(source, 'x');
+  const kept = (await reelMediaToKeep(dir, [source])).map(([, name]) => name).sort();
+  assert.deepEqual(kept, [`_uploads/${path.basename(source)}`, 'auto/hybrid-broll/seg-02.png', 'auto/hybrid-talking/seg-04.mp4', 'auto/hybrid-talking/seg-04.mp4.head.json', 'exports/r-auto-reel.mp4']);
 });

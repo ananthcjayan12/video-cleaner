@@ -42,7 +42,9 @@ export type Project = {
   postedAt?: string;
   /** Media cleanup (server/media-store.ts, owner 2026-12-14): when the reel's videos were deleted on this server, the
    *  finished reel kept in R2 for 14 days (file name → R2 key), the "not posted" notice, and "Keep" from that notice. */
-  mediaCleanedAt?: string; /** Which cleanup deleted its files (index.ts MEDIA_CLEAN_VERSION). */ mediaCleanVersion?: number; r2Videos?: Record<string, string>; cleanupNoticeAt?: string; keepMedia?: boolean;
+  mediaCleanedAt?: string; /** Which cleanup deleted its files (index.ts MEDIA_CLEAN_VERSION). */ mediaCleanVersion?: number; r2Videos?: Record<string, string>;
+  /** Every file the cleanup deleted, copied to R2 first (absolute path here → work/… key) and when they were brought back. */
+  r2Work?: Record<string, string>; mediaRestoredAt?: string; cleanupNoticeAt?: string; keepMedia?: boolean;
   /** The reel's Instagram post in PostPilot (scheduled or published to the account's channel). */
   instagramPost?: InstagramPost;
   /** The reel's YouTube Short in PostPilot (scheduled or published to the account's channel). */
@@ -278,6 +280,8 @@ export async function loadProjectDirectory(workDir: string): Promise<Project | n
     mediaCleanedAt: typeof raw.mediaCleanedAt === 'string' ? raw.mediaCleanedAt : undefined,
     mediaCleanVersion: typeof raw.mediaCleanVersion === 'number' ? raw.mediaCleanVersion : undefined,
     r2Videos: raw.r2Videos && typeof raw.r2Videos === 'object' ? raw.r2Videos : undefined,
+    r2Work: raw.r2Work && typeof raw.r2Work === 'object' ? raw.r2Work : undefined,
+    mediaRestoredAt: typeof raw.mediaRestoredAt === 'string' ? raw.mediaRestoredAt : undefined,
     cleanupNoticeAt: typeof raw.cleanupNoticeAt === 'string' ? raw.cleanupNoticeAt : undefined,
     keepMedia: raw.keepMedia === true ? true : undefined,
     instagramPost: raw.instagramPost && typeof raw.instagramPost === 'object' && typeof raw.instagramPost.account === 'string' ? raw.instagramPost : undefined,

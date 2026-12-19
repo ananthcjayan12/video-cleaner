@@ -4,7 +4,7 @@ import { listThumb, thumbWidth } from './list-thumb.js';
 import { checkTimeline, clipLength, isUntouched, joinArgs, layoutClips, mergeRuns, scaleTimeline, segmentArgs, textsAss, transitionSeconds, type ClipTimeline, type MediaInfo as ClipMediaInfo, type TimelineClip } from './reel-clips.js';
 import { checkAdds, checkKeep, checkPictures, checkTexts, splitMoment, type EditAdd, cutPlayRanges, cutWords, flagsToIndexRanges, cutPieces, keepSpans, keptFlags, remapMoment, remapTime, spansSeconds, type CutPiece } from './reel-edit.js';
 import { LONG_CLIP, askGemini, prepareOwnMedia } from './own-media-prep.js';
-import { cleanupStep, hasObject, linkFor, loadR2, nightlyBackup, putFile, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS } from './media-store.js';
+import { cleanupStep, getFile, hasObject, linkFor, loadR2, nightlyBackup, putFile, reelMediaToKeep, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS } from './media-store.js';
 import { PACK_NAMES, SCENES, addClip, asOwnMedia, checkPrompt, cleanCheck, faceCountWithClips, filmNext, loadIndex, packsFor, pickCandidates, recordUses, referenceFile, referencePrompt, removeClip, sampleFile, samplePrompt, saveIndex, sceneByCode, type Scene } from './clip-library.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
@@ -1126,8 +1126,8 @@ app.put('/api/uploads/:uploadId', (req, res) => {
 app.get('/api/projects/:id/exports/:file', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const name = path.basename(routeParam(req.params.file));
   const file = path.join(exportsDir(project), name); const stat = await fs.stat(file).catch(() => null);
-  if (!stat?.isFile()) { // posted and cleaned up here: the finished reel is in R2 for 14 days
-    const key = project.r2Videos?.[name]; const r2 = key ? await loadR2(CONFIG_DIR) : null;
+  if (!stat?.isFile()) { // cleaned up here: the copy kept for good in R2 (work/…), else the posted reel's 14-day copy
+    const key = project.r2Work?.[file] ?? project.r2Videos?.[name]; const r2 = key ? await loadR2(CONFIG_DIR) : null;
     if (key && r2) return void res.redirect(302, linkFor(r2, key, 3600));
     return void res.status(404).json({ error: project.mediaCleanedAt ? 'This reel was posted more than 14 days ago; its video is no longer kept.' : 'Export not found' });
   }
@@ -2616,7 +2616,7 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
   const job = await readAutoJob(project);
   if (job?.state !== 'completed' || !job.outputPath) throw refuse('The reel is not finished yet.');
   if (clipRuns.has(project.id)) throw refuse('Your edit is still being saved. Post it in a minute or two.');
-  if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) throw refuse('The finished video file is missing. Make the reel again.');
+  if (!await finishedReelHere(project, job.outputPath)) throw refuse('The finished video file is missing. Make the reel again.');
   const ai = options.ai ?? previous?.ai ?? await aiLabelDefault(project, job);
   const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
   const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, trial, ai, error: undefined, url: undefined, updatedAt: new Date().toISOString() };
@@ -2726,7 +2726,7 @@ app.post('/api/projects/:id/youtube', route(async (req, res) => {
   if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) return void res.status(409).json({ error: previous.status === 'published' ? 'This reel is already on YouTube.' : 'This Short is being posted now.' });
   const job = await readAutoJob(project);
   if (job?.state !== 'completed' || !job.outputPath) return void res.status(409).json({ error: 'The reel is not finished yet.' });
-  if (!await fs.stat(job.outputPath).then((stat) => stat.isFile(), () => false)) return void res.status(409).json({ error: 'The finished video file is missing. Make the reel again.' });
+  if (!await finishedReelHere(project, job.outputPath)) return void res.status(409).json({ error: 'The finished video file is missing. Make the reel again.' });
   const media = await probe(job.outputPath);
   const videoMetadata = { width: media.width ?? 0, height: media.height ?? 0, duration: Math.ceil(media.duration || 0) };
   if (!videoMetadata.width || videoMetadata.width > videoMetadata.height || videoMetadata.duration > 180) return void res.status(409).json({ error: 'A YouTube Short must be vertical and at most 3 minutes long.' });
@@ -2848,7 +2848,7 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
     return restored;
   };
   const watchdog = watchForStall(project, job);
-  void runWithUsage({ ...context, ...(job.options.batchUntil ? { batchUntil: job.options.batchUntil } : {}) }, () => stoppable(abort.signal, () => workLane('reel', () => runAutoReel(project, job), { rank: job.startedAt || Date.now(), label: project.name })))
+  void runWithUsage({ ...context, ...(job.options.batchUntil ? { batchUntil: job.options.batchUntil } : {}) }, () => stoppable(abort.signal, () => workLane('reel', async () => { await bringBackReelMedia(project); return runAutoReel(project, job); }, { rank: job.startedAt || Date.now(), label: project.name })))
     .then(async () => {
       if (job.stopRequested && await putBack('Stopped')) return;
       job.state = job.stopRequested ? 'stopped' : 'completed'; if (job.stopRequested) job.error = 'Stopped';
@@ -7116,11 +7116,11 @@ async function reelEditBlock(project: Project, job: AutoJob | null) {
   if (job.options.hybrid && job.options.cameraFace) return 'Face + pictures reels from your recording cannot be cut here yet. Use Change pictures for this one.';
   if (!project.transcript?.words?.length || (!job.options.hybrid && !project.edl?.keepRanges?.length)) return 'This reel has no transcript to edit.';
   if (job.options.hybrid && !(await loadHybridPlan(path.join(project.workDir, 'auto')).catch(() => null))) return 'This reel has no director plan to edit.';
-  if (project.mediaCleanedAt) return 'Its working files were cleared to save space, so it cannot be made again.';
   if (project.postedAt) return 'It is already posted. Instagram does not let a posted reel be changed.';
   const sent = (status?: string) => Boolean(status && !['failed', 'draft', 'cancelled'].includes(status));
   if (sent(project.instagramPost?.status)) return project.instagramPost!.status === 'scheduled' ? 'It is scheduled on Instagram. Cancel the schedule first, then edit it.' : 'It is already on its way to Instagram.';
   if (sent(project.youtubePost?.status)) return 'It is already scheduled or posted on YouTube.';
+  if (project.mediaCleanedAt && !(await bringBackReelMedia(project))) return 'Its working files were cleared to save space and are not in R2, so it cannot be made again.';
   if (!(await fs.stat(path.join(project.workDir, 'auto', 'edit.json')).catch(() => null))) return 'This reel was made before editing was possible. Redo it once to edit it.';
   return null;
 }
@@ -7446,6 +7446,7 @@ async function clipEditBlock(project: Project, job: AutoJob | null) {
   const sent = (status?: string) => Boolean(status && !['failed', 'draft', 'cancelled'].includes(status));
   if (sent(project.instagramPost?.status)) return project.instagramPost!.status === 'scheduled' ? 'It is scheduled on Instagram. Cancel the schedule first, then edit it.' : 'It is already on its way to Instagram.';
   if (sent(project.youtubePost?.status)) return 'It is already scheduled or posted on YouTube.';
+  if (project.mediaCleanedAt && !(await bringBackReelMedia(project))) return 'Its working files were cleared to save space and are not in R2, so it cannot be made again.';
   if (!(await fs.stat(madeReel(job).output).catch(() => null))) return 'The reel\'s video is missing. Make it again to edit it.';
   return null;
 }
@@ -8341,6 +8342,45 @@ const nodeHandlers: Record<string, TaskHandler> = {
   },
 };
 
+/**
+ * A cleaned reel's files back from R2 (owner 2026-12-19: "use this media from R2 if needed"): before it is edited or made
+ * again. False when they cannot come back (cleaned before files were kept in R2, or R2 failed).
+ */
+const bringingBack = new Map<string, Promise<boolean>>();
+/** Reels whose files were just fetched back from R2: the hourly cleanup leaves them alone for 2 hours (being posted or edited). */
+const fetchedBack = new Map<string, number>();
+const justFetched = (id: string) => bringingBack.has(id) || Date.now() - (fetchedBack.get(id) ?? 0) < 2 * 3_600_000;
+/**
+ * The finished reel on this server, fetched back from R2 when the cleanup took it (owner 2026-12-19: a reel posted on
+ * Instagram is cleaned a day later, and its YouTube Short may be sent after that). Only this one file comes back; the
+ * reel stays cleaned. The copy kept for good (work/…) first, else the posted reel's 14-day copy (reels/…).
+ */
+async function finishedReelHere(project: Project, file: string) {
+  if ((await fs.stat(file).catch(() => null))?.isFile()) return true;
+  const key = project.r2Work?.[file] ?? (path.dirname(file) === exportsDir(project) ? project.r2Videos?.[path.basename(file)] : undefined);
+  const r2 = key ? await loadR2(CONFIG_DIR) : null; if (!key || !r2) return false;
+  fetchedBack.set(project.id, Date.now());
+  try { await getFile(r2, key, file); console.log(`[media] ${project.id} (${project.name}): finished reel fetched back from R2 to post it`); return true; }
+  catch (error) { console.error(`[media] ${project.id}: could not fetch the reel from R2:`, error instanceof Error ? error.message : error); return false; }
+}
+function bringBackReelMedia(project: Project): Promise<boolean> {
+  if (!project.mediaCleanedAt) return Promise.resolve(true);
+  const files = Object.entries(project.r2Work ?? {}); if (!files.length) return Promise.resolve(false);
+  const running = bringingBack.get(project.id); if (running) return running;
+  fetchedBack.set(project.id, Date.now());
+  const run = (async () => {
+    const r2 = await loadR2(CONFIG_DIR); if (!r2) return false;
+    try {
+      for (const [file, key] of files) if (!(await fs.stat(file).catch(() => null))?.size) await getFile(r2, key, file);
+      project.mediaCleanedAt = undefined; project.cleanupNoticeAt = undefined; project.mediaRestoredAt = new Date().toISOString();
+      await saveProject(project, false);
+      console.log(`[media] ${project.id} (${project.name}): ${files.length} files brought back from R2`);
+      return true;
+    } catch (error) { console.error(`[media] ${project.id}: could not bring the files back from R2:`, error instanceof Error ? error.message : error); return false; }
+  })().finally(() => bringingBack.delete(project.id));
+  bringingBack.set(project.id, run); return run;
+}
+
 // ---- Media cleanup and nightly backup (server/media-store.ts, owner 2026-12-14): hub only, checked every hour.
 let lastBackupDay = ''; let noR2Said = false;
 /** Raised when the cleanup deletes more kinds of files, so reels cleaned before are cleaned again once. */
@@ -8355,13 +8395,15 @@ async function mediaUpkeep() {
     try {
       const job = autoJobs.get(project.id) ?? await readAutoJob(project);
       const posting = [project.instagramPost?.status, project.youtubePost?.status].some((status) => status === 'uploading' || status === 'scheduled' || status === 'publishing');
-      const busy = job?.state === 'running' || job?.state === 'review' || posting || instagramUploads.has(project.id) || youtubeUploads.has(project.id) || effectsRuns.has(project.id);
-      const step = cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, busy });
-      // A reel cleaned before the picture folders were added (2026-12-19) loses them too, once (logged only when it frees space).
+      const busy = job?.state === 'running' || job?.state === 'review' || posting || instagramUploads.has(project.id) || youtubeUploads.has(project.id) || effectsRuns.has(project.id) || justFetched(project.id);
+      const step = cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, mediaRestoredAt: project.mediaRestoredAt, busy });
+      // A cleaned reel stays clean: the finished reel fetched back from R2 to post it on YouTube goes again once it is
+      // sent, and a reel cleaned before the picture folders were added (2026-12-19) loses them too. Logged only when it frees space.
       if (step === 'none') {
-        if (project.mediaCleanedAt && !busy && project.mediaCleanVersion !== MEDIA_CLEAN_VERSION) {
-          const freed = await removeReelMedia(project.workDir); project.mediaCleanVersion = MEDIA_CLEAN_VERSION; await saveProject(project, false);
-          if (freed) console.log(`[media] ${project.id} (${project.name}): ${Math.round(freed / 1048576)} MB of old working pictures deleted here`);
+        if (project.mediaCleanedAt && !busy) {
+          const freed = await removeReelMedia(project.workDir);
+          if (project.mediaCleanVersion !== MEDIA_CLEAN_VERSION) { project.mediaCleanVersion = MEDIA_CLEAN_VERSION; await saveProject(project, false); }
+          if (freed) console.log(`[media] ${project.id} (${project.name}): ${Math.round(freed / 1048576)} MB deleted here again (kept in R2)`);
         }
         continue;
       }
@@ -8383,9 +8425,18 @@ async function mediaUpkeep() {
         }
         project.r2Videos = kept;
       }
+      // Everything that goes is copied to R2 first and kept for good (work/<account>/<reel>/…), so it can come back.
+      const work: Record<string, string> = { ...(project.r2Work ?? {}) };
+      for (const [file, name] of await reelMediaToKeep(project.workDir, sources)) {
+        const key = `work/${projectWorkspaceId(project)}/${project.id}/${name}`; const { size } = await fs.stat(file);
+        if (!await hasObject(r2, key, size)) await putFile(r2, key, file);
+        if (!await hasObject(r2, key, size)) throw new Error(`R2 does not have ${key} after the upload`);
+        work[file] = key;
+      }
+      project.r2Work = work; await saveProject(project, false);
       const freed = await removeReelMedia(project.workDir, sources);
-      project.mediaCleanedAt = new Date().toISOString(); project.mediaCleanVersion = MEDIA_CLEAN_VERSION; await saveProject(project, false);
-      console.log(`[media] ${project.id} (${project.name}): ${step === 'posted' ? 'posted' : 'not posted'}; ${Math.round(freed / 1048576)} MB of videos deleted here${step === 'posted' ? `, reel kept in R2 for 14 days` : ''}`);
+      project.mediaRestoredAt = undefined; project.mediaCleanedAt = new Date().toISOString(); project.mediaCleanVersion = MEDIA_CLEAN_VERSION; await saveProject(project, false);
+      console.log(`[media] ${project.id} (${project.name}): ${step === 'posted' ? 'posted' : 'not posted'}; ${Math.round(freed / 1048576)} MB of videos deleted here, ${Object.keys(project.r2Work ?? {}).length} files kept in R2`);
     } catch (error) { console.error(`[media] ${project.id}:`, error instanceof Error ? error.message : error); }
   }
   // One notice per account, to the owner (who posts the reels), not one per reel.

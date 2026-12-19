@@ -10,6 +10,11 @@ import { Readable } from 'node:stream';
  *     reels/<account>/<reel>/…  the finished reel after it is posted; R2 deletes it after 14 days (lifecycle rule)
  *     backup/<date>/…           accounts and settings every night; R2 deletes them after 14 days
  *     library/…                 brand files, the clip library, sample photos: kept for good (changed files only)
+ *     work/<account>/<reel>/…   (owner 2026-12-19: "we should be able to use this media from R2 if needed") every file
+ *                               the cleanup deletes, copied first and kept for good: videos, voice, the AI face clips,
+ *                               pictures and the source recording (uploads/… as _uploads/<name>). Frame folders and Codex
+ *                               scratch are not kept (they are made again). Editing or remaking a cleaned reel brings
+ *                               them back first (index.ts bringBackReelMedia); project.r2Work lists them.
  * - A reel's videos stay on Oracle until it is posted (redo, music changes and trimming need them). A day after it is
  *   posted, the finished reel goes to R2 and every video and voice file of the reel is deleted on Oracle (its small
  *   files stay: the reel still shows in the lists). A reel never posted: a phone notice after 14 days, its videos
@@ -104,10 +109,16 @@ export const UNPOSTED_DAYS = 14; export const NOTICE_DAYS = 2;
 export const MEDIA_FILE = /\.(mp4|mov|m4v|webm|mkv|avi|wav|m4a|aac|mp3|flac|ogg)$/i;
 export const MEDIA_DIR = /^(shots|camera-cut|hybrid-parts|hybrid-talking|broll-clips|captions-glass-frames|motion-layer-frames|render-checkpoints|codex-work|hybrid-broll|picture-library)$/;
 
-export type CleanupState = { postedAt?: string; createdAt: string; finishedAt?: number; mediaCleanedAt?: string; cleanupNoticeAt?: string; keepMedia?: boolean; busy?: boolean };
+/** Made again whenever needed (rendered frames, Codex scratch): deleted, never copied to R2. */
+export const SCRATCH_DIR = /^(captions-glass-frames|motion-layer-frames|render-checkpoints|codex-work)$/;
+/** A reel brought back from R2 is not cleaned again for this long (time to edit or remake it). */
+export const RESTORED_GRACE_DAYS = 3;
+
+export type CleanupState = { postedAt?: string; createdAt: string; finishedAt?: number; mediaCleanedAt?: string; cleanupNoticeAt?: string; keepMedia?: boolean; busy?: boolean; mediaRestoredAt?: string };
 export type CleanupStep = 'none' | 'posted' | 'notice' | 'remove-unposted';
 export function cleanupStep(reel: CleanupState, now = Date.now()): CleanupStep {
   if (reel.mediaCleanedAt || reel.keepMedia || reel.busy) return 'none';
+  if (reel.mediaRestoredAt && now - Date.parse(reel.mediaRestoredAt) < RESTORED_GRACE_DAYS * DAY) return 'none';
   if (reel.postedAt) return now - Date.parse(reel.postedAt) >= POSTED_GRACE_DAYS * DAY ? 'posted' : 'none';
   const madeAt = Math.max(Date.parse(reel.createdAt) || 0, reel.finishedAt ?? 0);
   if (now - madeAt < UNPOSTED_DAYS * DAY) return 'none';
@@ -130,6 +141,30 @@ export async function removeReelMedia(workDir: string, extra: string[] = []) {
   await walk(workDir);
   for (const file of extra) { const stat = await fs.stat(file).catch(() => null); if (stat?.isFile()) { freed += stat.size; await fs.rm(file, { force: true }); } }
   return freed;
+}
+/** The files the cleanup would delete that are worth keeping in R2: [absolute path, name under work/<account>/<reel>/]. */
+export async function reelMediaToKeep(workDir: string, extra: string[] = []): Promise<Array<[string, string]>> {
+  const out: Array<[string, string]> = [];
+  const walk = async (dir: string, kept: boolean) => {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { if (!SCRATCH_DIR.test(entry.name)) await walk(full, kept || MEDIA_DIR.test(entry.name)); }
+      else if (entry.isFile() && (kept || MEDIA_FILE.test(entry.name))) out.push([full, path.relative(workDir, full).split(path.sep).join('/')]);
+    }
+  };
+  await walk(workDir, false);
+  for (const file of extra) if ((await fs.stat(file).catch(() => null))?.isFile()) out.push([file, `_uploads/${path.basename(file)}`]);
+  return out;
+}
+/** Downloads an object to a file (streamed, through a .part file). */
+export async function getFile(config: R2Config, key: string, file: string) {
+  const { url, headers } = signR2(config, { method: 'GET', key });
+  const response = await fetch(url, { headers });
+  if (!response.ok || !response.body) throw new Error(`R2 download of ${key} failed: ${response.status}`);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const part = `${file}.r2part`;
+  await fs.writeFile(part, Readable.fromWeb(response.body as import('node:stream/web').ReadableStream));
+  await fs.rename(part, file);
 }
 async function sizeOf(target: string): Promise<number> {
   const stat = await fs.stat(target).catch(() => null); if (!stat) return 0; if (stat.isFile()) return stat.size;
