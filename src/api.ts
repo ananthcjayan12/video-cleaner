@@ -440,7 +440,8 @@ export function takeConnectResult() {
 }
 
 /** The mentor's week for one account (GET /api/mentor-queue): its reels in order, the next posting slots, and (owner) the auto posting switch. */
-export type MentorWeek = { items: WeekItem[]; slots: Array<{ day: string; time: string }>; autopost?: { on: boolean; changedAt?: string } };
+export type MentorWeek = { items: WeekItem[]; slots: Array<{ day: string; time: string }>; autopost?: { on: boolean; changedAt?: string };
+  /** The account has its AI face + cloned voice: a reel to film can be made with them instead. */ aiFace?: boolean };
 export type Autopost = { on: boolean; changedAt?: string; queue: Array<{ id: string; account: string; title: string; day: string; time: string; held: boolean }> };
 export const api = {
   me: () => request<Me>('/api/me'),
@@ -468,6 +469,10 @@ export const api = {
   mentorMove: (id: string, day: string, time: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ day, time }) }),
   /** Owner: a reel made with old rules is written and made again with the current rules (the earlier one stays if it fails). */
   mentorSkip: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/skip`, { method: 'POST' }),
+  /** Write a planned reel's script again with the account's rules (in the background, ~2 min). */
+  mentorWrite: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/write`, { method: 'POST' }),
+  /** Make a reel she was going to film with her AI face + cloned voice instead; opens its script check. */
+  mentorAi: (id: string) => request<{ ok: true; url: string }>(`/api/mentor-queue/${encodeURIComponent(id)}/ai`, { method: 'POST' }),
   mentorRemake: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/remake`, { method: 'POST' }),
   mentorKeep: (id: string, keep: boolean) => request<{ ok: true; kept: boolean }>(`/api/mentor-queue/${encodeURIComponent(id)}/keep`, { method: 'POST', body: JSON.stringify({ keep }) }),
   social: (workspace?: string) => request<SocialDashboard>(`/api/social${workspace ? `?${new URLSearchParams({ workspace })}` : ''}`),

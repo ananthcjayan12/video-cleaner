@@ -4247,7 +4247,10 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
   /** The account's rules version it was written with (mentor-rules.ts); lower = written with old rules. */
   rulesVersion?: number;
   /** Being written again with new rules (the mentor app holds it, POST /api/mentor/script-hold): the autopilot waits. */
-  rewriting?: string };
+  rewriting?: string;
+  /** A reel she was going to film, switched to her AI face + cloned voice (owner, 2026-12-19): never made by itself,
+   *  only once she approves the script ("Approve & make the reel"). */
+  askFirst?: boolean };
 async function readyScripts(res: express.Response) {
   await hydrateProjects(); const user = userOf(res); const names = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
   const all = (await Promise.all(names.filter((name) => /^[\w-]{1,64}\.json$/.test(name)).map((name) => fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null))))
@@ -4954,7 +4957,7 @@ async function postingTimes(account: string): Promise<string[]> {
 type QueueEntry = QueueItem & { account: string; title: string; held: boolean };
 /** Why a mentor script is never made and posted by itself ('' = it is): not a face or stick reel, its real proof is
  *  missing, or its script fails the promise or clarity check. The week list says this instead of "Auto at 7 pm". */
-const autoHold = (item: ReadyScript & { mentor: MentorCard }) => !item.myFace && !isStickSkit(item.mentor) ? 'it is not a face or stick reel'
+const autoHold = (item: ReadyScript & { mentor: MentorCard }) => item.askFirst ? 'it waits for the doctor to approve the script' : !item.myFace && !isStickSkit(item.mentor) ? 'it is not a face or stick reel'
   : item.proofMissing ? `it needs ${item.proofMissing}` : item.promiseWarning ? 'its script does not deliver what its first line promises'
   : item.clarityWarning ? 'its script needs a look: a first-time viewer would get lost in it' : '';
 /** A reel she films herself that is still waiting for her video (a "filming" record, or none yet). */
@@ -5134,7 +5137,9 @@ async function mentorWeek(account: string, owner: boolean) {
       ...(record.state === 'posting' && listed?.reel ? { reel: { ...listed.reel, step: 'Posting to Instagram…' } } : {}),
       ...(record.missedAt ? { missed: true } : {}) });
   }
-  return { items: sortWeek(items), slots: await nextSlots(account, 3), ...(owner ? { autopost: await loadAutopost() } : {}) };
+  // Her AI face + cloned voice are set up: a reel to film can be made with them instead (owner, 2026-12-19).
+  const share = await shareStudio(account, 'admin'); const studio = share ? await loadStudioSettings(share.account) : null;
+  return { items: sortWeek(items), slots: await nextSlots(account, 3), ...(studio?.faceLook && studio.cloneVoiceId ? { aiFace: true } : {}), ...(owner ? { autopost: await loadAutopost() } : {}) };
 }
 /** She uploaded or recorded her video for a reel to film: the new reel takes the script's title and slot, and waits
  *  in "Ready to publish" once made (posted at its slot). Its time already gone: the next free slot. */
@@ -5198,6 +5203,56 @@ app.post('/api/mentor-queue/:id/move', route(async (req, res) => {
 }));
 /** Owner: skip a mentor reel (R7, 2026-12-18): it missed its time twice, or she will not film it. Its script goes and its
  *  record is marked dropped, so it is never made or posted by itself; the Mentor shows it as dropped (status hand-back). */
+/** The doctor's own planned reel (owner, 2026-12-19): the owner, or a login of the reel's account. */
+async function ownMentorScript(res: express.Response, rawId: string) {
+  const id = mentorId(rawId); const item = id ? await readMentorScript(id) : null;
+  if (!id || !item) { res.status(404).json({ error: 'That reel is no longer waiting.' }); return null; }
+  const user = userOf(res);
+  if (user.role !== 'admin' && (item.account ?? PERSONAL_WORKSPACE.id) !== user.workspaceId) { res.status(403).json({ error: 'Not your reel.' }); return null; }
+  const record = await loadAutopilot(id);
+  if (record?.projectId || (record && !['filming', 'notified', 'skipped', 'failed'].includes(record.state)) || reelTitled(item.account ?? PERSONAL_WORKSPACE.id, item.title)) { res.status(409).json({ error: 'This reel is made already.' }); return null; }
+  return { id, item, record };
+}
+const WRITE_NOTE = 'Write this reel\'s script again so it follows every rule in the rules block exactly (the rules win over this draft) and sounds like the doctor talking naturally to a patient. Keep its topic, what its first line promises, and the facts and warning signs it gives.';
+/**
+ * "Write the script" on a planned reel (owner, 2026-12-19: every doctor asks the app to write her script, with Pooja's
+ * rules). Rewritten in place (same id and slot) by the account's writer and rules, in the background (~2 min); the week
+ * shows it as being written until then.
+ */
+app.post('/api/mentor-queue/:id/write', route(async (req, res) => {
+  const own = await ownMentorScript(res, routeParam(req.params.id)); if (!own) return;
+  const { id, item } = own;
+  if (rewriteWait(item.rewriting, null, new Date())) return void res.status(400).json({ error: 'Its script is being written already.' });
+  await writeMentorScript({ ...item, rewriting: new Date().toISOString() });
+  const c = item.mentor;
+  const reel = Object.fromEntries(Object.entries({ topic: c.topic, format: c.format, structure: c.structure, seconds: c.seconds, trial: c.trial, series: c.series, why: c.why, metric: c.metric,
+    first_frame: c.firstFrame, on_screen_text: c.onScreenText, time: c.time, film: c.film, ...(c.comment ? { comment: c.comment } : {}) }).filter(([, v]) => v !== undefined && v !== ''));
+  void fetch(`http://127.0.0.1:${PORT}/api/mentor/script`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-mentor-token': mentorToken }, signal: AbortSignal.timeout(20 * 60_000),
+    body: JSON.stringify({ account: item.account ?? PERSONAL_WORKSPACE.id, reel, day: c.day, plan: c.plan, feedback: WRITE_NOTE, previous: { title: item.title, lines: item.lines },
+      replaces: id, keepMedia: true, rulesOnly: true }) })
+    .then(async (response) => { if (!response.ok) throw new Error(`${response.status} ${(await response.text()).slice(0, 200)}`); })
+    .catch((error) => console.error(`[write] ${id}:`, error instanceof Error ? error.message : error))
+    .finally(async () => { const now = await readMentorScript(id); if (now?.rewriting) await writeMentorScript({ ...now, rewriting: undefined }); });
+  console.log(`[write] ${id}: writing "${item.title}" again with the account's rules`);
+  res.json({ ok: true });
+}));
+/**
+ * "Make it with my AI face" (owner, 2026-12-19): a reel she was going to film becomes an AI face + cloned voice reel of
+ * her account. It then waits for her: she checks the script and "Approve & make the reel" starts it (askFirst: never
+ * made by itself).
+ */
+app.post('/api/mentor-queue/:id/ai', route(async (req, res) => {
+  const own = await ownMentorScript(res, routeParam(req.params.id)); if (!own) return;
+  const { id, item, record } = own; const account = item.account ?? PERSONAL_WORKSPACE.id;
+  const ctx = await shareStudio(account, 'admin'); const studio = ctx ? await loadStudioSettings(ctx.account) : null;
+  if (!studio?.faceLook || !studio.cloneVoiceId) return void res.status(400).json({ error: 'This account has no AI face and cloned voice yet.' });
+  if (rewriteWait(item.rewriting, null, new Date())) return void res.status(400).json({ error: 'Its script is being written. Try again in a minute.' });
+  const format = `AI face + her own cloned voice (chosen instead of filming)${item.mentor.format ? `; was: ${item.mentor.format.replace(/real[- ]?camera|phone (video|camera)|own (phone|camera)|filmed|films?/gi, '').trim()}` : ''}`;
+  await writeMentorScript({ ...item, myFace: account, askFirst: true, mentor: { ...item.mentor, film: false, format } });
+  if (record?.state === 'filming') await fs.rm(path.join(autopilotDir(), `${id}.json`), { force: true });
+  console.log(`[ai] ${id}: "${item.title}" switched from filming to the AI face`);
+  res.json({ ok: true, url: `/?mode=stick-reel&ready=${encodeURIComponent(id)}` });
+}));
 app.post('/api/mentor-queue/:id/skip', route(async (req, res) => {
   requireAdmin(res);
   const id = mentorId(req.params.id); if (!id) return void res.status(400).json({ error: 'Not a mentor reel.' });
@@ -5299,7 +5354,7 @@ async function nightBlocked(scripts: Awaited<ReturnType<typeof loadReadyMentorSc
   const byAccount = new Map<string, string[]>();
   for (const item of scripts) {
     const at = postMoment(item.mentor);
-    if (!at || !nightCandidate(at, now) || records.has(item.id) || item.mentor.asked || filmsIt(item.mentor) || item.blockedToldAt) continue;
+    if (!at || !nightCandidate(at, now) || records.has(item.id) || item.mentor.asked || item.askFirst || filmsIt(item.mentor) || item.blockedToldAt) continue;
     const why = item.proofMissing ? `needs ${item.proofMissing}` : item.promiseWarning ? 'does not deliver what its first line promises'
       : item.clarityWarning ? 'is hard to follow' : !item.myFace && !isStickSkit(item.mentor) ? 'is not a face or stick reel' : '';
     if (!why) continue;
@@ -5323,7 +5378,7 @@ async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScri
     const account = item.account ?? PERSONAL_WORKSPACE.id; const at = postMoment(item.mentor);
     if (!at || !nightCandidate(at, now) || records.has(item.id) || item.mentor.asked || filmsIt(item.mentor) || reelTitled(account, item.title)) continue;
     // never by itself (as at its slot): a stick skit, missing proof, a script that does not keep its promise; or being rewritten
-    if ((!item.myFace && !isStickSkit(item.mentor)) || item.proofMissing || item.promiseWarning || item.clarityWarning || rewriteWait(item.rewriting, at, now)) continue;
+    if (item.askFirst || (!item.myFace && !isStickSkit(item.mentor)) || item.proofMissing || item.promiseWarning || item.clarityWarning || rewriteWait(item.rewriting, at, now)) continue;
     const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
     picks.push({ at, title: item.title, start: () => autopilotMake(item, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, night: true, updatedAt: '' }, nightBatchUntil(at, now)) });
   }

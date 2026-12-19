@@ -152,7 +152,12 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
       onUpload={onUpload} onUploadWithClips={onUploadWithClips} onNarration={onNarration} />}
     {accountOpen && <AccountSheet me={me} current={account} onPick={(id) => { choose(id); setAccountOpen(false); }} onClose={() => setAccountOpen(false)} />}
     {filmItem && <FilmSheet item={filmItem} now={week.now} onClose={() => setFilmItem(null)} onRecord={() => film('record')} onUpload={() => film('upload')}
-      onSkip={owner && filmItem.stage === 'needs' ? () => { const id = filmItem.id; setFilmItem(null); void api.mentorSkip(id).then(() => { onToast('Skipped'); void week.reload(); }, (err) => onToast(errorText(err))); } : undefined} />}
+      onSkip={owner && filmItem.stage === 'needs' ? () => { const id = filmItem.id; setFilmItem(null); void api.mentorSkip(id).then(() => { onToast('Skipped'); void week.reload(); }, (err) => onToast(errorText(err))); } : undefined}
+      onWrite={() => { const id = filmItem.id; setFilmItem(null); void api.mentorWrite(id).then(() => {
+        onToast('Writing your script. It is ready in about 2 minutes.'); void week.reload();
+        for (const wait of [60_000, 120_000, 180_000, 300_000]) window.setTimeout(() => void week.reload(), wait);
+      }, (err) => onToast(errorText(err))); }}
+      onAi={week.data?.aiFace ? () => { const id = filmItem.id; void api.mentorAi(id).then((r) => { setFilmItem(null); window.location.assign(r.url); }, (err) => onToast(errorText(err))); } : undefined} />}
     {readyItem && <ReadySheet item={readyItem} slots={week.data?.slots ?? []} now={week.now} onClose={() => setReadyItem(null)} onToast={onToast}
       onDone={() => { setReadyItem(null); void week.reload(); }} />}
     {toast && <Toast text={toast} className={stepPage ? 'is-above-bar' : undefined} />}

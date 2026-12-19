@@ -170,13 +170,18 @@ export function MentorWeekView({ week, now, owner, onFilm, onOpen, onChanged, on
 
 const TIPS = ['Phone upright, camera at eye level, about an arm away.', 'Face a window or a lamp; a quiet room.', 'Say it in your own words. Pauses and mistakes are cut out for you.'];
 /** "Film this reel": what to film and say, then record with the teleprompter or upload a video she already has. */
-export function FilmSheet({ item, now, onRecord, onUpload, onClose, onSkip }: { item: WeekItem; now: Date; onRecord: () => void; onUpload: () => void; onClose: () => void; /** owner, once it is 2 days late (R7) */ onSkip?: () => void }) {
+export function FilmSheet({ item, now, onRecord, onUpload, onClose, onSkip, onWrite, onAi }: { item: WeekItem; now: Date; onRecord: () => void; onUpload: () => void; onClose: () => void; /** owner, once it is 2 days late (R7) */ onSkip?: () => void;
+  /** "Write the script": written again with the account's rules (owner, 2026-12-19) */ onWrite?: () => void;
+  /** "Make it with my AI face": the account has its AI face + cloned voice; she checks and approves the script first */ onAi?: () => void }) {
   const look = filmLook(item, now); const lines = (item.lines ?? []).filter((line) => line.trim());
+  const writing = Boolean(item.rewriting);
   return <Sheet title="Film this reel" onClose={onClose} aboveTabs className="ui-sheet-tall"
     footer={<>
-      <p>{`About ${item.seconds ? `${item.seconds} s` : 'a minute'} of you talking. We clean it, add captions and pictures, and post it ${slotWords(item.day, item.time, now)}.`}</p>
-      <Button kind="primary" block icon="camera" onClick={onRecord}>Record with teleprompter</Button>
-      <div className="ui-actions"><Button kind="secondary" icon="upload" onClick={onUpload}>Upload a video I shot</Button></div>
+      <p>{writing ? 'Your script is being written. Open this again in about 2 minutes.' : `About ${item.seconds ? `${item.seconds} s` : 'a minute'} of you talking. We clean it, add captions and pictures, and post it ${slotWords(item.day, item.time, now)}.`}</p>
+      <Button kind="primary" block icon="camera" disabled={writing} onClick={onRecord}>Record with teleprompter</Button>
+      <div className="ui-actions"><Button kind="secondary" icon="upload" disabled={writing} onClick={onUpload}>Upload a video I shot</Button></div>
+      {onAi && <div className="ui-actions"><Button kind="secondary" icon="sparkle" disabled={writing} onClick={onAi}>Make it with my AI face</Button></div>}
+      {onWrite && <div className="ui-actions"><Button kind="secondary" icon="doc" disabled={writing} onClick={onWrite}>{writing ? 'Writing the script…' : 'Write the script again'}</Button></div>}
       {onSkip && <div className="ui-actions"><Button kind="secondary" onClick={() => { if (window.confirm('Skip this reel? She does not film it, and it is not posted.')) onSkip(); }}>Skip this reel</Button></div>}
     </>}>
     <List><Row className="ui-row-wrap" lead={<DayTile day={item.day} tone={look.tone} />} title={item.title} sub={facts(item, [timeLabel(item.time), movedNote(item)])} pill={<Pill status={look.pill}>{look.text}</Pill>} chevron={false} /></List>
