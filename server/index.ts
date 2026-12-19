@@ -5348,7 +5348,7 @@ async function mentorCadence(account: string): Promise<{ unfilmed?: unknown } | 
 /**
  * Not filmed in time (owner, 2026-12-19: "if she doesn't film, create it by AI and then post"): a reel she films herself
  * that still has no video 90 min before its slot is switched to her AI face + cloned voice (as "Make it with my AI face",
- * but made at once, not waiting for her approval) and goes out at its slot like any automatic reel. Only for accounts
+ * but made at once, not waiting for her approval) and goes out at its slot as a normal post (owner, 2026-12-19: her followers see her one reel of the day). Only for accounts
  * whose cadence says unfilmed: "ai_face" and that have an AI face and cloned voice. A script held for its proof, its
  * promise or its clarity stays held, as it would be for any automatic reel.
  */
@@ -5371,7 +5371,7 @@ async function filmToAi(scripts: Awaited<ReturnType<typeof loadReadyMentorScript
     const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
     console.log(`[film→ai] ${item.id} (${account}): "${item.title}" not filmed by ${item.mentor.day} ${time}: making it with the AI face`);
     void notify(account, { title: 'Not filmed, so made with your AI face', body: `${item.title}: no video yet, so PractiReel is making it with your AI face and voice. It goes out ${clockLabel(time)}.`.slice(0, 180), url: '/#home', tag: `film-${item.id}` }, true);
-    await autopilotMake(next, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, updatedAt: '' });
+    await autopilotMake(next, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, filmAi: true, updatedAt: '' });
     const made = await loadAutopilot(item.id); if (made) records.set(item.id, made);
   }
 }

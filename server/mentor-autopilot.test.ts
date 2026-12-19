@@ -224,3 +224,10 @@ test('autopilot: an unfilmed reel switches to the AI face 90 min before its slot
   assert.equal(filmAiDue(slot, at('2026-12-20T07:29:00Z')), true);
   assert.equal(filmAiDue(slot, at('2026-12-20T07:30:00Z')), false, 'the slot is gone: the queue moves it');
 });
+
+test('autopilot: an unfilmed reel made with her AI face is a normal post, even where the old plan said trial', async () => {
+  const { postsAsTrial } = await import('./mentor-autopilot.js');
+  assert.equal(postsAsTrial({ filmAi: true }), undefined);
+  assert.equal(postsAsTrial({ filmAi: true, trial: true }), undefined);
+  assert.equal(postsAsTrial({}), 'performance', 'an unchecked automatic reel stays a trial');
+});

@@ -34,6 +34,8 @@ export type AutopilotRecord = {
   error?: string; updatedAt: string;
   /** Her own video (a reel she filmed for the mentor's plan): posted as the plan says, as a trial reel or not. */
   film?: boolean; trial?: boolean;
+  /** A reel she was to film, made with her AI face because no video came in time (owner, 2026-12-19): a normal post, never a trial. */
+  filmAi?: boolean;
   /** "Don't post it by itself" (owner): made, it waits in Ready to publish until someone posts it. */
   kept?: boolean;
   /** Edited and saved in the phone editor (owner, 2026-12-17: an edit means a person checked it): normal = posts as a
@@ -187,9 +189,10 @@ export function nightSummary(records: Array<Pick<AutopilotRecord, 'title' | 'tim
 }
 /** How a reel the autopilot posts goes out: an automatic AI reel nobody checked as a trial; her own video or a reel a
  *  person approved as the mentor planned it (a trial only when the plan says trial); a reel edited in the phone editor as
- *  its Save screen said. */
-export const postsAsTrial = (record: Pick<AutopilotRecord, 'film' | 'approved' | 'trial' | 'checked'>) =>
-  record.checked ? (record.checked.normal ? undefined : 'performance' as const)
+ *  its Save screen said. An unfilmed reel made with her AI face (filmAi) is a normal post (owner, 2026-12-19). */
+export const postsAsTrial = (record: Pick<AutopilotRecord, 'film' | 'approved' | 'trial' | 'checked' | 'filmAi'>) =>
+  record.filmAi && !record.checked ? undefined
+  : record.checked ? (record.checked.normal ? undefined : 'performance' as const)
     : ((record.film || record.approved) && !record.trial ? undefined : 'performance' as const);
 
 /** "9 am", "1 pm", "7:30 pm" for the notification. */
