@@ -172,6 +172,8 @@ export function normalizeStudioSettings(input: Partial<StickStudioSettings> | nu
     picturesEngine: (['chatgpt', 'codex', 'gemini', 'none'] as const).find((e) => e === raw.picturesEngine) ?? d.picturesEngine,
     cloneVoiceId: typeof raw.cloneVoiceId === 'string' && /^[A-Za-z0-9]{10,40}$/.test(raw.cloneVoiceId) ? raw.cloneVoiceId : d.cloneVoiceId,
     faceLook: typeof raw.faceLook === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(raw.faceLook) ? raw.faceLook : d.faceLook,
+    ...(Array.isArray(raw.faceLooks) ? { faceLooks: (raw.faceLooks as unknown[]).filter((look): look is string => typeof look === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(look)).slice(0, 12) } : {}),
+    ...(raw.faceRotate === true ? { faceRotate: true } : {}),
   };
 }
 
