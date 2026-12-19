@@ -8343,6 +8343,8 @@ const nodeHandlers: Record<string, TaskHandler> = {
 
 // ---- Media cleanup and nightly backup (server/media-store.ts, owner 2026-12-14): hub only, checked every hour.
 let lastBackupDay = ''; let noR2Said = false;
+/** Raised when the cleanup deletes more kinds of files, so reels cleaned before are cleaned again once. */
+const MEDIA_CLEAN_VERSION = 2;
 async function mediaUpkeep() {
   if (IS_NODE) return;
   const r2 = await loadR2(CONFIG_DIR); const uploads = await uploadsDir();
@@ -8355,7 +8357,14 @@ async function mediaUpkeep() {
       const posting = [project.instagramPost?.status, project.youtubePost?.status].some((status) => status === 'uploading' || status === 'scheduled' || status === 'publishing');
       const busy = job?.state === 'running' || job?.state === 'review' || posting || instagramUploads.has(project.id) || youtubeUploads.has(project.id) || effectsRuns.has(project.id);
       const step = cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, busy });
-      if (step === 'none') continue;
+      // A reel cleaned before the picture folders were added (2026-12-19) loses them too, once (logged only when it frees space).
+      if (step === 'none') {
+        if (project.mediaCleanedAt && !busy && project.mediaCleanVersion !== MEDIA_CLEAN_VERSION) {
+          const freed = await removeReelMedia(project.workDir); project.mediaCleanVersion = MEDIA_CLEAN_VERSION; await saveProject(project, false);
+          if (freed) console.log(`[media] ${project.id} (${project.name}): ${Math.round(freed / 1048576)} MB of old working pictures deleted here`);
+        }
+        continue;
+      }
       if (step === 'notice') {
         project.cleanupNoticeAt = new Date().toISOString(); await saveProject(project, false);
         notices.set(projectWorkspaceId(project), [...(notices.get(projectWorkspaceId(project)) ?? []), project.name]); continue;
@@ -8375,7 +8384,7 @@ async function mediaUpkeep() {
         project.r2Videos = kept;
       }
       const freed = await removeReelMedia(project.workDir, sources);
-      project.mediaCleanedAt = new Date().toISOString(); await saveProject(project, false);
+      project.mediaCleanedAt = new Date().toISOString(); project.mediaCleanVersion = MEDIA_CLEAN_VERSION; await saveProject(project, false);
       console.log(`[media] ${project.id} (${project.name}): ${step === 'posted' ? 'posted' : 'not posted'}; ${Math.round(freed / 1048576)} MB of videos deleted here${step === 'posted' ? `, reel kept in R2 for 14 days` : ''}`);
     } catch (error) { console.error(`[media] ${project.id}:`, error instanceof Error ? error.message : error); }
   }

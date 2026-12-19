@@ -42,7 +42,7 @@ export type Project = {
   postedAt?: string;
   /** Media cleanup (server/media-store.ts, owner 2026-12-14): when the reel's videos were deleted on this server, the
    *  finished reel kept in R2 for 14 days (file name → R2 key), the "not posted" notice, and "Keep" from that notice. */
-  mediaCleanedAt?: string; r2Videos?: Record<string, string>; cleanupNoticeAt?: string; keepMedia?: boolean;
+  mediaCleanedAt?: string; /** Which cleanup deleted its files (index.ts MEDIA_CLEAN_VERSION). */ mediaCleanVersion?: number; r2Videos?: Record<string, string>; cleanupNoticeAt?: string; keepMedia?: boolean;
   /** The reel's Instagram post in PostPilot (scheduled or published to the account's channel). */
   instagramPost?: InstagramPost;
   /** The reel's YouTube Short in PostPilot (scheduled or published to the account's channel). */

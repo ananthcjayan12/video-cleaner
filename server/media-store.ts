@@ -97,9 +97,12 @@ const DAY = 86_400_000;
 export const POSTED_GRACE_DAYS = 1;
 /** A reel never posted: a notice after 14 days, its videos deleted 2 days after the notice unless kept. */
 export const UNPOSTED_DAYS = 14; export const NOTICE_DAYS = 2;
-/** Videos, voice tracks and frame folders: what a reel's cleanup deletes (small files and pictures stay). */
+/** Videos, voice tracks and frame folders: what a reel's cleanup deletes. Since 2026-12-19 (owner: "make this deletion a
+ *  routine, we already have everything in R2") also its picture folders: the Codex scratch folders, the AI reel's
+ *  pictures and the archived picture library. A cleaned reel cannot be made again, so nothing reads them any more;
+ *  covers, thumbnails, the reel's other pictures and all JSON stay. */
 export const MEDIA_FILE = /\.(mp4|mov|m4v|webm|mkv|avi|wav|m4a|aac|mp3|flac|ogg)$/i;
-export const MEDIA_DIR = /^(shots|camera-cut|hybrid-parts|hybrid-talking|broll-clips|captions-glass-frames|motion-layer-frames|render-checkpoints)$/;
+export const MEDIA_DIR = /^(shots|camera-cut|hybrid-parts|hybrid-talking|broll-clips|captions-glass-frames|motion-layer-frames|render-checkpoints|codex-work|hybrid-broll|picture-library)$/;
 
 export type CleanupState = { postedAt?: string; createdAt: string; finishedAt?: number; mediaCleanedAt?: string; cleanupNoticeAt?: string; keepMedia?: boolean; busy?: boolean };
 export type CleanupStep = 'none' | 'posted' | 'notice' | 'remove-unposted';

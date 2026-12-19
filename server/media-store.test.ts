@@ -43,13 +43,14 @@ test('cleanup: a day after posting; unposted reels get a notice at 14 days and g
   assert.equal(cleanupStep({ createdAt: at(16), postedAt: at(3), busy: true }, t), 'none'); // being posted or made
 });
 
-test('cleanup removes videos, voice tracks and frame folders; pictures and JSON stay', async () => {
+test('cleanup removes videos, voice tracks, frame folders and working picture folders; covers, pictures and JSON stay', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'reel-clean-'));
   const put = async (rel: string, bytes = 10) => { await fs.mkdir(path.dirname(path.join(dir, rel)), { recursive: true }); await fs.writeFile(path.join(dir, rel), Buffer.alloc(bytes)); };
-  for (const rel of ['auto/base.mp4', 'auto/speech-master.wav', 'auto/shots/s1.mp4', 'auto/captions-glass-frames/f1.png', 'exports/reel-auto-reel.mp4', 'auto/sound-mix.m4a']) await put(rel, 100);
+  for (const rel of ['auto/base.mp4', 'auto/speech-master.wav', 'auto/shots/s1.mp4', 'auto/captions-glass-frames/f1.png', 'exports/reel-auto-reel.mp4', 'auto/sound-mix.m4a',
+    'broll/codex-work/seg-01-png/seg-01.png', 'auto/hybrid-broll/seg-02.png', 'picture-library/old-seg-03.png']) await put(rel, 100);
   for (const rel of ['project.json', 'auto/job.json', 'exports/cover.png', 'thumb-pose/p.png', 'broll/b1.png']) await put(rel);
   const outside = path.join(dir, '..', `${path.basename(dir)}-upload.mov`); await fs.writeFile(outside, Buffer.alloc(50));
-  assert.equal(await removeReelMedia(dir, [outside]), 650);
+  assert.equal(await removeReelMedia(dir, [outside]), 950);
   for (const rel of ['project.json', 'auto/job.json', 'exports/cover.png', 'thumb-pose/p.png', 'broll/b1.png']) assert.ok(await fs.stat(path.join(dir, rel)), rel);
-  for (const rel of ['auto/base.mp4', 'auto/shots', 'auto/captions-glass-frames', 'exports/reel-auto-reel.mp4']) assert.equal(await fs.stat(path.join(dir, rel)).catch(() => null), null, rel);
+  for (const rel of ['auto/base.mp4', 'auto/shots', 'auto/captions-glass-frames', 'exports/reel-auto-reel.mp4', 'broll/codex-work', 'auto/hybrid-broll', 'picture-library']) assert.equal(await fs.stat(path.join(dir, rel)).catch(() => null), null, rel);
 });
