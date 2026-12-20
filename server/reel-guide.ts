@@ -40,7 +40,7 @@ export const GUIDE_SCHEMA = obj({
   note: S, endTitle: S, endText: S,
 });
 
-export function guidePrompt(options: { talk: string; title: string; author: string; directorNotes?: string; keyword?: string; source?: string }) {
+export function guidePrompt(options: { talk: string; title: string; author: string; directorNotes?: string; keyword?: string; source?: string; english?: boolean }) {
   return [
     `A creator (${options.author}) made an Instagram reel titled "${options.title}" and promised viewers a free PDF guide. Write that PDF.`,
     options.source ? 'The creator ALREADY WROTE this PDF (its text is below, under THE CREATOR\'S PDF). Your job is to lay it out in our design: use ALL of its content (every step, table row, checklist item, number, example and tip) and keep its facts and numbers exactly. Do not invent new facts, numbers or claims; only add the small how-to detail a beginner needs to follow it. Its main steps or sections become "steps" (no phone sketch needed for steps without an app: rows [] and highlight -1); its tables, checklists and examples become "sections".' : '',
@@ -58,13 +58,16 @@ export function guidePrompt(options: { talk: string; title: string; author: stri
     '- "screen": a simple sketch of the phone screen for that step: the app name, the screen\'s header text, 3-6 row labels as they appear on that screen, the index (0-based) of the row to tap (-1 for none) and a 1-4 word callout (e.g. "Tap here").',
     '- 2-4 extra "sections" that make the PDF worth saving: worked examples (e.g. a table of typical questions with a ready reply and shortcut), mistakes to avoid, a checklist, a bonus tip the reel mentions. kind "table" uses table.headers/rows (items []); other kinds use items (table {headers:[],rows:[]}); "qa" items are "Question — Answer".',
     `- "stat": a striking number FROM THE TALK${options.source ? ' OR THE CREATOR\'S PDF' : ''} only (value like "62%", text the rest of the sentence in at most 90 characters); value "" if there is none. Never invent numbers or facts.`,
-    '- Clear, simple English a small-business or clinic owner in Kerala understands; short sentences. "coverLine": one short line in Malayalam script taken from the talk (the punch line), or "".',
+    // An English account (Jithu English, owner 2026-12-19) speaks to all of India: no Malayalam anywhere in its PDF.
+    options.english
+      ? '- Clear, simple English a small-business or clinic owner anywhere in India understands; short sentences. No Malayalam or other Indian script anywhere. "coverLine": one short line in English taken from the talk (the punch line), or "".'
+      : '- Clear, simple English a small-business or clinic owner in Kerala understands; short sentences. "coverLine": one short line in Malayalam script taken from the talk (the punch line), or "".',
     `- "keyword": the word viewers comment to get the PDF: "${options.keyword || FREEBIE_KEYWORD}" exactly (every reel uses one word, so one comment automation answers them all).`,
     '- "label": like "FREE GUIDE · MANUAL STEPS + AI PROMPT". "title": the cover headline (max 60 characters). "subtitle": one line (max 90). "intro": 2-3 sentences on what this solves. "needs": what to have ready before starting.',
     '- "note": one line saying menus can differ slightly by app version and what to do then. "endTitle"/"endText": a short friendly ending inviting them to follow the creator for more (no links).',
     '- No customer names, phone numbers or private data. No real brand logos needed.',
     options.directorNotes ? `The creator's notes (follow them):\n${options.directorNotes}` : '',
-    `THE TALK (the reel's words, Malayalam/Manglish/English):\n${options.talk || '(not available: use the title and the PDF)'}`,
+    `THE TALK (the reel's words${options.english ? '' : ', Malayalam/Manglish/English'}):\n${options.talk || '(not available: use the title and the PDF)'}`,
     options.source ? `THE CREATOR'S PDF (its text):\n${options.source.slice(0, 30000)}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -333,7 +336,7 @@ export function promisesFreebie(text: string) {
 }
 
 /** source: the text of the creator's own PDF, to lay out in this design instead of writing one from the talk. */
-export async function makeReelGuide(options: { textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; chromeBin: string; talk: string; title: string; author: string; directorNotes?: string; keyword?: string; instagram?: string; source?: string }) {
+export async function makeReelGuide(options: { textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; chromeBin: string; talk: string; title: string; author: string; directorNotes?: string; keyword?: string; english?: boolean; instagram?: string; source?: string }) {
   const dir = guideDir(options.workDir); await fs.mkdir(dir, { recursive: true });
   const raw = await generateStructuredText({ choice: options.choice, config: options.textConfig, workDir: dir, prompt: guidePrompt(options) + (options.source ? '' : WEB_NOTE), schema: GUIDE_SCHEMA, outputName: 'guide-ai', web: !options.source });
   const guide = cleanGuide(raw, options.title);

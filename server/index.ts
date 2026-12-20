@@ -145,7 +145,7 @@ import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRan
 import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, extractCandidateFrames, FRAME_COUNT, framePaths, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
 import { buildCaptionPhrases, type CaptionWordIn } from './captions.js';
 import { buildCleanPrompt, cleanIntensityValue, keptDuration, targetDurationValue, targetFeedback, type CleanNotes } from './clean.js';
-import { DEFAULT_GEMINI_STT_MODEL, sttProviderValue, transcribeAudio, type SttProvider } from './stt.js';
+import { alignKnownScript, DEFAULT_GEMINI_STT_MODEL, sttProviderValue, transcribeAudio, type SttProvider } from './stt.js';
 import { generateProjectThumbnail, loadThumbnailState, replaceThumbnailReferences, thumbnailImageFile, thumbnailReferenceFile, thumbnailStateView } from './thumbnail.js';
 import {
   atomicWriteJson,
@@ -940,12 +940,35 @@ async function ensureAnalysisAudio(project: Project) {
   await prepareProjectMedia(project, false); if (!project.audioPath) throw new Error('Analysis audio was not created'); return project.audioPath;
 }
 const TIMING_WARNING = 'The exact word timing could not be made for this talk.';
+/** An account whose reels are in English (studio scriptLanguage; Jithu English, owner 2026-12-19). */
+const englishAccount = async (project: Project) => (await loadStudioSettings(await projectStudioAccount(project)).catch(() => null))?.scriptLanguage === 'english';
+/** The approved script behind a reel's AI voice, when the account writes in English: found by the voice's upload
+ *  (narration/<id>/job.json). Malayalam accounts keep the transcriber (Manglish spellings). */
+async function knownEnglishScript(project: Project): Promise<string | undefined> {
+  if (!await englishAccount(project)) return undefined;
+  const account = await projectStudioAccount(project);
+  const uploadId = path.basename(path.dirname(project.sourcePath ?? ''));
+  const dir = path.join(account ? path.join(studioDir(), 'accounts', account.id.replace(/[^a-zA-Z0-9_-]/g, '')) : studioDir(), 'narration');
+  for (const id of await fs.readdir(dir).catch(() => [] as string[])) {
+    const job = await fs.readFile(path.join(dir, id, 'job.json'), 'utf8').then((text) => JSON.parse(text) as { uploadId?: string }, () => null);
+    if (!uploadId || job?.uploadId !== uploadId) continue;
+    const script = await fs.readFile(path.join(dir, id, 'script.json'), 'utf8').then((text) => JSON.parse(text) as StickScript, () => null);
+    if (!script || script.duo?.length) return undefined;
+    return script.lines.join(' ').trim() || undefined;
+  }
+  return undefined;
+}
 async function transcribeProject(project: Project) {
   if (project.transcript?.words.length) return project.transcript;
   const settings = await resolvedSettings();
   if (!settings.ffmpegBin) throw new Error('FFmpeg was not found');
   const audioPath = await ensureAnalysisAudio(project);
-  const result = await transcribeAudio(audioPath, {
+  // An English AI voice: its approved script is the transcript, timed to the voice (no transcriber; see alignKnownScript).
+  const script = settings.elevenLabsApiKey ? await knownEnglishScript(project).catch(() => undefined) : undefined;
+  const known = script ? await alignKnownScript(audioPath, script, { apiKey: settings.elevenLabsApiKey!, ffmpegBin: settings.ffmpegBin, workDir: project.workDir })
+    .then((transcript) => { console.log(`[reel ${project.id}] captions from the script (${transcript.words.length} words timed)`); return transcript; },
+      (error) => { console.error(`[reel ${project.id}] script timing failed, transcribing instead:`, error instanceof Error ? error.message : error); return undefined; }) : undefined;
+  const result = known ?? await transcribeAudio(audioPath, {
     provider: settings.sttProvider, ffmpegBin: settings.ffmpegBin, workDir: project.workDir,
     geminiApiKey: settings.geminiApiKey, geminiModel: settings.geminiSttModel, elevenLabsApiKey: settings.elevenLabsApiKey,
     onNote: (line) => console.log(`[reel ${project.id}] ${line}`),
@@ -1212,7 +1235,7 @@ async function makeAndPublishGuide(project: Project, options: { fromOriginal?: b
     const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined;
     try {
       const made = await runWithUsage({ ...(await projectUsageContext(project)), task: 'pdf guide' }, async () => makeReelGuide({ textConfig: settings, choice: stepText(settings, 'reel-guide'), workDir: project.workDir, chromeBin,
-        talk: await reelTalk(project), title: project.name, author, directorNotes, instagram, keyword: options.keyword, source }));
+        talk: await reelTalk(project), title: project.name, author, directorNotes, instagram, keyword: options.keyword, source, english: await englishAccount(project) }));
       log(`"${made.guide.title}" · ${made.guide.steps.length} steps · ${made.guide.sections.length} sections · comment "${made.guide.keyword}"`);
     } catch (error) {
       if (!options.fromOriginal) throw error;
@@ -3892,9 +3915,9 @@ async function runAutoReel(project: Project, job: AutoJob) {
     note('Writing the complete steps for your PDF (checking the app menus on the web)…');
     const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found, so the PDF could not be made.');
     const { author, instagram } = await guideSigner(project);
-    const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined;
+    const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined; const english = await englishAccount(project);
     const made = await withTask('pdf guide', () => makeReelGuide({ textConfig: settings, choice: stepText(settings, 'reel-guide'), workDir: project.workDir, chromeBin,
-      talk: kept.map((w) => w.text).join(' '), title: project.name, author, directorNotes, instagram }));
+      talk: kept.map((w) => w.text).join(' '), title: project.name, author, directorNotes, instagram, english }));
     job.guideUrl = `/api/projects/${encodeURIComponent(project.id)}/guide.pdf?v=${Date.now()}`;
     note(`"${made.guide.title}" · ${made.guide.steps.length} steps${made.guide.prompt.text ? ' + prompt' : ''} · comment "${made.guide.keyword}"`);
   }).then(() => prewarmGuideCarousel(project));

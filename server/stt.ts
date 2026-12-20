@@ -197,6 +197,21 @@ export async function transcribeAudio(audioPath: string, config: SttConfig & { o
   }
 }
 
+/**
+ * A voice whose exact script is known (an AI voice read from an approved script): the script's own words, timed by
+ * ElevenLabs forced alignment, no transcriber at all (owner, 2026-12-19: Gemini, told to write Malayalam in Malayalam
+ * script, wrote half of an English reel about a Wayanad clinic as Malayalam captions). Throws when the words do not
+ * line up, so the caller can transcribe as before.
+ */
+export async function alignKnownScript(audioPath: string, script: string, config: { apiKey: string; ffmpegBin: string; workDir: string }): Promise<Transcript> {
+  const words: Word[] = script.split(/\s+/).filter(Boolean).map((text, index) => ({ id: `w${String(index + 1).padStart(6, '0')}`, text, start: 0, end: 0 }));
+  if (!words.length) throw new Error('The script has no words.');
+  const timed = await alignWords(audioPath, words, config);
+  // A word the aligner did not place (punctuation-only token) keeps the time of the word before it.
+  let last = 0; for (const word of timed.words) { if (word.end <= 0) { word.start = last; word.end = last; } last = Math.max(last, word.end); }
+  return { text: script, words: timed.words, language: 'en', provider: 'elevenlabs', model: 'script + forced-alignment', aligned: 'elevenlabs' };
+}
+
 const normWord = (text: string) => text.toLowerCase().normalize('NFC').replace(/[\s.,!?;:"'“”‘’()\[\]…-]+/g, '');
 
 /**

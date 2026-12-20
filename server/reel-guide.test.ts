@@ -59,6 +59,13 @@ test('guide: cover sticker, file names and the prompt', () => {
   assert.match(guidePrompt({ talk: 'x', title: 'T', author: 'A', keyword: 'PLAN' }), /"PLAN" exactly/);
 });
 
+test('guide: an English account gets an English cover line and no Malayalam (Jithu English, 2026-12-19)', () => {
+  const english = guidePrompt({ talk: 'Start with the moment.', title: 'T', author: 'A', english: true });
+  assert.match(english, /"coverLine": one short line in English/);
+  assert.doesNotMatch(english, /Malayalam script taken from the talk/);
+  assert.match(guidePrompt({ talk: 'x', title: 'T', author: 'A' }), /"coverLine": one short line in Malayalam script/);
+});
+
 test('guide: catalogue address from the title', async () => {
   const { guideSlug } = await import('./catalogue.js');
   assert.equal(guideSlug('10 Questions Your Customers Always Ask PDF'), '10-questions-your-customers-always-ask');
