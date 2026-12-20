@@ -66,3 +66,11 @@ test('plan topics: customer logins may read their own plan a page at a time', ()
   assert.deepEqual(memberRoute('GET', '/api/projects/abc/row'), { allowed: true, projectId: 'abc' });
   assert.equal(memberRoute('POST', '/api/projects/abc/row').allowed, false);
 });
+
+test('planned reels: a doctor login may write the script, make it with her AI face, or film it after all (2026-12-20)', () => {
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/ai').allowed, true);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/write').allowed, true);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/film').allowed, true);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/skip').allowed, false);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/post-now').allowed, false);
+});

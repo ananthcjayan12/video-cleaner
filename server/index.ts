@@ -4273,7 +4273,9 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
   rewriting?: string;
   /** A reel she was going to film, switched to her AI face + cloned voice (owner, 2026-12-19): never made by itself,
    *  only once she approves the script ("Approve & make the reel"). */
-  askFirst?: boolean };
+  askFirst?: boolean;
+  /** How it was before "Make it with my AI face" (owner, 2026-12-20): "Film it myself instead" puts it back until she approves. */
+  switchedToAi?: { format?: string; myFace?: string; askFirst?: boolean } };
 async function readyScripts(res: express.Response) {
   await hydrateProjects(); const user = userOf(res); const names = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
   const all = (await Promise.all(names.filter((name) => /^[\w-]{1,64}\.json$/.test(name)).map((name) => fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null))))
@@ -5271,10 +5273,25 @@ app.post('/api/mentor-queue/:id/ai', route(async (req, res) => {
   if (!studio?.faceLook || !studio.cloneVoiceId) return void res.status(400).json({ error: 'This account has no AI face and cloned voice yet.' });
   if (rewriteWait(item.rewriting, null, new Date())) return void res.status(400).json({ error: 'Its script is being written. Try again in a minute.' });
   const format = `AI face + her own cloned voice (chosen instead of filming)${item.mentor.format ? `; was: ${item.mentor.format.replace(/real[- ]?camera|phone (video|camera)|own (phone|camera)|filmed|films?/gi, '').trim()}` : ''}`;
-  await writeMentorScript({ ...item, myFace: account, askFirst: true, mentor: { ...item.mentor, film: false, format } });
+  await writeMentorScript({ ...item, myFace: account, askFirst: true, mentor: { ...item.mentor, film: false, format },
+    switchedToAi: item.switchedToAi ?? { format: item.mentor.format, myFace: item.myFace, askFirst: item.askFirst } });
   if (record?.state === 'filming') await fs.rm(path.join(autopilotDir(), `${id}.json`), { force: true });
   console.log(`[ai] ${id}: "${item.title}" switched from filming to the AI face`);
   res.json({ ok: true, url: `/?mode=stick-reel&ready=${encodeURIComponent(id)}` });
+}));
+/**
+ * "Film it myself instead" (owner, 2026-12-20, every account): a planned reel switched to her AI face goes back to a reel
+ * she films, with its slot and its format as before, as long as its AI reel was not approved yet (ownMentorScript).
+ */
+app.post('/api/mentor-queue/:id/film', route(async (req, res) => {
+  const own = await ownMentorScript(res, routeParam(req.params.id)); if (!own) return;
+  const { id, item } = own; const before = item.switchedToAi;
+  if (!before) return void res.status(400).json({ error: 'This reel was not switched to your AI face.' });
+  const { switchedToAi: _was, myFace: _face, askFirst: _ask, ...rest } = item;
+  await writeMentorScript({ ...rest, ...(before.myFace ? { myFace: before.myFace } : {}), ...(before.askFirst ? { askFirst: true } : {}),
+    mentor: { ...item.mentor, film: true, format: before.format } });
+  console.log(`[film-back] ${id}: "${item.title}" switched back from the AI face to filming`);
+  void autopilotTick(); res.json({ ok: true });
 }));
 app.post('/api/mentor-queue/:id/skip', route(async (req, res) => {
   requireAdmin(res);

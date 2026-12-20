@@ -6,6 +6,8 @@ import type { StickDraft, StickRender, StickTheme } from '../../server/stick-ree
 import type { NarrationJob, StickScript, StickStudioSettings } from '../../server/stick-narration';
 import { mentorFacts, planDay, type MentorCard } from '../../server/mentor-card';
 import { PostPanel } from './PostPanel';
+import { slotWords } from '../phone/v2/MentorWeekV2';
+import { DEFAULT_POST_TIME } from '../../server/mentor-autopilot';
 import { SceneEditor } from './SceneEditor';
 import { StudioSettings } from './StudioSettings';
 import '../phone/phone.css';
@@ -30,6 +32,8 @@ type Flow = { concept: string; seconds: number; duo?: boolean; cinema?: boolean;
   autoReel?: boolean;
   /** Opened from a "Script to check" (?ready=<id>): approving it takes it off that list. */
   readyId?: string;
+  /** A planned reel she switched from filming to her AI face: "Film it myself instead" puts it back (owner, 2026-12-20). */
+  filmBack?: boolean;
   /** Written by the Reels Mentor from its week plan: what it planned (day, why, first frame, adapted reel), shown above the script. */
   mentor?: MentorCard;
   /** Picture cards over a blurred video of your face (owner, 2026-12-10: optional for Jithu and Ananthu). */
@@ -299,10 +303,17 @@ export function StickStudio() {
   const stopScript = () => { if (flow.scriptJobId) void api.cancelStudioJob('script', flow.scriptJobId).catch(() => undefined); setFlow({ scriptJobId: undefined }); if (!flow.script) show('write'); };
   const stopVoice = () => { if (flow.narrationJobId) void api.cancelStudioJob('narrate', flow.narrationJobId).catch(() => undefined); setNarration(null); setFlow({ narrationJobId: undefined, uploadId: undefined, voiceUrl: undefined }); show('script'); };
 
+  /** "Film it myself instead": the planned reel goes back to one she films (same slot); back to Home. */
+  async function filmBack() {
+    if (!flow.readyId) return;
+    setBusy('Switching back…'); setError('');
+    try { await api.mentorFilm(flow.readyId); newReel(); window.location.assign('/?phone=1#home'); }
+    catch (err) { setError(err instanceof Error ? err.message : String(err)); setBusy(''); }
+  }
   function openReady(item: ReadyItem) {
     const seconds_ = flow.seconds; newReel();
     setFlow({ seconds: item.mentor?.seconds || seconds_, mode: 'idea', concept: item.mentor?.topic || item.title, script: { title: item.title, lines: item.lines }, readyId: item.id,
-      ...(item.myFace ? { myFace: item.myFace } : {}), ...(item.mentor ? { mentor: item.mentor } : {}),
+      ...(item.myFace ? { myFace: item.myFace } : {}), ...(item.mentor ? { mentor: item.mentor } : {}), ...(item.switchedToAi ? { filmBack: true } : {}),
       // the mentor phone's real screen recordings and screenshots come with the script as its own clips (owner, 2026-12-13)
       ...(item.media?.length ? { media: item.media } : {}) });
     // Kept in the list until it is approved (POST /api/stick/narrate with readyId), so going back loses nothing.
@@ -516,6 +527,10 @@ export function StickStudio() {
                 <button type="button" className="pr-btn block" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice()}>
                   Approve &amp; listen to the voice first
                 </button>
+                {flow.filmBack && flow.readyId && <>
+                  <button type="button" className="pr-btn block" style={{ marginTop: 24 }} disabled={Boolean(busy)} onClick={() => void filmBack()}>🎥 Film it myself instead</button>
+                  {flow.mentor && <p className="muted" style={{ margin: '8px 2px 0' }}>It goes back to your reels to film, and still posts {slotWords(flow.mentor.day, flow.mentor.time ?? DEFAULT_POST_TIME)}.</p>}
+                </>}
               </> : <button type="button" className="pr-btn primary block st-sticky" disabled={Boolean(flow.scriptJobId) || Boolean(busy) || !flow.script.lines.some((l) => l.trim())} onClick={() => void makeVoice()}>
                 {busy || 'Approve script & make the voice'}
               </button>}
@@ -849,7 +864,7 @@ function MyReels({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-type ReadyItem = { id: string; title: string; lines: string[]; myFace?: string; mentor?: MentorCard; media?: OwnItem[] };
+type ReadyItem = { id: string; title: string; lines: string[]; myFace?: string; mentor?: MentorCard; media?: OwnItem[]; switchedToAi?: object };
 
 /** Above a mentor script: what the mentor planned, so the script can be checked against it (owner, 2026-12-12). */
 export function MentorBrief({ card }: { card: MentorCard }) {

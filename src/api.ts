@@ -473,6 +473,8 @@ export const api = {
   mentorWrite: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/write`, { method: 'POST' }),
   /** Make a reel she was going to film with her AI face + cloned voice instead; opens its script check. */
   mentorAi: (id: string) => request<{ ok: true; url: string }>(`/api/mentor-queue/${encodeURIComponent(id)}/ai`, { method: 'POST' }),
+  /** "Film it myself instead": a reel switched to her AI face goes back to one she films (same slot). */
+  mentorFilm: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/film`, { method: 'POST' }),
   mentorRemake: (id: string) => request<{ ok: true }>(`/api/mentor-queue/${encodeURIComponent(id)}/remake`, { method: 'POST' }),
   mentorKeep: (id: string, keep: boolean) => request<{ ok: true; kept: boolean }>(`/api/mentor-queue/${encodeURIComponent(id)}/keep`, { method: 'POST', body: JSON.stringify({ keep }) }),
   social: (workspace?: string) => request<SocialDashboard>(`/api/social${workspace ? `?${new URLSearchParams({ workspace })}` : ''}`),

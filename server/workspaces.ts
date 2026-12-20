@@ -207,9 +207,10 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
   if (/^\/api\/mentor-checks\/[\w-]+\/(make|skip)$/.test(pathname) && method === 'POST') return { allowed: true };
   if (/^\/api\/mentor-checks\/[\w-]+$/.test(pathname) && method === 'DELETE') return { allowed: true };
   // The mentor's week (Home "This week's reels"): the same stick-studio check keeps a member to their own account;
-  // she uploads a reel she filmed, and starts an approved reel whose reel never started ("Make it").
+  // she uploads a reel she filmed, starts an approved reel whose reel never started ("Make it"), and on her own planned
+  // reel asks for its script to be written ("Write the script") makes it with her AI face (2026-12-20: was refused), or films it herself after all.
   if (pathname === '/api/mentor-queue' && method === 'GET') return { allowed: true };
-  if (/^\/api\/mentor-queue\/mentor-[\w-]{1,56}\/(filmed|make)$/.test(pathname) && method === 'POST') return { allowed: true };
+  if (/^\/api\/mentor-queue\/mentor-[\w-]{1,56}\/(filmed|make|write|ai|film)$/.test(pathname) && method === 'POST') return { allowed: true };
   // Their own content plan (Pooja's): the same stick-studio check keeps a member to their own account.
   if (pathname === '/api/content-plan' && method === 'GET') return { allowed: true };
   if ((pathname === '/api/content-plan/topics' || pathname === '/api/content-plan/about') && method === 'GET') return { allowed: true }; // "Your plan" a page at a time
