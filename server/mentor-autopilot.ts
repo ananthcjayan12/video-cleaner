@@ -124,6 +124,28 @@ export const APPROVED_GRACE_MS = 10 * 60_000;
 /** Starting an approved reel failed this many times: it waits in "Needs you" with a notification. */
 export const APPROVED_TRIES = 2;
 
+/**
+ * Hard to follow, and nobody looked (2026-12-21: Jithu's 9 am and 1 pm reels were skipped for this, after 2 of 3 the day
+ * before): the autopilot writes such a script again by itself, aimed at the lines the check got lost at, up to this many
+ * times. A script that is still unclear stays held for the owner, as before: an unclear script never goes out.
+ */
+export const CLARITY_REPAIR_TRIES = 2;
+/** Room a repair needs before the slot: writing it again (~3-5 min), then making the reel (15-45 min). */
+export const CLARITY_REPAIR_LEAD_MS = 90 * 60_000;
+/** Whether a script held only for its clarity is written again by itself now. */
+export function clarityRepairDue(o: { clarityOnly: boolean; tries: number; at: Date | null; now: Date; rewriting?: string }): boolean {
+  if (!o.clarityOnly || o.tries >= CLARITY_REPAIR_TRIES || !o.at) return false;
+  if (o.at.getTime() - o.now.getTime() < CLARITY_REPAIR_LEAD_MS) return false;
+  return !rewriteWait(o.rewriting, o.at, o.now);
+}
+/** What the writer is told: the check's own words about where a first-time viewer gets lost. */
+export function clarityRepairNote(clarityWarning: string) {
+  return `A first-time viewer, listening once, gets lost in this script. The check said: ${clarityWarning.replace(/^A first-time viewer gets lost at /, '')}. `
+    + 'Write it again so every line can be followed by ear alone: where a line points at the screen (this list, this card, these numbers), '
+    + 'say in words what it shows; name what "this" or "that" means; link each point to the topic and to what it means for the viewer. '
+    + 'Keep the topic, what the first line promises, every planned point and the facts. The rules block still wins, and it must sound like the speaker talking naturally.';
+}
+
 /** A reel she films herself, still without her video this long before its slot, is made with her AI face + cloned voice
  *  instead (accounts whose mentor cadence says unfilmed: "ai_face"; owner, 2026-12-19). A reel takes 15-45 min. */
 export const FILM_AI_LEAD_MS = 90 * 60_000;

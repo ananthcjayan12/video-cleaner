@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clockLabel, mentorWriteDecision, indiaSlot, nextSlot, nextStep, postMoment, queueOrder, requeue, type AutopilotRecord } from './mentor-autopilot.js';
+import { CLARITY_REPAIR_TRIES, clarityRepairDue, clarityRepairNote, clockLabel, mentorWriteDecision, indiaSlot, nextSlot, nextStep, postMoment, queueOrder, requeue, type AutopilotRecord } from './mentor-autopilot.js';
 
 const card = { day: '2026-12-14', plan: '2026-12-14', time: '09:00' };
 const at = (iso: string) => new Date(iso);
@@ -230,4 +230,16 @@ test('autopilot: an unfilmed reel made with her AI face is a normal post, even w
   assert.equal(postsAsTrial({ filmAi: true }), undefined);
   assert.equal(postsAsTrial({ filmAi: true, trial: true }), undefined);
   assert.equal(postsAsTrial({}), 'performance', 'an unchecked automatic reel stays a trial');
+});
+
+test('autopilot: a script held only as hard to follow is written again by itself, twice at most, with time to make it', () => {
+  const slot = at('2026-12-22T13:30:00Z'); const now = at('2026-12-21T13:30:00Z');
+  assert.equal(clarityRepairDue({ clarityOnly: true, tries: 0, at: slot, now }), true);
+  assert.equal(clarityRepairDue({ clarityOnly: true, tries: 1, at: slot, now }), true);
+  assert.equal(clarityRepairDue({ clarityOnly: true, tries: CLARITY_REPAIR_TRIES, at: slot, now }), false);
+  assert.equal(clarityRepairDue({ clarityOnly: false, tries: 0, at: slot, now }), false); // proof or promise: the owner's
+  assert.equal(clarityRepairDue({ clarityOnly: true, tries: 0, at: slot, now: at('2026-12-22T12:30:00Z') }), false); // 60 min left
+  assert.equal(clarityRepairDue({ clarityOnly: true, tries: 0, at: slot, now, rewriting: '2026-12-21T13:28:00Z' }), false); // being written
+  assert.equal(clarityRepairDue({ clarityOnly: true, tries: 0, at: null, now }), false);
+  assert.match(clarityRepairNote('A first-time viewer gets lost at line 2 (only makes sense on screen)'), /gets lost in this script\. The check said: line 2 \(only makes sense on screen\)\. .*say in words what it shows/);
 });

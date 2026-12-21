@@ -21,7 +21,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRuleList, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, filmAiDue, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, mentorWriteDecision, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
+import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, CLARITY_REPAIR_TRIES, clarityRepairDue, clarityRepairNote, filmAiDue, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, mentorWriteDecision, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, dropLeadingLabels, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, SPEAKER, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
@@ -5276,20 +5276,53 @@ app.post('/api/mentor-queue/:id/write', route(async (req, res) => {
   // "Correct it" (owner, 2026-12-21): the owner's own words say what to change; the new version waits for their OK.
   const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 1000) : '';
   const feedback = note ? `The owner read this script and asks for these changes: "${note}". Make exactly these changes and keep everything else that already works. The rules block still wins over everything, and it must sound like the doctor talking naturally to a patient.` : WRITE_NOTE;
+  void rewriteMentorScriptInPlace(id, item, feedback, note ? { correction: note,
+    done: () => void notify(item.account ?? PERSONAL_WORKSPACE.id, { title: 'Corrected script ready to check', body: `${item.title}: written again as you asked. Check it and approve it in Srshti Customers.`.slice(0, 180), url: 'https://customers.srshti.co.in/#tomorrow', tag: `corrected-${id}` }, 'owner') } : {});
+  console.log(`[write] ${id}: writing "${item.title}" again ${note ? `as the owner asked: ${note.slice(0, 120)}` : "with the account's rules"}`);
+  res.json({ ok: true });
+}));
+/**
+ * A planned script written again in place (same id, slot and proof) by the account's writer, rules and checks, in the
+ * background (~2-5 min). It is marked as being written until then, so the autopilot leaves it alone.
+ */
+async function rewriteMentorScriptInPlace(id: string, item: ReadyScript & { mentor: MentorCard }, feedback: string, o: { correction?: string; done?: () => void } = {}) {
   await writeMentorScript({ ...item, rewriting: new Date().toISOString() });
   const c = item.mentor;
   const reel = Object.fromEntries(Object.entries({ topic: c.topic, format: c.format, structure: c.structure, seconds: c.seconds, trial: c.trial, series: c.series, why: c.why, metric: c.metric,
     first_frame: c.firstFrame, on_screen_text: c.onScreenText, time: c.time, film: c.film, ...(c.comment ? { comment: c.comment } : {}) }).filter(([, v]) => v !== undefined && v !== ''));
-  void fetch(`http://127.0.0.1:${PORT}/api/mentor/script`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-mentor-token': mentorToken }, signal: AbortSignal.timeout(20 * 60_000),
+  return fetch(`http://127.0.0.1:${PORT}/api/mentor/script`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-mentor-token': mentorToken }, signal: AbortSignal.timeout(20 * 60_000),
     body: JSON.stringify({ account: item.account ?? PERSONAL_WORKSPACE.id, reel, day: c.day, plan: c.plan, feedback, previous: { title: item.title, lines: item.lines },
-      replaces: id, keepMedia: true, rulesOnly: true, ...(note ? { correction: note } : {}) }) })
-    .then(async (response) => { if (!response.ok) throw new Error(`${response.status} ${(await response.text()).slice(0, 200)}`);
-      if (note) void notify(item.account ?? PERSONAL_WORKSPACE.id, { title: 'Corrected script ready to check', body: `${item.title}: written again as you asked. Check it and approve it in Srshti Customers.`.slice(0, 180), url: 'https://customers.srshti.co.in/#tomorrow', tag: `corrected-${id}` }, 'owner'); })
+      replaces: id, keepMedia: true, rulesOnly: true, ...(o.correction ? { correction: o.correction } : {}) }) })
+    .then(async (response) => { if (!response.ok) throw new Error(`${response.status} ${(await response.text()).slice(0, 200)}`); o.done?.(); })
     .catch((error) => console.error(`[write] ${id}:`, error instanceof Error ? error.message : error))
     .finally(async () => { const now = await readMentorScript(id); if (now?.rewriting) await writeMentorScript({ ...now, rewriting: undefined }); });
-  console.log(`[write] ${id}: writing "${item.title}" again ${note ? `as the owner asked: ${note.slice(0, 120)}` : "with the account's rules"}`);
-  res.json({ ok: true });
-}));
+}
+// ---- Clarity repair (2026-12-21): a script held only because a first-time viewer would get lost in it is written again
+// by itself, aimed at the lines the check named (up to CLARITY_REPAIR_TRIES, while there is time to make it), instead of
+// waiting for a person until its slot is skipped. Still unclear after that: held for the owner, as before.
+// Tries are kept apart from the script (a rewrite writes the script anew): stick-studio/clarity-repair.json.
+const clarityRepairFile = () => path.join(studioDir(), 'clarity-repair.json');
+async function clarityRepair(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
+  const now = new Date();
+  const tries = await fs.readFile(clarityRepairFile(), 'utf8').then((text) => JSON.parse(text) as Record<string, { tries: number; at: string }>, () => ({} as Record<string, { tries: number; at: string }>));
+  let changed = false;
+  for (const item of scripts) {
+    const account = item.account ?? PERSONAL_WORKSPACE.id; const record = records.get(item.id);
+    if (!item.clarityWarning || item.mentor.asked || item.mentor.missedAt || filmsIt(item.mentor) || reelTitled(account, item.title)) continue;
+    if (record && record.state !== 'notified') continue; // skipped, made or being made: not this
+    // held for its clarity alone: a script waiting for a person's OK, missing proof or a broken promise stays the owner's
+    const clarityOnly = !item.askFirst && !item.proofMissing && !item.promiseWarning && Boolean(item.myFace || isStickSkit(item.mentor));
+    const done = tries[item.id]?.tries ?? 0;
+    if (!clarityRepairDue({ clarityOnly, tries: done, at: postMoment(item.mentor), now, rewriting: item.rewriting })) continue;
+    tries[item.id] = { tries: done + 1, at: now.toISOString() }; changed = true;
+    console.log(`[clarity] ${item.id} (${account}): "${item.title}" is hard to follow; writing it again by itself (try ${done + 1} of ${CLARITY_REPAIR_TRIES}): ${item.clarityWarning.slice(0, 160)}`);
+    void rewriteMentorScriptInPlace(item.id, item, clarityRepairNote(item.clarityWarning)).then(async () => {
+      const after = await readMentorScript(item.id);
+      console.log(`[clarity] ${item.id}: ${!after ? 'gone' : after.clarityWarning ? `still hard to follow: ${after.clarityWarning.slice(0, 160)}` : `clear now ("${after.title}"); it is made and posted at its slot`}`);
+    });
+  }
+  if (changed) { await fs.mkdir(studioDir(), { recursive: true }); await fs.writeFile(clarityRepairFile(), JSON.stringify(tries, null, 1)); }
+}
 /**
  * "Make it with my AI face" (owner, 2026-12-19): a reel she was going to film becomes an AI face + cloned voice reel of
  * her account. It then waits for her: she checks the script and "Approve & make the reel" starts it (askFirst: never
@@ -5552,6 +5585,7 @@ async function autopilotTick() {
     await requeueAll(await postingQueue(scripts, records), scripts, records, paused);
     await filmReminders(scripts, records); // paused or not: she is reminded to film
     if (!paused) await filmToAi(scripts, records).catch((error) => console.error('[film→ai]', error)); // not filmed in time: her AI face
+    if (!paused) await clarityRepair(scripts, records).catch((error) => console.error('[clarity]', error)); // hard to follow: written again by itself
     // On: a reel made while paused (or filmed early) goes out at its (moved) slot; a kept one waits for the owner.
     if (!paused) for (const record of records.values()) {
       const at = record.state === 'held' && !record.kept && !record.missedAt ? postMoment(record) : null;
