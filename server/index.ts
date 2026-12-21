@@ -32,7 +32,7 @@ import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
 import { pickOwnClipStarts } from './own-clip-timing.js';
 import { applyBeatChanges, beatRows, type BeatChange, type BeatTo } from './hybrid-beat-edit.js';
 import { protectedNames } from './real-people.js';
-import { hybridSwitchesFrom, loadHybridPlan, planHybridReel, saveHybridPlan, stickOffset, stickRenderRanges, type HybridPlan, type HybridSegment, type HybridSwitches, type OwnMedia, type StickRange } from './hybrid-reel.js';
+import { hybridSwitchesFrom, loadHybridPlan, missingPictures, PICTURE_RETRY_WAITS, reelNeedsLook, planHybridReel, saveHybridPlan, stickOffset, stickRenderRanges, type HybridPlan, type HybridSegment, type HybridSwitches, type OwnMedia, type StickRange } from './hybrid-reel.js';
 import { EMOTIONS } from './emotion-sfx.js';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
 import { colorVideoFilter } from './color.js';
@@ -3029,6 +3029,7 @@ const clipDir = (accountId: string) => path.join(brandDir(accountId), 'clip-libr
  * then only the visuals it used are made: talking-head slices on Modal (all at once), B-roll pictures in ChatGPT,
  * stick scenes from one bare stick render. The edit step stitches them (buildHybridBase).
  */
+const PICTURES_WARNING = 'Pictures missing.';
 async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunner, dir: string, talk?: CameraTalk) {
   const settings = await resolvedSettings(); const pack = await projectPack(project); const switches = job.options.hybrid!;
   // Camera reels ("face + pictures"): the cleaned talk on her cut recording; voice reels: the narration as it is.
@@ -3089,11 +3090,21 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
       .then((made) => { for (const clip of made) { const seg = p.segments.find((item) => item.id === clip.id); if (seg) seg.file = clip.file; } say(`${made.filter((clip) => clip.file).length}/${talking.length} face clips`); }) : Promise.resolve();
     // 2. B-roll pictures: Codex image gen first (full/split one by one in high resolution, card/blur 4 to a sheet), ChatGPT only as backup.
     const pictures = (async () => { if (p.segments.some((seg) => (seg.kind === 'broll' || seg.mode === 'split') && seg.prompt)) {
-      const made = await makeHybridPictures({ segments: p.segments.filter(mine), dir, workDir: project.workDir, browser: imageRoute(settings, 'hybrid-pictures').engine, order: imageRoute(settings, 'hybrid-pictures').order, codexModel: imageRoute(settings, 'hybrid-pictures').codexModel, codexEffort: imageRoute(settings, 'hybrid-pictures').codexEffort, step: 'hybrid-pictures',
+      const makeOnce = async () => { const made = await makeHybridPictures({ segments: p.segments.filter(mine), dir, workDir: project.workDir, browser: imageRoute(settings, 'hybrid-pictures').engine, order: imageRoute(settings, 'hybrid-pictures').order, codexModel: imageRoute(settings, 'hybrid-pictures').codexModel, codexEffort: imageRoute(settings, 'hybrid-pictures').codexEffort, step: 'hybrid-pictures',
         config: { codexBin: settings.codexBin, codexModel: settings.codexModel, claudeBin: settings.claudeBin, ffmpegBin: settings.ffmpegBin },
         ffmpeg: settings.ffmpegBin!, ffprobe: settings.ffprobeBin!, say, note: (line) => note(line.slice(0, 160)) })
         .catch((error) => { say(`pictures failed: ${error instanceof Error ? error.message.slice(0, 160) : error}`); return new Map<string, string>(); });
-      for (const seg of p.segments) { const file = made.get(seg.id); if (file) { if (seg.kind === 'talking') seg.picture = file; else seg.file = file; } }
+      for (const seg of p.segments) { const file = made.get(seg.id); if (file) { if (seg.kind === 'talking') seg.picture = file; else seg.file = file; } } };
+      await makeOnce();
+      // Pictures that did not come (owner, 2026-12-21: OpenAI refused image making for a few minutes, Codex and ChatGPT
+      // both, and Dr Athira's reel was made with 19 of 21 moments on the plain background): tried again after 5 and
+      // 10 minutes, only the missing ones. Still missing: the reel is marked and the autopilot does not post it.
+      for (const wait of PICTURE_RETRY_WAITS) {
+        const left = missingPictures(p.segments).length; if (!left || job.stopRequested) break;
+        say(`${left} picture${left === 1 ? '' : 's'} did not come; trying again in ${Math.round(wait / 60_000)} min`);
+        const until = Date.now() + wait; while (Date.now() < until && !job.stopRequested) await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (!job.stopRequested) await makeOnce();
+      }
     } })();
     // 3. Stick scenes, at the same time as the pictures: plan them, make only the set (no photo sheet), draw only the stick seconds.
     const stick = p.segments.filter((seg) => seg.kind === 'stick');
@@ -3140,6 +3151,11 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     }
     if (failedFaces.length) { p.faceFailed = [...new Set([...(p.faceFailed ?? []), ...failedFaces.map((seg) => seg.id)])]; say(`${failedFaces.length} face moment${failedFaces.length === 1 ? '' : 's'} could not be made: shown as a picture`); }
     p.remake = undefined;
+    const noPicture = missingPictures(p.segments).map((seg) => seg.id);
+    p.picturesMissing = noPicture.length ? noPicture : undefined;
+    if (noPicture.length) say(`${noPicture.length} picture${noPicture.length === 1 ? '' : 's'} could not be made: check the reel before it goes out`);
+    job.warnings = (job.warnings ?? []).filter((w) => !w.startsWith(PICTURES_WARNING));
+    if (noPicture.length) job.warnings.push(`${PICTURES_WARNING} ${noPicture.length} of the reel's pictures could not be made, so the plain background shows there. It is not posted by itself: redo "Remake face, pictures and stick scenes", or post it as it is.`);
     await saveHybridPlan(dir, p);
     const missing = p.segments.filter((seg) => !seg.file).length;
     note(`${p.segments.length - missing}/${p.segments.length} visuals ready${failedFaces.length ? ` · ${failedFaces.length} AI face${failedFaces.length === 1 ? '' : 's'} failed, shown as a picture: check the reel` : ''}${missing ? ` (${missing} on the plain background)` : ''}`);
@@ -4935,11 +4951,12 @@ async function autopilotFollow(record: AutopilotRecord) {
     if (job?.state === 'failed') return fail(job.error || 'The reel could not be made.');
     if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
     if (clipRuns.has(project.id)) return; // a clip edit is being saved: it goes out once that is done
-    if (record.previous && (await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) return fail('an AI face could not be made');
+    const needsLook = reelNeedsLook(await loadHybridPlan(path.join(project.workDir, 'auto')));
+    if (record.previous && needsLook) return fail(needsLook.short);
     const slotAt = postMoment(record);
-    // Made overnight with a face moment that became a picture: it waits in "Needs you" (said in the 7 am summary).
-    if (record.night && record.early && (await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) {
-      await saveAutopilot({ ...record, state: 'skipped', early: undefined, error: 'an AI face could not be made, so a picture shows there' });
+    // Made overnight with a face moment that became a picture (or pictures missing): it waits in "Needs you" (7 am summary).
+    if (record.night && record.early && needsLook) {
+      await saveAutopilot({ ...record, state: 'skipped', early: undefined, error: needsLook.error });
       return;
     }
     // made again with new rules, or approved and made, before its slot: it waits for its slot like any made reel
@@ -4948,9 +4965,9 @@ async function autopilotFollow(record: AutopilotRecord) {
       console.log(`[autopilot] ${record.id}: ${record.night ? 'made overnight' : 'made again with new rules'}; waits for ${record.day} ${record.time}`);
       return;
     }
-    if ((await loadHybridPlan(path.join(project.workDir, 'auto')))?.faceFailed?.length) { // a face moment became a picture: the owner looks first
-      await saveAutopilot({ ...record, state: 'skipped', error: 'an AI face could not be made, so a picture shows there' });
-      void notify(record.account, { title: 'Made, but check it before posting', body: `${record.title}: an AI face could not be made, so a picture shows there. It was not posted.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` }, 'owner');
+    if (needsLook) { // a face moment became a picture, or pictures are missing: the owner looks first
+      await saveAutopilot({ ...record, state: 'skipped', error: needsLook.error });
+      void notify(record.account, { title: 'Made, but check it before posting', body: `${record.title}: ${needsLook.error}. It was not posted.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` }, 'owner');
       return;
     }
     if (!(await loadAutopost()).on) { // paused while it was being made: it waits in the queue for its slot

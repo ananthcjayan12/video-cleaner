@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hybridSwitchesFrom, spreadBrollModes, timeHybridBeats, type HybridBeat, type HybridSegment } from './hybrid-reel.js';
+import { hybridSwitchesFrom, missingPictures, reelNeedsLook, spreadBrollModes, timeHybridBeats, type HybridBeat, type HybridSegment } from './hybrid-reel.js';
 
 // 20 words, one every 0.5 s (no pauses), 10 s of narration.
 const words = Array.from({ length: 20 }, (_, i) => ({ id: `w${i}`, text: `word${i}`, start: i * 0.5, end: i * 0.5 + 0.45 }));
@@ -77,4 +77,12 @@ test('build-ups (owner, 2026-12-18, Roniya): a step continues the picture before
   assert.ok(segments.slice(3).some((seg) => seg.mode !== 'full'));
   // switched off: "builds" is ignored
   assert.ok(timeHybridBeats(beats, words, 10, hybridSwitchesFrom({ talking: { on: false }, stick: { on: false, maxScenes: 0, hook: false } })).segments.every((seg) => !seg.buildsOn));
+});
+
+test('a reel with picture beats left on the plain background needs a look before it goes out', () => {
+  const segs = [{ id: 'a', kind: 'broll', prompt: 'eye drops' }, { id: 'b', kind: 'broll', prompt: 'screen', file: 'b.png' }, { id: 'c', kind: 'talking' }] as unknown as HybridSegment[];
+  assert.deepEqual(missingPictures(segs).map((seg) => seg.id), ['a']);
+  assert.equal(reelNeedsLook({}), null);
+  assert.match(reelNeedsLook({ picturesMissing: ['a', 'd'] })!.error, /2 pictures could not be made/);
+  assert.match(reelNeedsLook({ faceFailed: ['c'], picturesMissing: ['a'] })!.short, /AI face/);
 });

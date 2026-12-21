@@ -105,7 +105,20 @@ export type HybridPlan = { beats: HybridBeat[]; segments: HybridSegment[]; stick
   remake?: string[];
   /** Face moments Modal could not make, shown as a picture instead (owner, 2026-12-14: never a black gap). Such a reel
    * needs a look before it goes out, so the autopilot never posts it by itself. */
-  faceFailed?: string[] };
+  faceFailed?: string[];
+  /** Picture beats left on the plain background after the retries (owner, 2026-12-21): such a reel needs a look too. */
+  picturesMissing?: string[] };
+/** Waits before the missing pictures are tried again (an image-making block at OpenAI usually lifts within minutes). */
+export const PICTURE_RETRY_WAITS = [5 * 60_000, 10 * 60_000];
+/** Picture beats that have no picture (they would show the plain background). */
+export const missingPictures = (segments: HybridSegment[]) => segments.filter((seg) => seg.kind === 'broll' && seg.prompt && !seg.file);
+/** Why a made reel must be looked at before it goes out; null when it can go out by itself. */
+export function reelNeedsLook(plan: Pick<HybridPlan, 'faceFailed' | 'picturesMissing'> | null | undefined) {
+  if (plan?.faceFailed?.length) return { short: 'an AI face could not be made', error: 'an AI face could not be made, so a picture shows there' };
+  const n = plan?.picturesMissing?.length ?? 0;
+  if (n) return { short: `${n} picture${n === 1 ? '' : 's'} could not be made`, error: `${n} picture${n === 1 ? '' : 's'} could not be made, so the plain background shows there` };
+  return null;
+}
 /**
  * The creator's rules the code holds the director to (owner, 2026-12-11/12), not just asks for: `names` = real people
  * and institutions (doctors, clinics, hospitals, their pages; not places) that no AI picture may show.
