@@ -72,5 +72,6 @@ test('planned reels: a doctor login may write the script, make it with her AI fa
   assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/write').allowed, true);
   assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/film').allowed, true);
   assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/skip').allowed, false);
+  assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/approve-script').allowed, false); // the owner approves a held script
   assert.equal(memberRoute('POST', '/api/mentor-queue/mentor-abc-123/post-now').allowed, false);
 });

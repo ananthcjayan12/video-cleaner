@@ -4260,6 +4260,12 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
   promiseWarning?: string;
   /** Lines a first-time viewer still gets lost at after the rewrites (owner, 2026-12-15): held like promiseWarning. */
   clarityWarning?: string;
+  /** The owner read the script, maybe changed its lines, and approved it (customers app, 2026-12-21): its promise and
+   * clarity warnings are cleared, so the autopilot makes and posts it at its slot like any other. */
+  ownerChecked?: { at: string; by: string; edited: boolean };
+  /** The owner's "Correct it" instruction this version was written with (customers app, 2026-12-21): it waits for the
+   * owner to check and approve it (askFirst). */
+  correction?: { note: string; at: string };
   /** What the script check noted but a rewrite of the words cannot fix (first frame, pictures, on-screen text, topic) or
    * timings off by under 3 s (owner, 2026-12-18): kept for a look, never a reason to hold the reel. */
   checkNotes?: string;
@@ -4646,7 +4652,7 @@ async function scriptVoice(account: string, except?: string): Promise<ScriptVoic
 }
 async function writeMentorReady(ctx: StudioContext, options: { concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string; media?: ReadyScript['media']; proofMissing?: string;
   /** Written again in place (owner, 2026-12-15): the same id, so it keeps its slot, queue place and autopilot record. */
-  keepId?: string; mayWrite?: () => Promise<boolean> }) {
+  keepId?: string; mayWrite?: () => Promise<boolean>; correction?: string }) {
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
   // A card planned as a stick skit stays a stick reel; every other planned reel is face + voice.
   const myFace = /\bstick\b/i.test(options.card?.format ?? '') ? undefined : faceAccountOf(ctx, studio);
@@ -4684,7 +4690,8 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   if (options.replaces && options.replaces !== options.keepId) await fs.rm(path.join(readyScriptsDir(), `${options.replaces}.json`), { force: true });
   const ready: ReadyScript = { id: options.keepId ?? `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card,
     rulesVersion: ruleList.version, ...(visual ? { notes: visual } : {}), ...(promiseWarning ? { promiseWarning } : {}), ...(clarityWarning ? { clarityWarning } : {}), ...(verdict?.notes ? { checkNotes: verdict.notes } : {}),
-    ...(options.media?.length ? { media: options.media } : {}), ...(options.proofMissing ? { proofMissing: options.proofMissing } : {}) };
+    ...(options.media?.length ? { media: options.media } : {}), ...(options.proofMissing ? { proofMissing: options.proofMissing } : {}),
+    ...(options.correction ? { askFirst: true, correction: { note: options.correction, at: new Date().toISOString() } } : {}) };
   await fs.mkdir(readyScriptsDir(), { recursive: true });
   const file = path.join(readyScriptsDir(), `${ready.id}.json`); const tmp = `${file}.tmp-${process.pid}`;
   await fs.writeFile(tmp, JSON.stringify(ready, null, 2)); await fs.rename(tmp, file);
@@ -4726,6 +4733,7 @@ app.post('/api/mentor/script', route(async (req, res) => {
     concept: mentorConcept(reel) + proofLine, seconds: Number(reel.seconds) || undefined, previous: scriptFromBody(req.body?.previous),
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
     replaces, keepId: inPlace || remake ? replaces : undefined,
+    correction: inPlace && typeof req.body?.correction === 'string' && req.body.correction.trim() ? req.body.correction.trim().slice(0, 1000) : undefined,
     // the script is written over minutes: still not made (or still fine to make again) when it is ready?
     mayWrite: inPlace ? async () => { await hydrateProjects(); const now = await readMentorScript(replaces!); return Boolean(now && scriptUnmade(ctx.workspace.id, now, await loadAutopilot(replaces!))); }
       : remake ? async () => canRemake(await loadAutopilot(replaces!), new Date(), force) : undefined,
@@ -5248,17 +5256,21 @@ app.post('/api/mentor-queue/:id/write', route(async (req, res) => {
   const own = await ownMentorScript(res, routeParam(req.params.id)); if (!own) return;
   const { id, item } = own;
   if (rewriteWait(item.rewriting, null, new Date())) return void res.status(400).json({ error: 'Its script is being written already.' });
+  // "Correct it" (owner, 2026-12-21): the owner's own words say what to change; the new version waits for their OK.
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 1000) : '';
+  const feedback = note ? `The owner read this script and asks for these changes: "${note}". Make exactly these changes and keep everything else that already works. The rules block still wins over everything, and it must sound like the doctor talking naturally to a patient.` : WRITE_NOTE;
   await writeMentorScript({ ...item, rewriting: new Date().toISOString() });
   const c = item.mentor;
   const reel = Object.fromEntries(Object.entries({ topic: c.topic, format: c.format, structure: c.structure, seconds: c.seconds, trial: c.trial, series: c.series, why: c.why, metric: c.metric,
     first_frame: c.firstFrame, on_screen_text: c.onScreenText, time: c.time, film: c.film, ...(c.comment ? { comment: c.comment } : {}) }).filter(([, v]) => v !== undefined && v !== ''));
   void fetch(`http://127.0.0.1:${PORT}/api/mentor/script`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-mentor-token': mentorToken }, signal: AbortSignal.timeout(20 * 60_000),
-    body: JSON.stringify({ account: item.account ?? PERSONAL_WORKSPACE.id, reel, day: c.day, plan: c.plan, feedback: WRITE_NOTE, previous: { title: item.title, lines: item.lines },
-      replaces: id, keepMedia: true, rulesOnly: true }) })
-    .then(async (response) => { if (!response.ok) throw new Error(`${response.status} ${(await response.text()).slice(0, 200)}`); })
+    body: JSON.stringify({ account: item.account ?? PERSONAL_WORKSPACE.id, reel, day: c.day, plan: c.plan, feedback, previous: { title: item.title, lines: item.lines },
+      replaces: id, keepMedia: true, rulesOnly: true, ...(note ? { correction: note } : {}) }) })
+    .then(async (response) => { if (!response.ok) throw new Error(`${response.status} ${(await response.text()).slice(0, 200)}`);
+      if (note) void notify(item.account ?? PERSONAL_WORKSPACE.id, { title: 'Corrected script ready to check', body: `${item.title}: written again as you asked. Check it and approve it in Srshti Customers.`.slice(0, 180), url: 'https://customers.srshti.co.in/#tomorrow', tag: `corrected-${id}` }, 'owner'); })
     .catch((error) => console.error(`[write] ${id}:`, error instanceof Error ? error.message : error))
     .finally(async () => { const now = await readMentorScript(id); if (now?.rewriting) await writeMentorScript({ ...now, rewriting: undefined }); });
-  console.log(`[write] ${id}: writing "${item.title}" again with the account's rules`);
+  console.log(`[write] ${id}: writing "${item.title}" again ${note ? `as the owner asked: ${note.slice(0, 120)}` : "with the account's rules"}`);
   res.json({ ok: true });
 }));
 /**
@@ -5292,6 +5304,35 @@ app.post('/api/mentor-queue/:id/film', route(async (req, res) => {
     mentor: { ...item.mentor, film: true, format: before.format } });
   console.log(`[film-back] ${id}: "${item.title}" switched back from the AI face to filming`);
   void autopilotTick(); res.json({ ok: true });
+}));
+/**
+ * "Edit & approve" (owner, 2026-12-21): a planned reel held because its script is hard to follow, does not keep its first
+ * line's promise, or waits for a person's OK. The owner reads it, may change its lines, and approves it: the warnings go,
+ * its "won't be made" mark goes, and it is made and posted at its slot like any other. A slot that is gone or less than
+ * 20 minutes away moves to the account's next slot (there is no time left to make it). Missing proof stays: editing
+ * words cannot record a screen.
+ */
+app.post('/api/mentor-queue/:id/approve-script', route(async (req, res) => {
+  const own = await ownMentorScript(res, routeParam(req.params.id)); if (!own) return;
+  const { id, item, record } = own; const account = item.account ?? PERSONAL_WORKSPACE.id;
+  const raw = req.body?.lines;
+  const lines = Array.isArray(raw) ? raw.map((line) => String(line ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean) : null;
+  if (lines && (lines.length < 2 || lines.length > 40 || lines.some((line) => line.length > 500))) return void res.status(400).json({ error: 'A script needs 2 to 40 lines of up to 500 letters each.' });
+  if (rewriteWait(item.rewriting, null, new Date())) return void res.status(400).json({ error: 'Its script is being written again. Try in a few minutes.' });
+  const edited = Boolean(lines && lines.join('\n') !== item.lines.join('\n'));
+  const at = postMoment(item.mentor); const soon = !at || at.getTime() < Date.now() + 20 * 60_000;
+  const slot = soon && !filmsIt(item.mentor) ? indiaSlot(nextSlot(new Date(Date.now() + 20 * 60_000), await postingTimes(account))) : null;
+  const { promiseWarning: _p, clarityWarning: _c, askFirst: _a, blockedToldAt: _b, ...rest } = item;
+  const next = { ...rest, lines: lines ?? item.lines, ownerChecked: { at: new Date().toISOString(), by: userOf(res)?.username ?? 'owner', edited },
+    mentor: { ...item.mentor, missedAt: undefined, missedOnce: undefined,
+      ...(slot ? { movedFrom: item.mentor.movedFrom ?? `${item.mentor.day} ${item.mentor.time ?? DEFAULT_POST_TIME}`, day: slot.day, time: slot.time, placedAt: new Date().toISOString() } : {}) } };
+  await writeMentorScript(next);
+  // its "skipped: needs a look" (or "told") mark goes, so the slot tells and makes it again; a filming record stays
+  if (record && ['skipped', 'notified', 'failed'].includes(record.state) && !record.dropped) await fs.rm(autopilotFile(id), { force: true });
+  const still = autoHold(next as ReadyScript & { mentor: MentorCard });
+  console.log(`[approve-script] ${id} (${account}): "${item.title}" approved by the owner${edited ? ' with changed lines' : ''}${slot ? `, moved to ${slot.day} ${slot.time}` : ''}${still ? ` (still held: ${still})` : ''}`);
+  void autopilotTick();
+  res.json({ ok: true, day: next.mentor.day, time: next.mentor.time ?? DEFAULT_POST_TIME, moved: Boolean(slot), ...(still ? { still } : {}) });
 }));
 app.post('/api/mentor-queue/:id/skip', route(async (req, res) => {
   requireAdmin(res);
