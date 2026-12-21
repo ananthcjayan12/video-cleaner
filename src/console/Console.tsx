@@ -362,7 +362,7 @@ function InstagramCard({ workspace, act }: { workspace: AdminWorkspace; act: (wo
     <section className="oc-card">
       <div className="oc-card-head"><h2>Instagram</h2><small className="oc-muted">{workspace.instagram ? `@${workspace.instagram}` : 'Not linked'}</small></div>
       <p className="oc-muted">{workspace.instagram ? `Finished reels are scheduled to @${workspace.instagram}.` : 'Sign in to this account\'s Instagram once; then its reels can be scheduled there.'} The customer can also do this from their phone.</p>
-      <button type="button" className="oc-btn primary block" disabled={opening} onClick={open}>{opening ? 'Opening Instagram…' : workspace.instagram ? 'Connect a different Instagram' : 'Connect Instagram'}</button>
+      <button type="button" className="oc-btn primary block" disabled={opening} onClick={open}>{opening ? 'Opening Instagram…' : workspace.instagram ? 'Reconnect Instagram' : 'Connect Instagram'}</button>
       {workspace.instagram && <button type="button" className="oc-btn block" onClick={() => void act(async () => { await api.updateWorkspace(workspace.id, { instagram: '' }); return `Instagram unlinked from ${workspace.name}.`; })}>Unlink</button>}
     </section>
   );

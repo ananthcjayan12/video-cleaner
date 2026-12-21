@@ -132,6 +132,10 @@
 .prx .ui-btn.block { width: 100%; }
 .prx .ui-btn.is-icon { padding: 0; width: var(--tap); }
 .prx .ui-btn:disabled { background: var(--sunk); color: var(--muted); }
+/* Me → Connected: the tick, then a small round sign-in-again icon. */
+.prx .ui-connected { display: inline-flex; align-items: center; gap: var(--s8); }
+.prx .ui-connected .ui-btn.is-icon { width: 40px; min-width: 40px; min-height: 40px; border-radius: 50%; color: var(--muted); }
+.prx .ui-connected .ui-btn.is-icon svg { width: 18px; height: 18px; }
 
 .prx .ui-btn.ui-btn-warning {
   border-color: var(--amber);

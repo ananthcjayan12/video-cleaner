@@ -52,7 +52,11 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
     const target = { workspaceId: social?.workspace.id ?? workspace?.id };
     void (platform === 'instagram' ? connectInstagram(target) : connectYouTube(target)).catch((err) => { setBusy(''); onToast(errorText(err)); });
   };
-  const connected = <Pill status="posted" label="Connected"><Icon name="check" /></Pill>;
+  // Connected: the tick, plus a small icon to sign in again (a new token, another account, or more permissions).
+  const connected = (platform: 'instagram' | 'youtube') => <span className="ui-connected">
+    <Pill status="posted" label="Connected"><Icon name="check" /></Pill>
+    <Button kind="secondary" small icon="refresh" label={`Reconnect ${platform === 'instagram' ? 'Instagram' : 'YouTube'}`} disabled={Boolean(busy)} onClick={() => connect(platform)} />
+  </span>;
   const money = credits(workspace);
   const name = workspace?.name ?? 'PractiReel';
   const handle = workspace?.instagram ? `@${workspace.instagram}` : `Logged in as ${me?.username ?? ''}`;
@@ -64,10 +68,10 @@ export function MeV2({ me, account, workspace, plan, onToast }: Props) {
       {social?.configured && <Section title="CONNECTED">
         <List className="ui-list-compact-controls">
           <Row lead={<IgGlyph />} title="Instagram" sub={social.instagram ? `@${social.instagram.handle}` : 'Not connected'}
-            trail={social.instagram && !social.instagram.needsReconnect ? connected
+            trail={social.instagram && !social.instagram.needsReconnect ? connected('instagram')
               : <Button kind="secondary" small disabled={Boolean(busy)} onClick={() => connect('instagram')}>{busy === 'instagram' ? 'Opening…' : social.instagram ? 'Reconnect' : 'Connect'}</Button>} />
           <Row lead={<YtGlyph />} title="YouTube" sub={social.youtube ? social.youtube.title : 'Not connected'}
-            trail={social.youtube ? connected : <Button kind="secondary" small disabled={Boolean(busy)} onClick={() => connect('youtube')}>{busy === 'youtube' ? 'Opening…' : 'Connect'}</Button>} />
+            trail={social.youtube ? connected('youtube') : <Button kind="secondary" small disabled={Boolean(busy)} onClick={() => connect('youtube')}>{busy === 'youtube' ? 'Opening…' : 'Connect'}</Button>} />
         </List>
       </Section>}
       <Section title="THIS MONTH">
