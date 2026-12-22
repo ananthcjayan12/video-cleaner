@@ -29,6 +29,7 @@ import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-u
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, moodLook, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
 import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
+import { sharedMediaRoutes } from './shared-media.js';
 import { pickOwnClipStarts } from './own-clip-timing.js';
 import { applyBeatChanges, beatRows, type BeatChange, type BeatTo } from './hybrid-beat-edit.js';
 import { protectedNames } from './real-people.js';
@@ -255,6 +256,8 @@ app.use('/api/node', express.json({ limit: '32mb' })); // batches of small files
 // GitHub push webhook: checked by its signature, not the login (server/deploy-hook.ts).
 deployHookRoute(app, express);
 nodeRoutes(app, express);
+// Videos shared with clients: a public link with its own password, not the login (server/shared-media.ts).
+sharedMediaRoutes(app, express);
 /** Home-screen app files (icon, manifest, service worker) must load before login. */
 const PUBLIC_FILES = /^\/(manifest\.webmanifest|sw\.js|icons\/[a-z0-9._-]+\.png|apple-touch-icon\.png|shortcuts\/[A-Za-z0-9._-]+\.shortcut)$/; // the shortcut file holds no key
 // The shortcut may send the link as plain text instead of JSON.
