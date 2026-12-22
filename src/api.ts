@@ -306,7 +306,7 @@ export async function uploadFile(file: File, onProgress?: (progress: UploadProgr
 
 export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'broll-plan' | 'broll-images' | 'edit' | 'captions' | 'compose';
 export type AutoStage = { id: AutoStageId; label: string; state: 'pending' | 'running' | 'done' | 'skipped' | 'failed'; detail?: string; seconds?: number };
-export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' | 'chatgpt'; broll?: boolean; captions?: boolean; review?: boolean; thumbnail?: boolean; postCaption?: boolean; renderOn?: string; cutaways?: CutawaySwitches;
+export type AutoOptions = { /** Two doctors in the account: who is in this video. */ doctor?: string; targetDurationSec?: number; imageProvider: 'gemini' | 'chatgpt'; broll?: boolean; captions?: boolean; review?: boolean; thumbnail?: boolean; postCaption?: boolean; renderOn?: string; cutaways?: CutawaySwitches;
   /** Her own clips & photos for a camera reel (uploads + where to use them). */
   media?: Array<{ uploadId: string; note: string }>;
   /** "Voice-over + clips": the upload is her voice-over; Gemini edits the media onto it. */
@@ -365,6 +365,8 @@ export type ShareSetup = {
   account: { id: string; name: string }; key: { createdAt: string; lastUsedAt?: string } | null; shortcut: string | null;
   recent: Array<{ id: string; state: 'waiting' | 'reading' | 'writing' | 'done' | 'failed'; stage?: string; title?: string; error?: string; readyId?: string; createdAt: string }>;
 };
+/** One of an account's doctors (server/clinic-doctors.ts). */
+export type ClinicDoctorOption = { id: string; name: string; short: string };
 export type Workspace = { instagram?: string; youtube?: { channelId: string; title: string; handle?: string }; limitThisMonth?: number; extraReels?: { month: string; reels: number }; look?: ReelLook; id: string; name: string; profile: EngineProfile; niche?: Niche; stickReels?: boolean; reelSpeed?: number; renderOn?: string; redoSteps?: boolean; videoEditor?: boolean; studioMic?: boolean; facePictures?: boolean; clipLibrary?: boolean; cutaways?: CutawaySwitches; effectiveProfile: EngineProfile | null; reelsPerMonth?: number; reelsThisMonth: number; createdAt: string };
 export type ConsoleReel = { id: string; name: string; workspaceId: string; createdAt: string; postedAt?: string; state: AutoJob['state']; step?: string; error?: string; startedAt?: number; finishedAt?: number; seconds?: number; coverUrl?: string; previewUrl?: string; cost: UsageSummary };
 export type ConsolePack = ReelLook & { id: Niche; artDirection: string; hashtags: string[] };
@@ -583,9 +585,11 @@ export const api = {
   /** instruction: what the creator typed with the idea or link; the server keeps it for the reel's director (2026-12-11). */
   /** then: start the reel as soon as the voice is ready. reel: the same choices, only kept (voice checked first), so a
    *  mentor reel can still be made with them if nobody presses make (server: approved reels keep their slot). */
-  narrate: (script: StickScript, myVoice = false, then?: Record<string, unknown>, readyId?: string, instruction?: string, reel?: Record<string, unknown>) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(myVoice ? { myVoice: true } : {}), ...(then ? { then } : reel ? { reel } : {}), ...(readyId ? { readyId } : {}), ...(instruction?.trim() ? { instruction: instruction.trim() } : {}) }) }),
+  narrate: (script: StickScript, myVoice = false, then?: Record<string, unknown>, readyId?: string, instruction?: string, reel?: Record<string, unknown>, doctor?: string) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(doctor ? { doctor } : {}), ...(myVoice ? { myVoice: true } : {}), ...(then ? { then } : reel ? { reel } : {}), ...(readyId ? { readyId } : {}), ...(instruction?.trim() ? { instruction: instruction.trim() } : {}) }) }),
   startHybrid: (body: { narrationId: string; title?: string; instruction?: string; hybrid: { talking: { on?: boolean; count: number; minSec?: number; maxSec?: number }; broll: { on: boolean; faceBg?: boolean; cardShare?: number }; stick: { on?: boolean; hook?: boolean; maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean | 'auto' }) =>
     request<{ projectId: string }>('/api/stick/hybrid', { method: 'POST', body: JSON.stringify(body) }),
+  clinicDoctors: (account?: string) => request<{ doctors: ClinicDoctorOption[] }>(`/api/clinic-doctors${account ? `?as=${encodeURIComponent(account)}` : ''}`),
+  doctorForScript: (script: { title: string; lines: string[] }) => request<{ doctor: string | null }>('/api/stick/doctor', { method: 'POST', body: JSON.stringify(script) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),
   renderStick: (id: string, draft: StickDraft) => request<{ render: StickRender }>(`/api/projects/${id}/stick/render`, { method: 'POST', body: JSON.stringify(draft) }),

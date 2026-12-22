@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { VoiceNoteButton } from '../phone/DirectorNotes';
+import { DoctorPick, useDoctors } from '../phone/DoctorPick';
 import { api, setStudioAccount, type ReelSource, type StickCaption, type StickPicturesState, type StickThumb, type StickPlanState, type StudioInfo } from '../api';
 import { chooseFiles, uploadAll } from '../device-files';
 import type { StickDraft, StickRender, StickTheme } from '../../server/stick-reel';
@@ -212,6 +213,18 @@ export function StickStudio() {
     show('script');
   });
 
+  // Two doctors in this account: the topic picks who speaks, asked once per script; a tap changes it and is kept.
+  const doctors = useDoctors(flow.myFace); const [speaker, setSpeaker] = useState<{ key: string; id?: string }>({ key: '' });
+  const scriptKey = `${flow.myFace ?? ''}|${flow.readyId ?? flow.scriptJobId ?? flow.concept.slice(0, 80)}|${flow.link ?? ''}`;
+  const doctorId = speaker.key === scriptKey ? speaker.id : undefined;
+  const choosing = doctors.length > 1 && view === 'script' && Boolean(flow.script) && !flow.scriptJobId && !doctorId;
+  useEffect(() => {
+    if (!choosing || !flow.script) return;
+    let live = true; const key = scriptKey;
+    void api.doctorForScript({ title: flow.script.title, lines: flow.script.lines }).then(({ doctor }) => { if (live && doctor) setSpeaker((now) => (now.key === key && now.id ? now : { key, id: doctor })); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [choosing, scriptKey]);
+
   /** thenReel: "Approve & make the reel" — the server starts the reel with the usual choices as soon as the voice is ready. */
   const makeVoice = (thenReel = false) => act(thenReel ? 'Starting…' : 'Starting the voice…', async () => {
     if (!flow.script) return;
@@ -219,7 +232,7 @@ export function StickStudio() {
     const script = duo ? { ...flow.script, duo, lines: duo.map((line) => line.text) } : { ...flow.script, lines: flow.script.lines.map((line) => line.trim()).filter(Boolean) };
     const reel = flow.myFace && !duo ? { title: script.title, ...hybridRequest(flow, photoFirst), media: (flow.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), director: directorBody(flow.director) } : undefined;
     const then = thenReel ? reel : undefined;
-    const { job } = await api.narrate(script, Boolean(flow.myFace), then, flow.readyId, creatorInstruction(flow), reel);
+    const { job } = await api.narrate(script, Boolean(flow.myFace), then, flow.readyId, creatorInstruction(flow), reel, doctors.length > 1 ? doctorId : undefined);
     setNarration(job);
     setFlow({ script, narrationJobId: job.id, uploadId: undefined, voiceUrl: undefined, voiceSeconds: undefined, autoReel: Boolean(then) });
     // A planned topic remembers its approved script, so the next part of its series continues the same story.
@@ -515,6 +528,9 @@ export function StickStudio() {
                 </button>
                 {flow.scriptJobId && <button type="button" className="pr-btn small danger" onClick={stopScript}>Stop rewriting</button>}
               </section>
+              {flow.myFace && !flow.script.duo?.length && doctors.length > 1 && <section className="pr-card">
+                <DoctorPick doctors={doctors} value={doctorId} onPick={(id) => setSpeaker({ key: scriptKey, id })} label="Who speaks?" waiting={!doctorId} hint="Chosen from the topic. The voice, face and name follow." />
+              </section>}
               <div className="st-voice"><span>Voice: <strong>{voiceLabel}</strong></span><button type="button" className="pr-btn small text" onClick={openSettings}>Change</button></div>
               {error && <p className="pr-error">{error}</p>}
               {/* Owner, 2026-12-15: the green button makes the whole reel (Pooja's 1 pm reel was approved "voice only" and

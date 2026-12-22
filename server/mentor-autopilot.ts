@@ -27,7 +27,7 @@ export type AutopilotRecord = {
    *  autopilot starts it by itself (approvedStep) if nobody does. Never made again with new rules by itself. */
   approved?: { at: string; by?: string; /** "Approve & make the reel" (true) or "listen to the voice first" (false) */ reel: boolean };
   /** The approved script (as approved, edits included), to make the voice again if it failed. */
-  script?: { title: string; lines: string[]; media?: Array<{ uploadId: string; note: string }>; instruction?: string };
+  script?: { title: string; lines: string[]; media?: Array<{ uploadId: string; note: string }>; instruction?: string; doctor?: string };
   /** The reel choices the phone sent when it was approved: the reel is made with these, not the automatic ones. */
   reelRequest?: Record<string, unknown>;
   /** Times the autopilot tried to start an approved reel and it did not start (it gives up after APPROVED_TRIES). */

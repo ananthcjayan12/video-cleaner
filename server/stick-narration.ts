@@ -107,6 +107,8 @@ export type StickStudioSettings = {
   picturesEngine: 'chatgpt' | 'codex' | 'gemini' | 'none';
   /** ElevenLabs voice id of this account's own cloned voice ('' = none). Set: "My face + my voice" reels are offered. */
   cloneVoiceId: string;
+  /** How steady that voice reads (ElevenLabs stability 0-1; 1 = steady). Unset: ElevenLabs' own default. */
+  cloneStability?: number;
   /** The talking-head portrait (file in ~/.video-cleaner/looks) for "My face + my voice" reels. */
   faceLook: string;
   /** More portraits of the same person (same coat, other poses). With faceRotate on, each new AI reel takes the next
@@ -174,6 +176,7 @@ export function normalizeStudioSettings(input: Partial<StickStudioSettings> | nu
     faceLook: typeof raw.faceLook === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(raw.faceLook) ? raw.faceLook : d.faceLook,
     ...(Array.isArray(raw.faceLooks) ? { faceLooks: (raw.faceLooks as unknown[]).filter((look): look is string => typeof look === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(look)).slice(0, 12) } : {}),
     ...(raw.faceRotate === true ? { faceRotate: true } : {}),
+    ...(typeof raw.cloneStability === 'number' && Number.isFinite(raw.cloneStability) ? { cloneStability: clamp(raw.cloneStability, 0, 1, 0.5) } : {}),
   };
 }
 
@@ -779,7 +782,8 @@ async function elevenLine(text: string, settings: StickStudioSettings, apiKey: s
     if (signal?.aborted) throw new Error('Stopped.');
     const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${settings.cloneVoiceId}?output_format=pcm_24000`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': apiKey }, signal,
-      body: JSON.stringify({ text, model_id: ELEVEN_TTS_MODEL, language_code: settings.scriptLanguage === 'english' ? 'en' : 'ml' }),
+      body: JSON.stringify({ text, model_id: ELEVEN_TTS_MODEL, language_code: settings.scriptLanguage === 'english' ? 'en' : 'ml',
+        ...(settings.cloneStability !== undefined ? { voice_settings: { stability: settings.cloneStability } } : {}) }),
     }).catch(error => { lastError = error instanceof Error ? error.message : String(error); return null; });
     if (!response) continue;
     if (!response.ok) {

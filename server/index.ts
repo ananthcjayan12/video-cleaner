@@ -15,6 +15,8 @@ import { CLAUDE_PLAN_PROVIDERS, CODEX_STAND_IN_MODEL, FLOW_MODELS, PIPELINES, PR
 import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cutawayFlowPrompt, cutawaySwitchesFrom, BREAKS_WORLD, KEYFRAME_CHECK, REWRITE_SCHEMA, rewriteBeatPrompt, fitClip, fitFilter, flowMotion, flowSeconds, keyframePrompt, loadCast, loadCutawayPlan, placeCutaways, planCutaways, saveCutawayPlan, type CutawayBeat, type CutawayPlan } from './cutaways.js';
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
+import { chooseDoctor, clinicDoctors, readDoctor, saveDoctor, studioAs, type ClinicDoctor } from './clinic-doctors.js';
+import { isClinicPersona, loadClinicPersona } from './clinic-thumbs.js';
 import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
 import { cleanReelUrl, fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
 import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retryTime, saveShare, shareFile, shareKeyFor, shareProblem, shareReply, sharedText, SHARES_PER_DAY, sharesToday, sweepShares, ThinkingLane, type Share } from './share.js';
@@ -3721,7 +3723,9 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
     broll = [...broll, ...cutaways.map(({ id, start, end, video, image, transition }) => ({ id, start, end, ...(video ? { video } : { image }), transition }))].sort((a, b) => a.start - b.start);
   }
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
-  const nameStrip = workspaceId ? (await loadClinic(workspaceId)).nameStrip : undefined; // the doctor's name strip (2026-12-19)
+  // The doctor's name strip (2026-12-19). Two doctors in the account: the one in this reel, and none while that is not known (an upload nobody was picked for).
+  const doctors = workspaceId ? await clinicDoctors(workspaceId) : [];
+  const nameStrip = doctors.length ? (await readDoctor(project.workDir, doctors))?.nameStrip : workspaceId ? (await loadClinic(workspaceId)).nameStrip : undefined;
   const timed = motionPlan ? timeTheMotion(motionPlan, words, ranges, broll, duration, { hybrid, viewerComment: await viewerCommentOf(project), ...(nameStrip?.name && nameStrip.enabled !== false ? { doctor: nameStrip } : {}) }) : undefined;
   // The clinic's caricature end screen over her closing follow/subscribe line (nothing drawn over it; user, 2026-11-29).
   // The clinic's saved ending (caricature + name plate + her follow line) plays after the talk instead, when it has one.
@@ -4906,7 +4910,7 @@ async function startApprovedReel(record: AutopilotRecord, by: 'autopilot' | 'per
       return projectId;
     }
     if (!record.script?.lines.length) throw new Error('Its voice is gone and its script was not kept.');
-    const job = await startNarration(ctx, { script: { title: record.title, lines: record.script.lines }, myVoice: true, then: { ...request, title: record.title }, instruction: record.script.instruction }, true);
+    const job = await startNarration(ctx, { script: { title: record.title, lines: record.script.lines }, myVoice: true, then: { ...request, title: record.title }, instruction: record.script.instruction, doctor: record.script.doctor }, true);
     await saveAutopilot({ ...record, state: 'making', narrationId: job.id, projectId: undefined, startedAt: started, error: undefined, ...(batchUntil ? { night: true } : {}) });
     console.log(`[autopilot] ${record.id} (${record.account}): ${by === 'person' ? 'Make it' : batchUntil ? 'made overnight' : 'approved reel not started'}: voice and reel again from its script`);
     return job.id;
@@ -5894,6 +5898,16 @@ app.post('/api/share/setup', route(async (req, res) => {
   const { key, record } = await createShareKey(shareKeysFile(), { username: owner.username, role: owner.role, account: owner.account });
   res.status(201).json({ key, createdAt: record.createdAt });
 }));
+/** The account's doctors (two or more), and who speaks a script by its topic (the phone shows it, one tap changes it). */
+app.get('/api/clinic-doctors', route(async (req, res) => {
+  const ctx = await studioContext(res, req); const doctors = ctx ? await clinicDoctors(ctx.workspace.id) : [];
+  res.json({ doctors: doctors.map(({ id, name }) => ({ id, name, short: name.replace(/^(Dr\.?\s+\S+).*/i, '$1') })) });
+}));
+app.post('/api/stick/doctor', studioRoute(async (req, res, ctx) => {
+  const lines = (Array.isArray(req.body?.lines) ? req.body.lines : []).filter((line: unknown): line is string => typeof line === 'string').slice(0, 60).map((line: string) => line.slice(0, 600));
+  const doctor = lines.length ? await doctorForScript(ctx, { title: typeof req.body?.title === 'string' ? req.body.title.slice(0, 160) : '', lines }) : undefined;
+  res.json({ doctor: doctor?.id ?? null });
+}));
 app.post('/api/stick/voice-preview', studioRoute(async (req, res, ctx) => {
   const settings = await resolvedSettings(); const studio = { ...await loadStudioSettings(ctx.account), ...(typeof req.body?.voice === 'string' && /^[A-Za-z]{2,30}$/.test(req.body.voice) ? { voice: req.body.voice } : {}), ...(typeof req.body?.voiceStyle === 'string' && req.body.voiceStyle.trim() ? { voiceStyle: req.body.voiceStyle.trim().slice(0, 1200) } : {}) };
   const id = randomUUID(); const file = path.join(ctx.dir, 'previews', `${id}.wav`);
@@ -5907,7 +5921,13 @@ app.get('/api/stick/voice-preview/:file', studioRoute(async (req, res, ctx) => {
 /** What POST /api/stick/narrate takes; the mentor autopilot (server/mentor-autopilot.ts) sends the same. */
 /** `reel`: the reel choices when the voice is checked first ("listen to the voice first"), kept so the reel can be made
  *  later with them (by the person, or by the autopilot before its slot). */
-type NarrateBody = { script?: unknown; myVoice?: unknown; then?: unknown; instruction?: unknown; reel?: unknown };
+type NarrateBody = { doctor?: unknown; script?: unknown; myVoice?: unknown; then?: unknown; instruction?: unknown; reel?: unknown };
+/** Who speaks a script in an account with two doctors (undefined for every other account). */
+async function doctorForScript(ctx: StudioContext, script: { title?: string; lines: string[] }, asked?: unknown): Promise<ClinicDoctor | undefined> {
+  const doctors = await clinicDoctors(ctx.workspace.id); if (!doctors.length) return undefined;
+  const settings = await resolvedSettings(); const workDir = path.join(ctx.dir, 'work'); await fs.mkdir(workDir, { recursive: true });
+  return chooseDoctor({ doctors, asked, script, ask: (prompt, schema) => generateStructuredText({ choice: stepText(settings, 'stick-thumb', effectiveProfile(ctx.workspace)), config: settings, workDir, outputName: `doctor-${randomUUID().slice(0, 8)}`, prompt, schema }) });
+}
 /**
  * Records the voice of an approved script (and, with `then`, starts the reel as soon as the voice is ready).
  * `fromReady`: the "Script to check" it was approved from; it leaves the lists now. Returns the running job.
@@ -5915,10 +5935,13 @@ type NarrateBody = { script?: unknown; myVoice?: unknown; then?: unknown; instru
 async function startNarration(ctx: StudioContext, body: NarrateBody, admin: boolean, fromReady?: ReadyScript) {
   const parsed = scriptFromBody(body.script); if (!parsed) throw new Error('Approve a script first.');
   const script = pdfCommentScript(parsed); // the comment ask is always the one word (PDF)
-  const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
+  const settings = await resolvedSettings();
   if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.');
   const ffmpegBin = settings.ffmpegBin;
   const myVoice = body.myVoice === true && !script.duo?.length;
+  // An account with two doctors: the topic decides who speaks (clinic-doctors.ts), unless the phone chose.
+  const doctor = script.duo?.length ? undefined : await doctorForScript(ctx, script, body.doctor);
+  const studio = studioAs(await loadStudioSettings(ctx.account), doctor);
   if (myVoice && !studio.faceLook) throw new Error('This account has no talking-head face set.');
   // No cloned voice (Jithu): the avatar speaks with the studio's Gemini voice, no Voice Changer, no firm filter.
   // Her own voice read straight by ElevenLabs (Pooja, 2026-12-08): no Gemini take and no Voice Changer (it has no Malayalam).
@@ -5930,6 +5953,7 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
   // Approved from a "Script to check": it leaves Home and Reels now, not only once its reel exists.
   const job = newNarrationJob(); if (thenReel) job.thenReel = true;
   const voiceUsage = path.join(ctx.dir, 'narration', job.id, 'usage.jsonl');
+  if (doctor) { await saveDoctor(path.join(ctx.dir, 'narration', job.id), doctor); console.log(`[doctor] ${ctx.workspace.id}: ${doctor.name} speaks "${script.title}"`); }
   if (fromReady) {
     await moveUsage(sidecarUsageFile(path.join(readyScriptsDir(), `${fromReady.id}.json`)), voiceUsage); // the script's cost goes with its voice
     await fs.rm(path.join(readyScriptsDir(), `${fromReady.id}.json`), { force: true });
@@ -6031,7 +6055,7 @@ async function recordApproval(ctx: StudioContext, item: ReadyScript & { mentor: 
   const old = await loadAutopilot(item.id);
   await saveAutopilot({ id: item.id, account, title, day: card.day, time: card.time ?? DEFAULT_POST_TIME, state: job.thenReel ? 'making' : 'approved',
     narrationId: job.id, startedAt: now, rulesVersion: item.rulesVersion ?? 0, approved: { at: now, by: who, reel: Boolean(job.thenReel) },
-    script: { title, lines: parsed?.lines ?? item.lines, ...(item.media?.length ? { media: item.media.map(({ uploadId, note }) => ({ uploadId, note })) } : {}), ...(instruction ? { instruction } : {}) },
+    script: { title, lines: parsed?.lines ?? item.lines, ...(item.media?.length ? { media: item.media.map(({ uploadId, note }) => ({ uploadId, note })) } : {}), ...(instruction ? { instruction } : {}), ...(typeof body.doctor === 'string' ? { doctor: body.doctor.slice(0, 40) } : {}) },
     ...(request ? { reelRequest: request } : {}), ...(card.trial ? { trial: true } : {}), ...(card.movedFrom ? { movedFrom: card.movedFrom } : {}), ...(card.placedAt ? { placedAt: card.placedAt } : {}),
     ...(old?.alerts ? { alerts: old.alerts } : {}), updatedAt: '' });
 }
@@ -6227,7 +6251,7 @@ async function isHybridReel(project: Project) {
 /** Auto/hybrid reels that get a pose thumbnail: the owner's own account, and Jithu's AI-avatar reels (owner's studio). */
 async function ownThumbReel(project: Project) {
   const id = projectWorkspaceId(project);
-  return Boolean(OWN_THUMB_WORKSPACES[id]) || (id === PERSONAL_WORKSPACE.id && await isHybridReel(project));
+  return Boolean(OWN_THUMB_WORKSPACES[id]) || (id === PERSONAL_WORKSPACE.id ? await isHybridReel(project) : Boolean(await clinicThumbPersona(project)));
 }
 /** Accounts whose camera reels get the pose cover made from their own video (owner, 2026-12-11: Pooja). */
 const CAMERA_COVER_WORKSPACES = new Set(['smile-craft-pooja', 'nethra-sanjeevani']);
@@ -6281,13 +6305,20 @@ async function reelFaceLook(project: Project, look: string, settings: Settings, 
     return chosen();
   }
 }
+/** Any other clinic with a photo set (clinic-thumbs.ts). Two doctors: the one in this reel; not known (an upload): the normal cover. */
+async function clinicThumbPersona(project: Project): Promise<ThumbPersona | null> {
+  const id = projectWorkspaceId(project); if (id === PERSONAL_WORKSPACE.id || OWN_THUMB_WORKSPACES[id]) return null;
+  const doctors = await clinicDoctors(id); const doctor = doctors.length ? await readDoctor(project.workDir, doctors) : undefined;
+  if (doctors.length && !doctor) return null;
+  return loadClinicPersona({ workspaceId: id, niche: (await workspaceFor(id)).niche, clinic: await loadClinic(id), doctor });
+}
 async function thumbPersonaFor(project: Project): Promise<ThumbPersona | null> {
   if (projectWorkspaceId(project) === PERSONAL_WORKSPACE.id && await isHybridReel(project)) return JITHU;
   if (await isJithuReel(project)) return JITHU;
-  return OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] ?? null;
+  return OWN_THUMB_WORKSPACES[projectWorkspaceId(project)] ?? clinicThumbPersona(project);
 }
 /** Whose PDF guide a reel makes on its own: Jithu's and Ananthu's reels (Pooja has pose thumbnails only; her PDFs stay as they were). */
-async function guidePersonaFor(project: Project) { const persona = await thumbPersonaFor(project); return persona === POOJA || persona === ATHIRA ? null : persona; }
+async function guidePersonaFor(project: Project) { const persona = await thumbPersonaFor(project); return persona === POOJA || persona === ATHIRA || isClinicPersona(persona) ? null : persona; }
 /** Set a headline on its pose photo and save it as the reel's thumbnail (a new file each time, the old one removed). */
 async function setStickThumb(project: Project, thumb: StickThumb, text: StickThumbText) {
   const persona = (await thumbPersonaFor(project)) ?? JITHU;
@@ -6839,6 +6870,9 @@ app.post('/api/projects/:id/auto', route(async (req, res) => {
     // Owner only: which computer renders it (owner console → Computers); customers' reels use the owner's default.
     renderOn: isAdmin(res) && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : undefined,
   };
+  // Two doctors in the account: whose video this is (name strip and thumbnail follow).
+  const inVideo = (await clinicDoctors(projectWorkspaceId(project))).find((doctor) => doctor.id === req.body?.doctor);
+  if (inVideo) await saveDoctor(project.workDir, inVideo);
   // Hybrid AI reel (owner only for now): a narration, no camera. Modal and the director run on the hub; ChatGPT, the stick
   // drawing and the render steps run on the computer the owner picked (else the hub).
   // "Start again" on a stopped or failed reel sends the options it had (owner, 2026-12-17: a "Face + pictures" camera reel
@@ -6991,9 +7025,11 @@ async function nextFaceLook(account: string, studio: { faceLook: string; faceLoo
 }
 async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): Promise<string> {
   const req = { body }; // the same fields the phone sends to POST /api/stick/hybrid
-  const studio = await loadStudioSettings(ctx.account); // no account = the owner's studio (Jithu)
-  if (!studio.faceLook) throw new Error('This account has no talking-head face set.');
   const narrationId = String(req.body?.narrationId ?? '');
+  const doctors = await clinicDoctors(ctx.workspace.id); // the doctor whose voice it is gives the face too
+  const doctor = /^[0-9a-f-]{36}$/.test(narrationId) ? await readDoctor(path.join(ctx.dir, 'narration', narrationId), doctors) ?? doctors[0] : undefined;
+  const studio = studioAs(await loadStudioSettings(ctx.account), doctor); // no account = the owner's studio (Jithu)
+  if (!studio.faceLook) throw new Error('This account has no talking-head face set.');
   const voice = /^[0-9a-f-]{36}$/.test(narrationId) ? narrationJobs.get(narrationId) ?? await voiceFromDisk(narrationId, ctx.dir) : undefined;
   if (!voice?.uploadId) throw new Error('Make the voice first.');
   const upload = await readUpload(await uploadsDir(), voice.uploadId);
@@ -7005,13 +7041,14 @@ async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): P
   const media = await probe(upload.file);
   const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 80) : '';
   const project = existing ?? await newProjectFrom([await withDuration(upload.file, media)], ctx.workspace.id, title || undefined);
+  if (doctor) await saveDoctor(project.workDir, doctor);
   const context = await projectUsageContext(project);
   const raw = (req.body?.hybrid && typeof req.body.hybrid === 'object' ? req.body.hybrid : {}) as Record<string, Record<string, unknown>>;
   // Photo-first accounts (Pooja): face moments of 2-3.2 s unless the app asks for a length ("Each face moment",
   // owner 2026-12-09: shortest by default), no stick hook, at most 1 stick scene.
   const photoFirst = studio.hybridStyle === 'photo';
   const asked = raw.talking?.minSec !== undefined || raw.talking?.maxSec !== undefined;
-  const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(photoFirst && !asked ? { minSec: 2, maxSec: 3.2 } : {}), ...(raw.talking ?? {}), look: existing ? studio.faceLook : await nextFaceLook(ctx.workspace.id, studio) },
+  const hybrid = hybridSwitchesFrom({ ...raw, talking: { ...(photoFirst && !asked ? { minSec: 2, maxSec: 3.2 } : {}), ...(raw.talking ?? {}), look: existing ? studio.faceLook : await nextFaceLook(doctor ? `${ctx.workspace.id}:${doctor.id}` : ctx.workspace.id, studio) },
     ...(photoFirst ? { stick: { ...(raw.stick ?? {}), hook: false, maxScenes: Math.min(1, Number(raw.stick?.maxScenes ?? 0) || 0) } } : {}) });
   // An expert account (Roniya, owner 2026-12-18): build-up pictures and drawings like an architecture channel, and her
   // face at most 3 short times.

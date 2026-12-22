@@ -3,6 +3,7 @@ import { DEFAULT_FACE_STYLE, FaceStyleFields, faceStyleBody, type FaceStyle } fr
 import { api, uploadFile, type Me, type RenderChoices } from '../api';
 import { go, picturesPreference, type PendingReel } from './PhoneApp';
 import { chooseFiles } from '../device-files';
+import { DoctorPick, useDoctors } from './DoctorPick';
 import { BrollShareSlider } from './BrollShare';
 
 /** Her own clips & photos (owner, 2026-12-04): a treatment, a clinic event, a screen recording… Gemini watches the videos and puts the right parts on the right words. */
@@ -32,6 +33,8 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
   const startsAsFacePictures = Boolean((me?.role === 'member' ? me.workspace : me?.workspaces?.find((w) => w.id === workspaceId))?.facePictures);
   useEffect(() => { setFaceStyle(startsAsFacePictures ? DEFAULT_FACE_STYLE : null); }, [startsAsFacePictures]);
   const [own, setOwn] = useState<OwnPick[]>([]);
+  const doctors = useDoctors(workspaceId); const [doctor, setDoctor] = useState<string>();
+  useEffect(() => setDoctor(undefined), [workspaceId]);
   const scrolledToClips = useRef(false); // "Talk + your own clips": show that section once
   const addOwn = async () => { // the chooser must open inside the click
     const picked = await chooseFiles('image/*,video/*,.jpg,.jpeg,.png,.heic,.webp,.mov,.mp4,.m4v', true);
@@ -77,7 +80,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
       setPhase('starting');
       const project = await api.selectProject(ids, true, me?.role === 'admin' ? workspaceId : undefined, pending?.narrated);
       if (pending?.idea) await api.renameProject(project.id, pending.idea.title).catch(() => undefined);
-      await api.startAuto(project.id, { targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}), ...(guide ? { guide: true } : {}), ...(brollShare !== null && !pending?.narrated ? { brollShare } : {}),
+      await api.startAuto(project.id, { ...(doctor ? { doctor } : {}), targetDurationSec: length, imageProvider: apiOnly ? 'gemini' : picturesPreference(), review: true, thumbnail: true, postCaption: true, renderOn: renderOn === 'default' ? undefined : renderOn, ...(media.length ? { media } : {}), ...(pending?.narrated ? { narrated: true } : {}), ...(guide ? { guide: true } : {}), ...(brollShare !== null && !pending?.narrated ? { brollShare } : {}),
         ...(faceStyle && !pending?.narrated ? { faceStyle: faceStyleBody(faceStyle) } : {}),
         ...(!faceStyle && allowed && (pixar > 0 || stick) ? { cutaways: { pixar: { on: pixar > 0 && allowed.pixar.on, share: pixar || 0.4 }, stick: { on: stick && allowed.stick.on, maxScenes: allowed.stick.maxScenes } } } : {}) });
       // Her video for a reel of the mentor's week: it takes the script's slot and leaves "To film". The reel is already
@@ -132,6 +135,7 @@ export function NewReel({ me, pending, onStarted, onCancel }: { me: Me | null; p
         </>}
       </div>
       <div className="pr-card pr-options">
+        {!pending.narrated && <DoctorPick doctors={doctors} value={doctor} onPick={setDoctor} label="Who is in the video?" hint={doctor ? 'Their name shows on the reel.' : 'Pick one, so the right name shows on the reel.'} />}
         <div className="pr-field">Reel length<div className="pr-chips">{LENGTHS.map((option) => (
           <button key={option.label} type="button" className={`pr-chip${length === option.value ? ' on' : ''}`} onClick={() => setLength(option.value)}>{option.label}</button>
         ))}</div><small>Auto keeps every idea once and cuts the rest.</small></div>
