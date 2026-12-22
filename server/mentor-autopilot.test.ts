@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLARITY_REPAIR_TRIES, clarityRepairDue, clarityRepairNote, clockLabel, mentorWriteDecision, indiaSlot, nextSlot, nextStep, postMoment, queueOrder, requeue, type AutopilotRecord } from './mentor-autopilot.js';
+import { CLARITY_REPAIR_TRIES, clarityRepairDue, clarityRepairNote, clockLabel, mentorWriteDecision, indiaSlot, lateAlertDue, LIMIT_TRIES, limitWait, nextSlot, nextStep, postMoment, queueOrder, requeue, type AutopilotRecord } from './mentor-autopilot.js';
 
 const card = { day: '2026-12-14', plan: '2026-12-14', time: '09:00' };
 const at = (iso: string) => new Date(iso);
@@ -242,4 +242,24 @@ test('autopilot: a script held only as hard to follow is written again by itself
   assert.equal(clarityRepairDue({ clarityOnly: true, tries: 0, at: slot, now, rewriting: '2026-12-21T13:28:00Z' }), false); // being written
   assert.equal(clarityRepairDue({ clarityOnly: true, tries: 0, at: null, now }), false);
   assert.match(clarityRepairNote('A first-time viewer gets lost at line 2 (only makes sense on screen)'), /gets lost in this script\. The check said: line 2 \(only makes sense on screen\)\. .*say in words what it shows/);
+});
+
+test('autopilot: a reel stopped at the Claude usage limit waits for the reset; other errors are real failures', () => {
+  const error = 'claude-practireel exited 1: {"api_error_status":429,"result":"You\'ve hit your 5-hour limit · resets 6:30pm (UTC)"}';
+  const failedAt = Date.parse('2026-12-21T17:05:55Z'); const slot = postMoment({ day: '2026-12-22', time: '19:00' });
+  assert.equal(limitWait({ error, failedAt, tries: 0, slot })?.toISOString(), '2026-12-21T18:31:00.000Z');
+  assert.equal(limitWait({ error: 'ffmpeg exited 1', failedAt, tries: 0, slot }), null);
+  assert.equal(limitWait({ error, failedAt, tries: LIMIT_TRIES, slot }), null);
+  assert.equal(limitWait({ error, failedAt, tries: 0, slot: at('2026-12-21T12:00:00Z') }), null, 'more than 6 hours after its slot');
+});
+
+test('autopilot: a reel that is not ready is told once, 2 hours before its slot', () => {
+  const limit = { until: '2026-12-22T12:31:00Z', tries: 1 };
+  const base = { day: '2026-12-22', time: '19:00', state: 'making' as const, limit };
+  assert.equal(lateAlertDue(base, at('2026-12-22T11:29:00Z')), false);
+  assert.equal(lateAlertDue(base, at('2026-12-22T11:30:00Z')), true);
+  assert.equal(lateAlertDue({ ...base, lateToldAt: 'x' }, at('2026-12-22T11:30:00Z')), false);
+  assert.equal(lateAlertDue({ ...base, limit: undefined }, at('2026-12-22T11:30:00Z')), false, 'being made normally');
+  assert.equal(lateAlertDue({ ...base, state: 'failed', limit: undefined, night: true }, at('2026-12-22T11:30:00Z')), true);
+  assert.equal(lateAlertDue({ ...base, state: 'held' }, at('2026-12-22T11:30:00Z')), false);
 });

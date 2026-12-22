@@ -21,7 +21,7 @@ import { createShareKey, findShareKey, firstLink, isUsageLimit, loadShares, retr
 import { buildBrief, loadContentPlan, PLAN_SECONDS, updatePlanItem, VIDEO_TYPES } from './content-plan.js';
 import { ensureMentorToken, loadMentorRuleList, loadMentorRules, mentorConcept, mentorTokenMatches } from './mentor-rules.js';
 import { mentorCard, type MentorCard } from './mentor-card.js';
-import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, CLARITY_REPAIR_TRIES, clarityRepairDue, clarityRepairNote, filmAiDue, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, mentorWriteDecision, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
+import { APPROVED_GRACE_MS, APPROVED_TRIES, approvedStartAt, CLARITY_REPAIR_TRIES, clarityRepairDue, clarityRepairNote, filmAiDue, isNight, NIGHT_PARALLEL, NIGHT_SUMMARY_AT, nightBatchUntil, nightCandidate, nightSummary, approvedStep, autoReelRequest, canRemake, isStickSkit, lateAlertDue, limitWait, mentorWriteDecision, stickSkitRequest, clockLabel, DEFAULT_POST_TIME, indiaSlot, nextSlot, nextStep, oldRules, postMoment, postsAsTrial, queueOrder, requeue, rewriteWait, type AutopilotRecord, type QueueItem } from './mentor-autopilot.js';
 import { askedCard, checkConcept, verdictFrom, type MentorCheck } from './mentor-check.js';
 import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, type WeekItem, type WeekStage } from './mentor-week.js';
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, dropLeadingLabels, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, SPEAKER, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
@@ -2898,7 +2898,8 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
         const log = (line: string) => console.log(`[guide ${project.id}] ${line}`);
         void publishGuideFor(project, log).catch((error) => log(`could not go on the catalogue: ${error instanceof Error ? error.message : String(error)}`));
       }
-      else if (job.state === 'failed') void notify(workspaceId, { title: 'Your reel stopped', body: `${project.name}: tap to see what happened. No reel was used.`, url, tag: `reel-${project.id}` }, true);
+      // Stopped at the usage limit: the autopilot carries on with it after the reset (limitWait), nothing to do yet.
+      else if (job.state === 'failed' && !(isUsageLimit(job.error ?? '') && await anyAutopilotRecordFor(project))) void notify(workspaceId, { title: 'Your reel stopped', body: `${project.name}: tap to see what happened. No reel was used.`, url, tag: `reel-${project.id}` }, true);
     });
 }
 const previewPathFor = (output: string) => output.replace(/-auto-reel\.mp4$/, '-preview.mp4');
@@ -4926,6 +4927,30 @@ async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record:
     void notify(account, { title: 'The automatic reel did not start', body: `${item.title}: ${message}`.slice(0, 180), url: '/?mode=stick-reel', tag: `autopilot-${item.id}` }, 'owner');
   }
 }
+/** The usage limit is over: the steps that stopped run again; finished steps (voice, pictures) are kept. */
+async function carryOnAfterLimit(record: AutopilotRecord, project: Project, job: AutoJob) {
+  const stopped = job.stages.filter((s) => s.state === 'failed' || s.state === 'running').map((s) => s.id);
+  if (!resetStages(job, stopped)) { // nothing to run again: a real failure, told like one
+    await saveAutopilot({ ...record, state: 'failed', error: job.error || 'The reel could not be made.' }); return;
+  }
+  await persistAutoJob(project, job);
+  await saveAutopilot({ ...record, startedAt: new Date().toISOString() });
+  startAutoRun(project, job, await projectUsageContext(project));
+  console.log(`[autopilot] ${record.id} (${record.account}): usage limit over, carrying on with "${record.title}" from ${stopped.join(', ')}`);
+}
+/** 2 hours before its slot (or as soon as it is known, if later): a reel waiting for the limit, or one that failed
+ *  overnight, is told to the owner once, while there is still time to do something. */
+async function lateAlerts() {
+  for (const record of (await loadAutopilotRecords()).values()) {
+    if (!lateAlertDue(record, new Date())) continue;
+    await saveAutopilot({ ...record, lateToldAt: new Date().toISOString() });
+    const waiting = record.state === 'making' && record.limit;
+    void notify(record.account, { title: `Your ${clockLabel(record.time)} reel is not ready`,
+      body: `${record.title}: ${waiting ? `it stopped at the Claude usage limit. It carries on by itself after ${clockLabel(indiaSlot(new Date(record.limit!.until)).time)} and may post late.` : 'it failed while being made overnight. Open it and make it again.'}`.slice(0, 180),
+      url: record.projectId ? `/#reel-${encodeURIComponent(record.projectId)}` : '/#home', tag: `autopilot-${record.id}` }, 'owner');
+    console.log(`[autopilot] ${record.id} (${record.account}): not ready for ${record.day} ${record.time}, owner told`);
+  }
+}
 /** A reel being made by the autopilot: post it as a trial once it is finished; tell the owner when it is out or fails. */
 async function autopilotFollow(record: AutopilotRecord) {
   const fail = async (error: string) => {
@@ -4948,7 +4973,17 @@ async function autopilotFollow(record: AutopilotRecord) {
   if (!record.projectId) { record.projectId = project.id; await saveAutopilot(record); }
   if (record.state === 'making') {
     const job = autoJobs.get(project.id) ?? await readAutoJob(project);
-    if (job?.state === 'failed') return fail(job.error || 'The reel could not be made.');
+    if (job?.state === 'failed') {
+      // Claude's usage limit: it waits for the reset, then carries on from the step that stopped (2026-12-22, Jithu's
+      // 7 pm reel). A reel made again with new rules keeps its earlier version instead (fail puts it back).
+      if (record.limit && Date.now() < Date.parse(record.limit.until)) return;
+      if (record.limit && Date.parse(record.limit.until) > (job.finishedAt ?? 0)) return carryOnAfterLimit(record, project, job);
+      const until = record.previous ? null : limitWait({ error: job.error, failedAt: job.finishedAt ?? Date.now(), tries: record.limit?.tries ?? 0, slot: postMoment(record) });
+      if (!until) return fail(job.error || 'The reel could not be made.');
+      await saveAutopilot({ ...record, limit: { until: until.toISOString(), tries: (record.limit?.tries ?? 0) + 1 } });
+      console.warn(`[autopilot] ${record.id} (${record.account}): "${record.title}" stopped at the Claude usage limit; carries on by itself at ${until.toISOString()}`);
+      return;
+    }
     if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
     if (clipRuns.has(project.id)) return; // a clip edit is being saved: it goes out once that is done
     const needsLook = reelNeedsLook(await loadHybridPlan(path.join(project.workDir, 'auto')));
@@ -5612,6 +5647,7 @@ async function autopilotTick() {
       } catch (error) { await approvedBack(record, error instanceof Error ? error.message : String(error)); }
     }
     if (!paused) await nightMaker(scripts, records).catch((error) => console.error('[night]', error));
+    if (!paused) await lateAlerts().catch((error) => console.error('[autopilot] late alert', error));
     await morningSummary(records).catch((error) => console.error('[night] summary', error));
     for (const item of paused ? [] : scripts) { // paused: nothing is announced or made; the queue moved what was due
       const account = item.account ?? PERSONAL_WORKSPACE.id;

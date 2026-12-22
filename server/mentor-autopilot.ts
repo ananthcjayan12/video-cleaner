@@ -6,6 +6,7 @@
  * Pure: the timer and the work live in server/index.ts.
  */
 import { filmsIt, type MentorCard } from './mentor-card.js';
+import { isUsageLimit, retryTime } from './usage-limit.js';
 
 /** A planned reel with no time (plans made before times were planned) goes out in the evening slot. */
 export const DEFAULT_POST_TIME = '19:00';
@@ -60,6 +61,10 @@ export type AutopilotRecord = {
   early?: boolean;
   /** Made overnight by the night maker: held until its slot; a failure waits in "Needs you" (told in the 7 am summary). */
   night?: boolean;
+  /** Its reel stopped at Claude's usage limit: it carries on by itself at `until` (limitWait); `tries` = waits so far. */
+  limit?: { until: string; tries: number };
+  /** The owner was told, 2 hours before the slot, that this reel is not ready. */
+  lateToldAt?: string;
   /** The reel it had before it was made again: put back if making it again fails, so the slot is never lost. */
   previous?: { projectId: string; title: string; narrationId?: string; rulesVersion?: number };
 };
@@ -151,6 +156,28 @@ export function clarityRepairNote(clarityWarning: string) {
 export const FILM_AI_LEAD_MS = 90 * 60_000;
 /** Time to switch an unfilmed reel to the AI face: inside the lead window, before its slot (a missed slot is the queue's). */
 export const filmAiDue = (at: Date, now: Date) => now.getTime() >= at.getTime() - FILM_AI_LEAD_MS && now.getTime() < at.getTime();
+
+/**
+ * A reel that stopped at Claude's usage limit (2026-12-22: Jithu's 7 pm reel stopped at 10:35 pm the night before, the
+ * limit was back at midnight, and nothing tried again): it waits for the reset and carries on from the step that
+ * stopped. Null = a real failure: another error, too many waits, or the reset is too long after the slot.
+ */
+export const LIMIT_TRIES = 6;
+export function limitWait(o: { error?: string; failedAt: number; tries: number; slot: Date | null }): Date | null {
+  if (!o.error || !isUsageLimit(o.error) || o.tries >= LIMIT_TRIES) return null;
+  const until = retryTime(o.error, o.failedAt);
+  return o.slot && until - o.slot.getTime() > TOO_LATE_MS ? null : new Date(until);
+}
+/** A reel that is not ready this long before its slot is told to the owner, once. */
+export const LATE_ALERT_MS = 2 * 3600_000;
+/** Whether to tell the owner now that this reel (waiting for the limit, or failed overnight) is not ready. */
+export function lateAlertDue(record: Pick<AutopilotRecord, 'day' | 'time' | 'state' | 'night' | 'limit' | 'lateToldAt' | 'dropped'>, now: Date): boolean {
+  if (record.lateToldAt || record.dropped) return false;
+  if (!(record.state === 'making' && record.limit) && !(record.state === 'failed' && record.night)) return false;
+  const at = postMoment(record); if (!at) return false;
+  const left = at.getTime() - now.getTime();
+  return left <= LATE_ALERT_MS && left > -TOO_LATE_MS;
+}
 
 /** When the autopilot starts an approved reel nobody started: 40 min before its slot, at least 10 min after the approval. */
 export function approvedStartAt(record: Pick<AutopilotRecord, 'day' | 'time' | 'approved' | 'updatedAt'>): Date | null {
