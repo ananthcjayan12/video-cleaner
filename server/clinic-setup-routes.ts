@@ -173,7 +173,7 @@ export function clinicSetupRoutes(app: express.Express, deps: SetupDeps) {
       return `Ready for ${people}`;
     });
     const card = step(setup, 'endscreen', async () => { await drawCard(setup, ffmpegBin, chromeBin); return 'From the clinic details'; });
-    const topics = step(setup, 'topics', async () => { setup.topics = await planTopics(setup, 7); return `${setup.topics.length} planned from ${setup.clinic.firstDay}`; });
+    const topics = step(setup, 'topics', async () => { setup.topics = await planTopics(setup, 7); return `${setup.topics.length} planned from ${new Date(`${setup.clinic.firstDay}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}`; });
     await Promise.all([pictures, voices, card, topics]);
     if (kit.STEPS.every((name) => setup.steps[name].state === 'done') && setup.stage === 'making') { setup.stage = 'kit'; await kit.saveSetup(setup); }
   }
