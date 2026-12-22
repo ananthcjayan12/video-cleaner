@@ -588,7 +588,7 @@ export const api = {
   narrate: (script: StickScript, myVoice = false, then?: Record<string, unknown>, readyId?: string, instruction?: string, reel?: Record<string, unknown>, doctor?: string) => request<{ job: NarrationJob }>('/api/stick/narrate', { method: 'POST', body: JSON.stringify({ script, ...(doctor ? { doctor } : {}), ...(myVoice ? { myVoice: true } : {}), ...(then ? { then } : reel ? { reel } : {}), ...(readyId ? { readyId } : {}), ...(instruction?.trim() ? { instruction: instruction.trim() } : {}) }) }),
   startHybrid: (body: { narrationId: string; title?: string; instruction?: string; hybrid: { talking: { on?: boolean; count: number; minSec?: number; maxSec?: number }; broll: { on: boolean; faceBg?: boolean; cardShare?: number }; stick: { on?: boolean; hook?: boolean; maxScenes: number } }; media?: Array<{ uploadId: string; note: string }>; director?: DirectorBody; guide?: boolean | 'auto' }) =>
     request<{ projectId: string }>('/api/stick/hybrid', { method: 'POST', body: JSON.stringify(body) }),
-  clinicDoctors: (account?: string) => request<{ doctors: ClinicDoctorOption[] }>(`/api/clinic-doctors${account ? `?as=${encodeURIComponent(account)}` : ''}`),
+  clinicDoctors: (account?: string) => request<{ doctors: ClinicDoctorOption[] }>(`/api/stick/doctors${account ? `?as=${encodeURIComponent(account)}` : ''}`),
   doctorForScript: (script: { title: string; lines: string[] }) => request<{ doctor: string | null }>('/api/stick/doctor', { method: 'POST', body: JSON.stringify(script) }),
   stickVoices: () => request<{ voices: Array<{ id: string; script: StickScript; at: number }> }>('/api/stick/voices'),
   narration: (jobId: string) => request<{ job: NarrationJob; url?: string }>(`/api/stick/narrate/${jobId}`),

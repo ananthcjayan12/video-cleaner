@@ -16,6 +16,7 @@ import { addToCast, beatSourceSpans, keptWords, castDir, castReferencePrompt, cu
 import { planDuoReelWithAi, planStickReelWithAi } from './stick-planner.js';
 import { makeStickPictures } from './stick-pictures.js';
 import { chooseDoctor, clinicDoctors, readDoctor, saveDoctor, studioAs, type ClinicDoctor } from './clinic-doctors.js';
+import { clinicSetupRoutes } from './clinic-setup-routes.js';
 import { isClinicPersona, loadClinicPersona } from './clinic-thumbs.js';
 import { cleanDuoLines, loadCinemaCast, makeDuoDialogue, writeDuoScript } from './stick-duo.js';
 import { cleanReelUrl, fetchReelSource, newSourceJob, sourceBrief, sourceFromBody, sourceJobs, type ReelSource } from './stick-source.js';
@@ -260,6 +261,30 @@ deployHookRoute(app, express);
 nodeRoutes(app, express);
 // Videos shared with clients: a public link with its own password, not the login (server/shared-media.ts).
 sharedMediaRoutes(app, express);
+const setupChannels: { at: number; names: string[] } = { at: 0, names: [] };
+// "Set up PractiReel" from the audits app: its own key, or the owner signed in here (server/clinic-setup-routes.ts).
+clinicSetupRoutes(app, {
+  configDir: CONFIG_DIR, isAdmin: async (req) => { const user = await sessionUser(req); return user?.role === 'admin' && !user.workspaceId; }, ownerUsername: async () => (await loadAuth())?.username,
+  tools: async () => { const settings = await resolvedSettings(); return { ffmpegBin: settings.ffmpegBin, chromeBin: await detectChromeBin() || undefined, elevenLabsApiKey: settings.elevenLabsApiKey }; },
+  uploads: {
+    create: async (input) => { const meta = await createUpload(await uploadsDir(), input); return { id: meta.id, received: 0, size: meta.size, kind: meta.kind }; },
+    append: async (id, offset, req) => { const meta = await appendChunk(await uploadsDir(), id, offset, req); return { id: meta.id, received: meta.received, size: meta.size, complete: meta.complete }; },
+    video: async (id) => completedUploadPath(await uploadsDir(), id, 'video'), seconds: async (file) => (await probe(file)).duration || 0,
+  },
+  ask: async ({ workDir, prompt, schema, images, name }) => { const settings = await resolvedSettings(); return generateStructuredText({ choice: stepText(settings, images ? 'stick-thumb' : 'script', 'in-house'), config: settings, workDir, prompt, schema, images, outputName: name }); },
+  // Written by the account's own writer with its rules; askFirst: it is never made until somebody approves it.
+  writeScript: async ({ workspaceId, doctor, day, time, title, idea }) => {
+    const ctx = await shareStudio(workspaceId, 'admin'); if (!ctx) throw new Error('The account is gone.'); const reel = { topic: title, hook: idea, format: 'AI face + cloned voice', seconds: 45, time };
+    const ready = await runWithUsage({ profile: effectiveProfile(ctx.workspace) }, () => writeMentorReady(ctx, { concept: mentorConcept(reel), seconds: 45, card: mentorCard(reel, day, day) })); if (!ready) throw new Error('The script was not written.');
+    await writeMentorScript({ ...ready, askFirst: true, ...(doctor ? { doctor } : {}) }); return ready.id;
+  },
+  scripts: async (_workspaceId, ids) => { const [waiting, records] = await Promise.all([loadReadyMentorScripts(), loadAutopilotRecords()]); const out: Record<string, 'waiting' | 'approved'> = {}; for (const id of ids) { if (waiting.some((item) => item.id === id)) out[id] = 'waiting'; else if (records.has(id)) out[id] = 'approved'; } return out; },
+  connected: async (workspaceId) => {
+    const handle = (await workspaceFor(workspaceId)).instagram?.toLowerCase(); if (!handle) return false;
+    if (Date.now() - setupChannels.at > 60_000) { setupChannels.at = Date.now(); setupChannels.names = await postPilot().then((client) => client.channels()).then((all) => all.instagram.map((channel) => (channel.username ?? channel.displayName).replace(/^@/, '').toLowerCase()), () => setupChannels.names); }
+    return setupChannels.names.includes(handle);
+  },
+});
 /** Home-screen app files (icon, manifest, service worker) must load before login. */
 const PUBLIC_FILES = /^\/(manifest\.webmanifest|sw\.js|icons\/[a-z0-9._-]+\.png|apple-touch-icon\.png|shortcuts\/[A-Za-z0-9._-]+\.shortcut)$/; // the shortcut file holds no key
 // The shortcut may send the link as plain text instead of JSON.
@@ -4282,6 +4307,8 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
   /** The script does not deliver what its first line promises (checked when the mentor's script is written): the card
    * shows it and the autopilot never makes it by itself. */
   promiseWarning?: string;
+  /** Two doctors in the account: who speaks it, chosen with its topic (clinic-setup.ts). */
+  doctor?: string;
   /** Lines a first-time viewer still gets lost at after the rewrites (owner, 2026-12-15): held like promiseWarning. */
   clarityWarning?: string;
   /** The owner read the script, maybe changed its lines, and approved it (customers app, 2026-12-21): its promise and
@@ -5899,7 +5926,7 @@ app.post('/api/share/setup', route(async (req, res) => {
   res.status(201).json({ key, createdAt: record.createdAt });
 }));
 /** The account's doctors (two or more), and who speaks a script by its topic (the phone shows it, one tap changes it). */
-app.get('/api/clinic-doctors', route(async (req, res) => {
+app.get('/api/stick/doctors', route(async (req, res) => {
   const ctx = await studioContext(res, req); const doctors = ctx ? await clinicDoctors(ctx.workspace.id) : [];
   res.json({ doctors: doctors.map(({ id, name }) => ({ id, name, short: name.replace(/^(Dr\.?\s+\S+).*/i, '$1') })) });
 }));
@@ -5940,7 +5967,7 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
   const ffmpegBin = settings.ffmpegBin;
   const myVoice = body.myVoice === true && !script.duo?.length;
   // An account with two doctors: the topic decides who speaks (clinic-doctors.ts), unless the phone chose.
-  const doctor = script.duo?.length ? undefined : await doctorForScript(ctx, script, body.doctor);
+  const doctor = script.duo?.length ? undefined : await doctorForScript(ctx, script, body.doctor ?? fromReady?.doctor);
   const studio = studioAs(await loadStudioSettings(ctx.account), doctor);
   if (myVoice && !studio.faceLook) throw new Error('This account has no talking-head face set.');
   // No cloned voice (Jithu): the avatar speaks with the studio's Gemini voice, no Voice Changer, no firm filter.

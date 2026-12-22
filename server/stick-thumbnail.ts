@@ -797,8 +797,9 @@ export async function cutoutPython() {
  * cut out) and head-<id>.json (where his hair starts). Without rembg it fails rather than guess where his head is.
  */
 const preparing = new Map<string, Promise<{ scene: string; person?: string; headTop: number }>>();
-export function preparePose(id: string, ffmpegBin: string, dir = jithuPoseDir()) {
-  const key = `${dir}/${id}`;
+/** again: its photo was changed, so what was prepared before is not used. */
+export function preparePose(id: string, ffmpegBin: string, dir = jithuPoseDir(), again = false) {
+  const key = `${dir}/${id}`; if (again) preparing.delete(key);
   if (!preparing.has(key)) {
     preparing.set(key, (async () => {
       const scene = path.join(dir, `bg-${id}.jpg`); const person = path.join(dir, `cut-${id}.png`); const head = path.join(dir, `head-${id}.json`);
