@@ -327,6 +327,17 @@ export async function renderCaptionLayer(options: { look?: PackLook; phrases: Ca
 }
 
 /**
+ * True when a caption list (captions-glass.txt) can be used as it is: it exists and the images it names are there.
+ * A cleaned reel brought back from R2 has the list but not its images (rendered frames are not kept in R2), so its
+ * captions are drawn again before the reel is put together (2026-12-23).
+ */
+export async function captionsReady(listFile: string) {
+  const text = await fs.readFile(listFile, 'utf8').catch(() => null); if (text === null) return false;
+  const first = text.match(/^file '((?:[^']|'\\'')*)'/m)?.[1]?.replace(/'\\''/g, "'");
+  return !first || Boolean(await fs.stat(first).catch(() => null));
+}
+
+/**
  * The motion layer (brand graphics, punch boxes, comment sticker, split-screen frames, watermark) as a timed list of
  * full-frame transparent PNGs, drawn once per distinct look (see motionStates in reel-motion.ts). Returns null when
  * there is nothing to show. Split-screen pictures are shrunk to small JPEGs first: every frame render gets the props.

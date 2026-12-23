@@ -219,7 +219,7 @@ Use Codex built-in image generation. Do NOT call the OpenAI API manually. Do NOT
   // The picture this run generated, never one the agent copied from another run (see codexRunImage).
   const own = await codexRunImage(`${ran.stderr}\n${ran.stdout}`, env);
   if (own === null) throw new Error('Codex made no new thumbnail picture in this run.');
-  if (own) await fs.copyFile(own, outputPath);
+  if (own) { await fs.copyFile(own, outputPath); await fs.rm(path.dirname(own), { recursive: true, force: true }).catch(() => undefined); } // Codex's copy is never read again
   const stat = await fs.stat(outputPath).catch(() => null);
   if (!stat?.isFile() || stat.size < 10_000) throw new Error('Codex completed without creating a usable thumbnail image.');
   return 'Codex $imagegen (high)';

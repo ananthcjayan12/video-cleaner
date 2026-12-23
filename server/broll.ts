@@ -608,7 +608,11 @@ export async function generateWithAgentCli(provider: 'grok-cli' | 'codex-cli', p
     // sometimes copies another run's picture, or an old one from hours before (owner, 2026-12-06: Frappe HR reel).
     const own = await codexRunImage(`${ran.stderr}\n${ran.stdout}`, codexEnv);
     if (own === null) throw new Error(`Codex $imagegen made no new picture in this run for ${outputName} (it would have reused another picture).`);
-    if (own) await fs.copyFile(own, codexOutputPath);
+    if (own) {
+      await fs.copyFile(own, codexOutputPath);
+      // Codex's own copy is never read again; left there it grew ~1 GB a day on Oracle (2026-12-23, disk-upkeep.ts)
+      await fs.rm(path.dirname(own), { recursive: true, force: true }).catch(() => undefined);
+    }
     const generated = await fs.stat(codexOutputPath).catch(() => null); if (!generated?.isFile() || generated.size < 10_000) throw new Error(`Codex $imagegen completed without creating ${outputName}. Check Codex login and built-in image generation availability.`);
     await fs.mkdir(path.dirname(outputPath), { recursive: true }); // e.g. setup/stick-faces-raw/ (2026-12-03: all 5 faces were lost here)
     await fs.copyFile(codexOutputPath, outputPath);

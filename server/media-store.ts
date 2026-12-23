@@ -116,13 +116,26 @@ export const SCRATCH_DIR = /^(captions-glass-frames|motion-layer-frames|render-c
 /** A reel brought back from R2 is not cleaned again for this long (time to edit or remake it). */
 export const RESTORED_GRACE_DAYS = 3;
 
-export type CleanupState = { postedAt?: string; createdAt: string; finishedAt?: number; mediaCleanedAt?: string; cleanupNoticeAt?: string; keepMedia?: boolean; busy?: boolean; mediaRestoredAt?: string };
+/**
+ * Disk pressure (owner 2026-12-23: "find the main cause of storage filling every day"). About 4 in 10 reels made are
+ * never posted (test batches, the English copies, skipped or failed slots), each ~250 MB, and the 14 + 2 day wait for
+ * them alone needs more room than Oracle's 48 GB disk has. So when free space falls under LOW_FREE_BYTES, unposted
+ * reels with no posting slot ahead of them, made at least PRESSURE_MIN_DAYS ago and untouched for a day, are cleaned
+ * at once (oldest first, copied to R2 first like any cleanup, so editing or posting brings them back) until
+ * TARGET_FREE_BYTES is free. "Keep" still protects a reel. Below ALERT_FREE_BYTES after that, the owner hears.
+ */
+export const LOW_FREE_BYTES = 10 * 2 ** 30; export const TARGET_FREE_BYTES = 15 * 2 ** 30; export const ALERT_FREE_BYTES = 5 * 2 ** 30;
+export const PRESSURE_MIN_DAYS = 2;
+
+export type CleanupState = { postedAt?: string; createdAt: string; finishedAt?: number; mediaCleanedAt?: string; cleanupNoticeAt?: string; keepMedia?: boolean; busy?: boolean; mediaRestoredAt?: string;
+  /** the disk is short of space (see LOW_FREE_BYTES) */ pressure?: boolean; /** waits in the posting queue for a slot */ queued?: boolean; updatedAt?: string };
 export type CleanupStep = 'none' | 'posted' | 'notice' | 'remove-unposted';
 export function cleanupStep(reel: CleanupState, now = Date.now()): CleanupStep {
   if (reel.mediaCleanedAt || reel.keepMedia || reel.busy) return 'none';
   if (reel.mediaRestoredAt && now - Date.parse(reel.mediaRestoredAt) < RESTORED_GRACE_DAYS * DAY) return 'none';
   if (reel.postedAt) return now - Date.parse(reel.postedAt) >= POSTED_GRACE_DAYS * DAY ? 'posted' : 'none';
   const madeAt = Math.max(Date.parse(reel.createdAt) || 0, reel.finishedAt ?? 0);
+  if (reel.pressure && !reel.queued && now - madeAt >= PRESSURE_MIN_DAYS * DAY && now - (Date.parse(reel.updatedAt ?? '') || 0) >= DAY) return 'remove-unposted';
   if (now - madeAt < UNPOSTED_DAYS * DAY) return 'none';
   if (!reel.cleanupNoticeAt) return 'notice';
   return now - Date.parse(reel.cleanupNoticeAt) >= NOTICE_DAYS * DAY ? 'remove-unposted' : 'none';

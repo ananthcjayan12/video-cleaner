@@ -70,3 +70,18 @@ test('before cleanup: videos, AI face clips, pictures and the source go to R2; r
   const kept = (await reelMediaToKeep(dir, [source])).map(([, name]) => name).sort();
   assert.deepEqual(kept, [`_uploads/${path.basename(source)}`, 'auto/hybrid-broll/seg-02.png', 'auto/hybrid-talking/seg-04.mp4', 'auto/hybrid-talking/seg-04.mp4.head.json', 'exports/r-auto-reel.mp4']);
 });
+
+test('disk short of space: unposted reels with no slot go after 2 days (untouched for a day); queued and kept reels stay', () => {
+  const DAY = 86_400_000; const t = Date.parse('2026-12-23T00:00:00Z'); const at = (days: number) => new Date(t - days * DAY).toISOString();
+  const reel = { createdAt: at(4), updatedAt: at(3), pressure: true };
+  assert.equal(cleanupStep(reel, t), 'remove-unposted');
+  assert.equal(cleanupStep({ ...reel, pressure: false }, t), 'none'); // normal days: the 14 + 2 day rule
+  assert.equal(cleanupStep({ ...reel, queued: true }, t), 'none'); // waits for its slot
+  assert.equal(cleanupStep({ ...reel, keepMedia: true }, t), 'none');
+  assert.equal(cleanupStep({ ...reel, busy: true }, t), 'none');
+  assert.equal(cleanupStep({ ...reel, createdAt: at(1), updatedAt: at(1) }, t), 'none'); // made yesterday
+  assert.equal(cleanupStep({ ...reel, updatedAt: at(0.5) }, t), 'none'); // someone worked on it today
+  assert.equal(cleanupStep({ ...reel, createdAt: at(10), finishedAt: t - 1 * DAY }, t), 'none'); // remade yesterday
+  assert.equal(cleanupStep({ ...reel, postedAt: at(0.5) }, t), 'none'); // posted reels keep their day
+  assert.equal(cleanupStep({ ...reel, mediaRestoredAt: at(1) }, t), 'none'); // just brought back from R2
+});

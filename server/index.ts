@@ -4,7 +4,8 @@ import { listThumb, thumbWidth } from './list-thumb.js';
 import { checkTimeline, clipLength, isUntouched, joinArgs, layoutClips, mergeRuns, scaleTimeline, segmentArgs, textsAss, transitionSeconds, type ClipTimeline, type MediaInfo as ClipMediaInfo, type TimelineClip } from './reel-clips.js';
 import { checkAdds, checkKeep, checkPictures, checkTexts, splitMoment, type EditAdd, cutPlayRanges, cutWords, flagsToIndexRanges, cutPieces, keepSpans, keptFlags, remapMoment, remapTime, spansSeconds, type CutPiece } from './reel-edit.js';
 import { LONG_CLIP, askGemini, prepareOwnMedia } from './own-media-prep.js';
-import { cleanupStep, getFile, hasObject, linkFor, loadR2, nightlyBackup, putFile, reelMediaToKeep, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS } from './media-store.js';
+import { cleanupStep, getFile, hasObject, linkFor, loadR2, nightlyBackup, putFile, reelMediaToKeep, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS, LOW_FREE_BYTES, TARGET_FREE_BYTES, ALERT_FREE_BYTES } from './media-store.js';
+import { freeBytes, sweepLeftovers } from './disk-upkeep.js';
 import { PACK_NAMES, SCENES, addClip, asOwnMedia, checkPrompt, cleanCheck, faceCountWithClips, filmNext, loadIndex, packsFor, pickCandidates, recordUses, referenceFile, referencePrompt, removeClip, sampleFile, samplePrompt, saveIndex, sceneByCode, type Scene } from './clip-library.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
@@ -145,7 +146,7 @@ import { guideContent, originalGuidePdf, publishReelGuide, publishedGuide, readO
 import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedbackNote } from './reel-feedback.js';
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
-import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage } from './auto-reel.js';
+import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage, captionsReady } from './auto-reel.js';
 import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, extractCandidateFrames, FRAME_COUNT, framePaths, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
 import { buildCaptionPhrases, type CaptionWordIn } from './captions.js';
 import { buildCleanPrompt, cleanIntensityValue, keptDuration, targetDurationValue, targetFeedback, type CleanNotes } from './clean.js';
@@ -4180,12 +4181,19 @@ async function runAutoReel(project: Project, job: AutoJob) {
     note(`${motion.punches.length} punch boxes · ${motion.kicks.length} camera kicks${motion.cta ? ' · call to action' : ''}`);
   }).catch((error) => { if (job.stopRequested) throw error; console.error(`Motion plan for ${project.id} failed (reel made without it):`, error); });
   const captionFile = path.join(dir, 'captions-glass.txt'); // timed list of caption images (see renderCaptionLayer)
-  const captioned = await stage('captions', async (note) => {
+  const drawCaptions = async (note: (detail: string) => void) => {
     const editedWords = JSON.parse(await fs.readFile(path.join(dir, 'edited-words.json'), 'utf8')).words as CaptionWordIn[];
     const phrases = buildCaptionPhrases(editedWords, duration);
     await renderCaptionLayer({ look: packLook(pack), phrases, duration, outputPath: captionFile, chromeBin: await detectChromeBin(), workDir: dir, onProgress: (f) => note(`${Math.round(f * 100)}%`) });
     note(`${phrases.length} phrases`); return true;
-  }, async () => fs.stat(captionFile).then(() => true, () => undefined));
+  };
+  // Done before: the list is used as it is. A cleaned reel brought back from R2 has the list but not its images (they
+  // are not kept in R2), so they are drawn again rather than making the reel without captions.
+  const captioned = await stage('captions', drawCaptions, async () => {
+    if (await captionsReady(captionFile)) return true;
+    if (!(await fs.stat(captionFile).then(() => true, () => false))) return undefined;
+    return drawCaptions(() => undefined);
+  });
   await stage('compose', async (note) => {
     await composeReel(project, job, { python, ffmpegBin: settings.ffmpegBin!, scenes: brollScenesIn(plan), duration, captioned: Boolean(captioned), note });
   });
@@ -8146,7 +8154,8 @@ app.post('/api/projects/:id/auto/effects', route(async (req, res) => {
       if (replan || !(await loadReelMotion(project.workDir))) await withTask('motion', () => planMotionForReel(project, job, scenes, duration));
       const { release } = await renderPool.acquire('hub', { label: `${project.name} · effects` });
       const captionFile = path.join(project.workDir, 'auto', 'captions-glass.txt');
-      if (recaption) { // draw the captions again (after a change to the caption look or phrasing)
+      // A cleaned reel brought back from R2 has its caption list but not the images (not kept in R2): drawn again too.
+      if (recaption || (await fs.stat(captionFile).then(() => true, () => false) && !(await captionsReady(captionFile)))) { // draw the captions again (after a change to the caption look or phrasing)
         const editedWords = JSON.parse(await fs.readFile(path.join(project.workDir, 'auto', 'edited-words.json'), 'utf8')).words as CaptionWordIn[];
         await renderCaptionLayer({ look: packLook(await projectPack(project)), phrases: buildCaptionPhrases(editedWords, duration), duration, outputPath: captionFile, chromeBin: await detectChromeBin(), workDir: path.join(project.workDir, 'auto') });
         log('captions drawn again');
@@ -8657,6 +8666,12 @@ function bringBackReelMedia(project: Project): Promise<boolean> {
 
 // ---- Media cleanup and nightly backup (server/media-store.ts, owner 2026-12-14): hub only, checked every hour.
 let lastBackupDay = ''; let noR2Said = false;
+/** When the owner last heard that the disk is nearly full, and on which day that the cleanup is failing (one push each). */
+let lowDiskSaidAt = 0; let cleanupFailSaidDay = '';
+const SERVER_STARTED = Date.now();
+const gb = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
+/** Autopilot records that hold a made reel for a coming slot: their reel is never cleaned early for space. */
+const SLOT_STATES = new Set(['notified', 'making', 'posting', 'held', 'filming', 'approved']);
 /** Raised when the cleanup deletes more kinds of files, so reels cleaned before are cleaned again once. */
 const MEDIA_CLEAN_VERSION = 2;
 async function mediaUpkeep() {
@@ -8665,12 +8680,26 @@ async function mediaUpkeep() {
   const notices = new Map<string, string[]>(); // account → reels that just got the "not posted" notice
   // The R2 key is the switch: without it nothing is deleted or backed up (the laptop's own app on 3001 never cleans up).
   if (!r2) { if (!noR2Said) { noR2Said = true; console.log('[media] no R2 key (~/.video-cleaner/r2.json): no cleanup and no backup on this server'); } return; }
-  for (const project of [...projects.values()]) {
+  // Folders nothing else cleans (Codex's picture copies, temp bundles, old Claude Code versions): first, no R2 needed.
+  await sweepLeftovers({ home: os.homedir(), tmp: os.tmpdir(), uid: process.getuid?.() ?? 0, processStart: SERVER_STARTED, log: (line) => console.log(`[media] ${line}`) });
+  const projectsRoot = path.dirname(uploads);
+  let free = await freeBytes(projectsRoot).catch(() => Infinity);
+  let pressure = free < LOW_FREE_BYTES;
+  const slotted = new Set([...(await loadAutopilotRecords()).values()].filter((r) => r.projectId && SLOT_STATES.has(r.state) && !r.missedAt).map((r) => r.projectId!));
+  if (pressure) console.log(`[media] disk short of space (${gb(free)} GB free): unposted reels with no slot are cleaned now, oldest first, until ${gb(TARGET_FREE_BYTES)} GB is free`);
+  const failures: string[] = [];
+  // Oldest first, so that when the disk is short of space the reels least likely to be needed go first.
+  const madeAt = (p: Project) => Math.max(Date.parse(p.createdAt) || 0, (autoJobs.get(p.id)?.finishedAt ?? 0));
+  for (const project of [...projects.values()].sort((a, b) => madeAt(a) - madeAt(b))) {
     try {
       const job = autoJobs.get(project.id) ?? await readAutoJob(project);
       const posting = [project.instagramPost?.status, project.youtubePost?.status].some((status) => status === 'uploading' || status === 'scheduled' || status === 'publishing');
       const busy = job?.state === 'running' || job?.state === 'review' || posting || instagramUploads.has(project.id) || youtubeUploads.has(project.id) || effectsRuns.has(project.id) || justFetched(project.id);
-      const step = cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, mediaRestoredAt: project.mediaRestoredAt, busy });
+      const queued = slotted.has(project.id);
+      const normal = cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, mediaRestoredAt: project.mediaRestoredAt, busy, updatedAt: project.updatedAt, queued });
+      const pressed = pressure ? cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, mediaRestoredAt: project.mediaRestoredAt, busy, updatedAt: project.updatedAt, queued, pressure: true }) : 'none';
+      const step = pressed === 'remove-unposted' && (normal === 'none' || normal === 'notice') ? pressed : normal;
+      const early = step !== normal;
       // A cleaned reel stays clean: the finished reel fetched back from R2 to post it on YouTube goes again once it is
       // sent, and a reel cleaned before the picture folders were added (2026-12-19) loses them too. Logged only when it frees space.
       if (step === 'none') {
@@ -8710,8 +8739,21 @@ async function mediaUpkeep() {
       project.r2Work = work; await saveProject(project, false);
       const freed = await removeReelMedia(project.workDir, sources);
       project.mediaRestoredAt = undefined; project.mediaCleanedAt = new Date().toISOString(); project.mediaCleanVersion = MEDIA_CLEAN_VERSION; await saveProject(project, false);
-      console.log(`[media] ${project.id} (${project.name}): ${step === 'posted' ? 'posted' : 'not posted'}; ${Math.round(freed / 1048576)} MB of videos deleted here, ${Object.keys(project.r2Work ?? {}).length} files kept in R2`);
-    } catch (error) { console.error(`[media] ${project.id}:`, error instanceof Error ? error.message : error); }
+      console.log(`[media] ${project.id} (${project.name}): ${step === 'posted' ? 'posted' : early ? 'not posted, no slot, cleaned early (disk short of space)' : 'not posted'}; ${Math.round(freed / 1048576)} MB of videos deleted here, ${Object.keys(project.r2Work ?? {}).length} files kept in R2`);
+      if (pressure) { free = await freeBytes(projectsRoot).catch(() => free); if (free >= TARGET_FREE_BYTES) { pressure = false; console.log(`[media] ${gb(free)} GB free again: early cleaning stops`); } }
+    } catch (error) { const message = error instanceof Error ? error.message : String(error); failures.push(`${project.name}: ${message}`); console.error(`[media] ${project.id}:`, message); }
+  }
+  // The owner hears when the cleanup fails (19-23 Dec 2026 it failed for every reel for 4 days and nobody knew until a
+  // render stopped with ENOSPC) and when the disk stays nearly full after cleaning.
+  const today = new Date().toISOString().slice(0, 10);
+  if (failures.length >= 2 && cleanupFailSaidDay !== today) {
+    cleanupFailSaidDay = today;
+    void notify(PERSONAL_WORKSPACE.id, { title: 'Server cleanup is failing', body: `${failures.length} reels could not be cleaned up. First: ${failures[0]}`.slice(0, 220), url: '/#reels', tag: 'media-cleanup-failing' }, true);
+  }
+  free = await freeBytes(projectsRoot).catch(() => Infinity);
+  if (free < ALERT_FREE_BYTES && Date.now() - lowDiskSaidAt > 6 * 3_600_000) {
+    lowDiskSaidAt = Date.now(); console.warn(`[media] disk nearly full after cleaning: ${gb(free)} GB free`);
+    void notify(PERSONAL_WORKSPACE.id, { title: 'Server disk nearly full', body: `Only ${gb(free)} GB free after cleaning up. Reels in the queue and kept reels were left alone; reels may stop making until space is freed.`.slice(0, 220), url: '/#reels', tag: 'disk-low' }, true);
   }
   // One notice per account, to the owner (who posts the reels), not one per reel.
   const on = new Date(Date.now() + NOTICE_DAYS * 86_400_000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
@@ -8778,4 +8820,6 @@ if (!IS_NODE && process.env.VIDEO_CLEANER_NO_MEDIA_UPKEEP !== '1') {
   let upkeep = false;
   const tick = () => { if (upkeep) return; upkeep = true; void mediaUpkeep().catch((error) => console.error('[media]', error)).finally(() => { upkeep = false; }); };
   setTimeout(tick, 10 * 60_000).unref(); setInterval(tick, 3_600_000).unref();
+  // Between the hourly runs, a quick look at free space every 15 minutes: short of space, the cleanup runs now.
+  setInterval(() => { void uploadsDir().then((dir) => freeBytes(path.dirname(dir))).then((free) => { if (free < LOW_FREE_BYTES) tick(); }, () => undefined); }, 15 * 60_000).unref();
 }
