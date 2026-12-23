@@ -8672,6 +8672,9 @@ const SERVER_STARTED = Date.now();
 const gb = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
 /** Autopilot records that hold a made reel for a coming slot: their reel is never cleaned early for space. */
 const SLOT_STATES = new Set(['notified', 'making', 'posting', 'held', 'filming', 'approved']);
+/** Accounts whose unposted reels are never cleaned early for space (owner 2026-12-23: "the Jithu English copies we
+ *  should keep"); the normal 14-day notice and Keep still apply to them. */
+const NO_EARLY_CLEAN = new Set(['jithu-english']);
 /** Raised when the cleanup deletes more kinds of files, so reels cleaned before are cleaned again once. */
 const MEDIA_CLEAN_VERSION = 2;
 async function mediaUpkeep() {
@@ -8697,7 +8700,7 @@ async function mediaUpkeep() {
       const busy = job?.state === 'running' || job?.state === 'review' || posting || instagramUploads.has(project.id) || youtubeUploads.has(project.id) || effectsRuns.has(project.id) || justFetched(project.id);
       const queued = slotted.has(project.id);
       const normal = cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, mediaRestoredAt: project.mediaRestoredAt, busy, updatedAt: project.updatedAt, queued });
-      const pressed = pressure ? cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, mediaRestoredAt: project.mediaRestoredAt, busy, updatedAt: project.updatedAt, queued, pressure: true }) : 'none';
+      const pressed = pressure && !NO_EARLY_CLEAN.has(projectWorkspaceId(project)) ? cleanupStep({ postedAt: project.postedAt, createdAt: project.createdAt, finishedAt: job?.finishedAt, mediaCleanedAt: project.mediaCleanedAt, cleanupNoticeAt: project.cleanupNoticeAt, keepMedia: project.keepMedia, mediaRestoredAt: project.mediaRestoredAt, busy, updatedAt: project.updatedAt, queued, pressure: true }) : 'none';
       const step = pressed === 'remove-unposted' && (normal === 'none' || normal === 'notice') ? pressed : normal;
       const early = step !== normal;
       // A cleaned reel stays clean: the finished reel fetched back from R2 to post it on YouTube goes again once it is
