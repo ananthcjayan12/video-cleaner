@@ -83,7 +83,9 @@ export async function putText(config: R2Config, key: string, text: string, conte
 /** True when the object is there (and its size, when expected, matches). */
 export async function hasObject(config: R2Config, key: string, size?: number) {
   const { url, headers } = signR2(config, { method: 'HEAD', key });
-  const response = await fetch(url, { method: 'HEAD', headers });
+  // identity (2026-12-23): R2 answers a text or JSON file gzipped, without content-length, so the size check failed for
+  // every reel holding a .txt or .json, nothing was cleaned up, and the disk filled (ENOSPC on a render)
+  const response = await fetch(url, { method: 'HEAD', headers: { ...headers, 'accept-encoding': 'identity' } });
   if (response.status === 404) return false;
   if (!response.ok) throw new Error(`R2 check of ${key} failed: ${response.status}`);
   return size === undefined || Number(response.headers.get('content-length')) === size;
