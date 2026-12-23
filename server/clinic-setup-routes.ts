@@ -9,7 +9,8 @@ import express from 'express';
 import { DARK_CARD, drawEndCard, type EndCardColours } from './clinic-endcard.js';
 import { makeEndCard } from './brand-outro.js';
 import { loadClinic, setupDir } from './brand-setup.js';
-import { brandDir } from './brand-theme.js';
+import { brandDir, loadBrandTheme } from './brand-theme.js';
+import { nichePack } from './niche-packs.js';
 import { cleanDoctors } from './clinic-doctors.js';
 import { clinicPersonaId, cleanPoses } from './clinic-thumbs.js';
 import * as kit from './clinic-setup.js';
@@ -69,7 +70,9 @@ export function clinicSetupRoutes(app: express.Express, deps: SetupDeps) {
     const states = setup.workspaceId && ids.length ? await deps.scripts(setup.workspaceId, ids) : {};
     return { ...setup, clinic: { ...clinic, logo: Boolean(await logoOf(setup)) }, busy: running.has(setup.key), writing: writing.has(setup.key), missing: kit.missingDetails(setup), problems: setup.stage === 'kit' ? kit.kitProblems(setup) : [],
       topics: setup.topics.map((topic) => ({ ...topic, state: topic.readyId ? states[topic.readyId] ?? 'gone' : topic.error ? 'failed' : 'planned' })),
-      doctors: setup.doctors.map((doctor) => ({ ...doctor, strip: kit.stripOf(doctor, setup.clinic) })), ...(setup.workspaceId ? { connected: await deps.connected(setup.workspaceId) } : {}) };
+      // the strip's colours as the reels draw it (the account's theme: bar = ribbon, icon and role = glow), for the audits app's preview
+      doctors: await (async () => { const theme = await loadBrandTheme(setup.workspaceId, nichePack(setup.clinic.niche as Parameters<typeof nichePack>[0])); const colours = { bar: theme.ribbon, accent: theme.glow };
+        return setup.doctors.map((doctor) => ({ ...doctor, strip: { ...kit.stripOf(doctor, setup.clinic), colours } })); })(), ...(setup.workspaceId ? { connected: await deps.connected(setup.workspaceId) } : {}) };
   };
 
   router.get('/:key', run(async (req) => { const setup = await kit.loadSetup(kit.setupKey(req.params.key)); return { setup: setup ? await view(setup) : null }; }));
