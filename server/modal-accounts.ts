@@ -14,7 +14,7 @@ import { priceUsage, recordUsage, usageContext, type EngineProfile, type UsageEn
  *   MODAL_TOKEN_ID / MODAL_TOKEN_SECRET before its config file, so each run just gets its account's pair in its env.
  * - A new account's workspace is empty: it must download the models (~35 GB) once before it renders. Until then it is
  *   not used.
- * - Spread: each clip goes to the account with the fewest clips running now (ties take turns).
+ * - Spread: only while Modal's bills cannot be read, each clip goes to the account with the fewest clips running.
  * - Busy (owner, 2026-12-14, after "App create rate limit exceeded. Please wait and retry." left a black gap in a reel):
  *   Modal asking us to slow down is not the account's fault. The clip waits about 30 s, 1, 2 and 4 minutes (a little
  *   random spread so clips don't retry together) and tries the same account again; only then does it move on, and the
@@ -22,6 +22,10 @@ import { priceUsage, recordUsage, usageContext, type EngineProfile, type UsageEn
  * - Takeover: a clip that fails on a limit (spend limit, credits, billing, quota, a bad or revoked token) moves to the
  *   next account, and the failing account rests for 30 minutes (it is still used if every account rests).
  *   Any other failure (a bad render) is not retried elsewhere: it would only spend twice.
+ * - Rounds of $30 (owner, 2026-12-24: "each should be used as round bases like 30 each rotated, and when I add a new
+ *   api, that also will be rotated"): one account takes every clip until its Modal bill this month reaches $30, then the
+ *   next one does. Once all have used $30 a second round starts (to $60 each). A new account is behind, so it is used
+ *   next. The month's new bill starts it all again. Another account steps in early only when this one hits a limit.
  * - Cost (owner, 2026-12-11: "how much each account used, and how much each video costs"): every face clip is written
  *   to its reel's usage.jsonl with the account that paid and its Modal app id, priced first from its run time. Modal's
  *   bill shows each run by app id about an hour later; settle() then adds a correction so the reel holds the billed cost.
@@ -36,6 +40,8 @@ export type ModalSlot = { id: string; name: string; env: NodeJS.ProcessEnv };
 export type ModalAccountView = {
   id: string; name: string; server: boolean; token: string; enabled: boolean; models: ModalModels; modelsDetail?: string;
   usable: boolean; running: number; restingUntil?: number; restReason?: string; lastUsedAt?: number; clips: number; failures: number;
+  /** This account's turn: clips go here until its bill reaches untilUsd. */
+  untilUsd?: number;
 };
 
 export const SERVER_ACCOUNT = 'server';
@@ -51,6 +57,8 @@ const SETTLE_GIVE_UP_MS = 3 * 86_400_000;
 const SETTLE_AFTER_MS = 90 * 60_000;
 export type ModalPending = { appId: string; accountId: string; account: string; file: string; estimateUsd: number; at: number; task: string; profile: EngineProfile };
 export type ModalSpend = { id: string; name: string; meteredUsd?: number; billedUsd?: number; creditsUsd?: number; error?: string };
+/** Each account's share of a round, in dollars on its monthly bill (Modal's free credits are $30 a month). */
+export const ROUND_USD = 30;
 export const REST_MS = 30 * 60_000;
 /** How long a clip waits before asking a busy account again (Modal: "please wait and retry"); then it moves on. */
 export const BUSY_WAITS_MS = [30_000, 60_000, 120_000, 240_000];
@@ -218,11 +226,26 @@ export class ModalPool {
       const env = this.envOf(id); if (!env) return { id, name, error: 'No token' };
       try {
         const s = JSON.parse(await this.cli(['billing', 'summary', '--json'], env)) as { metered_cost?: string; billed_cost?: string; adjustments?: { credits?: string } };
+        this.lastBill.set(id, Number(s.metered_cost ?? 0)); // kept when a later read fails
         return { id, name, meteredUsd: Number(s.metered_cost ?? 0), billedUsd: Number(s.billed_cost ?? 0), creditsUsd: Math.abs(Number(s.adjustments?.credits ?? 0)) };
       } catch (error) { return { id, name, error: error instanceof Error ? error.message.slice(0, 160) : String(error) }; }
     }));
     this.spendCache = { at: this.now(), spend };
     return spend;
+  }
+
+  private lastBill = new Map<string, number>();
+  private recent = new Map<string, Array<{ at: number; usd: number }>>();
+  /** Used this month: Modal's bill, plus our estimate of the clips it may not show yet (errs high, so it stops early, not late). */
+  private usedUsd(id: string): number | undefined {
+    if (!this.lastBill.has(id)) return undefined;
+    const fresh = (this.recent.get(id) ?? []).filter((r) => this.now() - r.at < SETTLE_AFTER_MS); this.recent.set(id, fresh);
+    return (this.lastBill.get(id) ?? 0) + fresh.reduce((sum, r) => sum + r.usd, 0);
+  }
+  /** Whose turn it is: the lowest round, and in it the account already furthest (it is finished before the next starts). */
+  private turnOf<T extends { id: string }>(list: T[]): T | undefined {
+    const known = list.flatMap((item) => { const used = this.usedUsd(item.id); return used === undefined ? [] : [{ item, used, round: Math.floor(used / ROUND_USD) }]; });
+    return known.sort((a, b) => a.round - b.round || b.used - a.used)[0]?.item;
   }
 
   private now() { return this.options.now?.() ?? Date.now(); }
@@ -235,15 +258,18 @@ export class ModalPool {
     const out: ModalSlot[] = [];
     if (login && !serverOff) out.push({ id: SERVER_ACCOUNT, name: `This server's login (${login})`, env: { ...process.env } });
     for (const a of accounts) if (a.enabled !== false && a.models === 'ready') out.push({ id: a.id, name: a.name, env: envFor(a) });
+    if (out.length > 1) await this.spend(); // the bills decide whose turn it is
     return out;
   }
 
-  /** A warm idle account first (WARM_MS); else least busy; an account resting after a limit only when nothing else is left; ties take turns. */
+  /** The account whose turn it is (unless it rests); with no bill to go by, a warm idle account (WARM_MS); else least busy; an account resting after a limit only when nothing else is left; ties take turns. */
   pick(slots: ModalSlot[], exclude: Set<string> = new Set()): ModalSlot | undefined {
     const now = this.now();
     const open = slots.filter((s) => !exclude.has(s.id));
     if (!open.length) return undefined;
     const resting = (s: ModalSlot) => (this.state(s.id).restingUntil ?? 0) > now;
+    const turn = this.turnOf(open.filter((s) => !resting(s)));
+    if (turn) return turn;
     const warm = open.filter((s) => !resting(s) && this.state(s.id).running === 0 && now - (this.state(s.id).finishedAt ?? -Infinity) < WARM_MS);
     if (warm.length) return warm.reduce((best, s) => ((this.state(s.id).finishedAt ?? 0) > (this.state(best.id).finishedAt ?? 0) ? s : best));
     const start = this.turn++ % open.length;
@@ -298,6 +324,7 @@ export class ModalPool {
         }
       } finally {
         s.running -= 1; s.finishedAt = this.now();
+        this.recent.set(current.id, [...(this.recent.get(current.id) ?? []), { at: this.now(), usd: (this.now() - started) / 1000 * MODAL_USD_PER_SECOND }]);
         if (hooks.meter && appId) await this.meter(current, appId, (this.now() - started) / 1000, hooks.meter, billed).catch(() => undefined);
       }
       if (wait) {
@@ -318,6 +345,8 @@ export class ModalPool {
       const models = a.models ?? 'missing';
       list.push({ id: a.id, name: a.name, server: false, token: maskToken(a.tokenId), enabled: a.enabled !== false, models, ...(a.modelsDetail ? { modelsDetail: a.modelsDetail } : {}), usable: a.enabled !== false && models === 'ready', ...liveOf(a.id) });
     }
+    const turn = this.turnOf(list.filter((a) => a.usable && !a.restingUntil));
+    if (turn) turn.untilUsd = (Math.floor(this.usedUsd(turn.id)! / ROUND_USD) + 1) * ROUND_USD;
     return { accounts: list, serverLogin: login };
   }
 

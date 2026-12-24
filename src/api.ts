@@ -375,6 +375,7 @@ export type KeyCheck = { ok: boolean; detail: string };
 export type ModalAccount = {
   id: string; name: string; server: boolean; token: string; enabled: boolean; models: 'missing' | 'preparing' | 'ready' | 'failed'; modelsDetail?: string;
   usable: boolean; running: number; restingUntil?: number; restReason?: string; lastUsedAt?: number; clips: number; failures: number;
+  /** This account's turn: clips go here until its bill reaches this. */ untilUsd?: number;
 };
 export type ModalAccounts = { accounts: ModalAccount[]; serverLogin: string };
 export type ModalSpend = { id: string; name: string; meteredUsd?: number; billedUsd?: number; creditsUsd?: number; error?: string };

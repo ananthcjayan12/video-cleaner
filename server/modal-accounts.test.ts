@@ -11,7 +11,8 @@ const account = (id: string, extra: Partial<ModalAccountRecord> = {}): ModalAcco
 function pool(accounts: ModalAccountRecord[], options: { login?: string; now?: () => number; waits?: number[] } = {}) {
   const state = { accounts, serverOff: false };
   const p = new ModalPool({ load: () => state, save: async (a, off) => { state.accounts = a; state.serverOff = off; } },
-    { serverLogin: async () => options.login ?? '', now: options.now, sleep: async (ms) => { options.waits?.push(ms); } });
+    { serverLogin: async () => options.login ?? '', now: options.now, sleep: async (ms) => { options.waits?.push(ms); },
+      modalCli: async () => { throw new Error('no bill'); } });
   return { p, state };
 }
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((r) => { resolve = r; }); return { promise, resolve }; };
@@ -138,7 +139,7 @@ test('each face clip lands on its reel with the account that paid, then the bill
   const asked: string[] = [];
   const p = new ModalPool({ load: () => state, save: async () => undefined }, {
     serverLogin: async () => 'owner', now: () => now, pendingFile,
-    modalCli: async (args, env) => { asked.push(args.join(' ')); return JSON.stringify(bills[env.MODAL_TOKEN_ID ?? 'server'] ?? []); },
+    modalCli: async (args, env) => { if (args[1] === 'summary') throw new Error('no bill'); asked.push(args.join(' ')); return JSON.stringify(bills[env.MODAL_TOKEN_ID ?? 'server'] ?? []); },
   });
   await runWithUsage({ file, task: 'hybrid-make' }, async () => {
     let n = 0;
@@ -207,4 +208,43 @@ test('busy vs limit: slowing down is not running out of money', () => {
   assert.ok(isModalBusyError('429 Too Many Requests'));
   assert.ok(!isModalBusyError('Workspace spend limit reached for this billing cycle'));
   assert.ok(!isModalBusyError('RESOURCE_EXHAUSTED: out of credits'));
+});
+
+function billed(accounts: ModalAccountRecord[], bills: Record<string, number>) {
+  const clock = { now: 1000, down: false };
+  const state = { accounts, serverOff: false };
+  const p = new ModalPool({ load: () => state, save: async (a) => { state.accounts = a; } }, { serverLogin: async () => 'owner', now: () => clock.now,
+    modalCli: async (_args, env) => { if (clock.down) throw new Error('offline'); return JSON.stringify({ metered_cost: String(bills[state.accounts.find((a) => a.tokenId === env.MODAL_TOKEN_ID)?.id ?? 'server'] ?? 0) }); } });
+  /** One clip after the bills are read again. */
+  const next = async () => { clock.now += 11 * 60_000; return p.run(async (slot) => slot.id); };
+  return { p, state, clock, next };
+}
+
+test('rounds of $30: one account at a time, then the next, then a second round; a new account joins', async () => {
+  const bills: Record<string, number> = { server: 36.8, jithu: 48.9, pooja: 0 };
+  const { p, state, clock, next } = billed([account('jithu'), account('pooja')], bills);
+  // Several at the same time too: nothing spreads.
+  assert.deepEqual(await Promise.all([1, 2, 3].map(() => p.run(async (slot) => { await new Promise((r) => setImmediate(r)); return slot.id; }))), ['pooja', 'pooja', 'pooja']);
+  assert.equal((await p.view()).accounts.find((v) => v.id === 'pooja')?.untilUsd, 30);
+  bills.pooja = 29.5; assert.equal(await next(), 'pooja');
+  bills.pooja = 30.1; assert.equal(await next(), 'jithu'); // round 2: the one furthest along is finished first
+  assert.equal((await p.view()).accounts.find((v) => v.id === 'jithu')?.untilUsd, 60);
+  bills.jithu = 60.2; assert.equal(await next(), 'server');
+  state.accounts = [...state.accounts, account('new')]; assert.equal(await next(), 'new');
+  clock.down = true; assert.equal(await next(), 'new'); // the last bills read still count
+  clock.down = false; for (const id of Object.keys(bills)) bills[id] = 0; // a new month
+  const first = await next(); bills[first] = 5; assert.equal(await next(), first);
+  bills[first] = 31; assert.notEqual(await next(), first);
+});
+
+test('rounds of $30: clips the bill does not show yet count too', async () => {
+  const { p, clock } = billed([account('pooja')], { server: 36, pooja: 29.5 });
+  assert.equal(await p.run(async (slot) => { clock.now += 3600_000; return slot.id; }), 'pooja');
+  assert.equal(await p.run(async (slot) => slot.id), 'server');
+});
+
+test('rounds of $30: a limit still moves the clip on, so the reel keeps its face', async () => {
+  const { p } = billed([account('pooja')], { server: 36, pooja: 5 });
+  assert.equal(await p.run(async (slot) => { if (slot.id === 'pooja') throw new Error('Workspace is out of credits'); return slot.id; }), 'server');
+  assert.equal(await p.run(async (slot) => slot.id), 'server'); // while it rests
 });

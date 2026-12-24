@@ -654,7 +654,7 @@ function EnginesPage({ data, status, onStatus, act }: { data: ConsoleData; statu
     </>
   );
 }
-/** Modal accounts that share the AI-face renders: clips spread over every ready account, a limit moves a clip on. */
+/** Modal accounts that share the AI-face renders: they take turns of $30 each, a limit moves a clip on. */
 function ModalAccountsCard({ act }: { act: (work: () => Promise<string>) => Promise<void> }) {
   const [data, setData] = useState<ModalAccounts | null>(null); const [err, setErr] = useState('');
   const [spend, setSpend] = useState<ModalSpend[] | null>(null); const [spendBusy, setSpendBusy] = useState(false);
@@ -677,13 +677,13 @@ function ModalAccountsCard({ act }: { act: (work: () => Promise<string>) => Prom
   const sub = { display: 'block' } as const;
   return (
     <section className="oc-card">
-      <div className="oc-card-head"><h2>🎭 Modal accounts <small className="oc-muted">AI face renders</small></h2><small className="oc-muted">{data ? `${ready} ready · face clips are shared between them` : ''}</small></div>
-      <p className="oc-muted">Each face clip goes to the account with the fewest clips running. If an account hits a limit (credits, spend limit, a revoked token) the clip moves to the next one and that account rests for 30 minutes. A new account downloads the face models (~35 GB) once before it is used. Turn an account Off to stop using it: every clip then goes to the accounts that are On.</p>
+      <div className="oc-card-head"><h2>🎭 Modal accounts <small className="oc-muted">AI face renders</small></h2><small className="oc-muted">{data ? `${ready} ready · used in turns, $30 each` : ''}</small></div>
+      <p className="oc-muted">Accounts take turns: one makes every face clip until it has used $30 this month, then the next one does. When all have used $30, a second round of $30 each starts. A new account joins the turns by itself. If an account hits a limit (credits, spend limit, a revoked token) the clip moves to the next one and that account rests for 30 minutes. A new account downloads the face models (~35 GB) once before it is used. Turn an account Off to stop using it: every clip then goes to the accounts that are On.</p>
       {err && <p className="oc-muted">{err}</p>}
       {data && data.accounts.length > 0 && <table className="oc-table">
         <thead><tr><th>Account</th><th>Token</th><th>Models</th><th>Now</th><th className="num">This month on Modal</th><th>Use</th><th /></tr></thead>
         <tbody>{data.accounts.map((a) => <tr key={a.id}>
-          <td>{a.name}</td>
+          <td>{a.name}{a.untilUsd ? <small className="oc-muted" style={sub}>{`Its turn now, until $${a.untilUsd}`}</small> : null}</td>
           <td><code>{a.token}</code></td>
           <td><span className={`oc-status ${a.models === 'ready' ? 'good' : a.models === 'failed' ? 'warn' : 'muted'}`} title={a.modelsDetail}>{modelsLabel(a.models)}</span>{a.models !== 'ready' && a.modelsDetail && <small className="oc-muted" style={sub}>{a.modelsDetail}</small>}</td>
           <td>{!a.enabled ? <span className="oc-status muted">Off · not used</span> : a.restingUntil ? <span className="oc-status warn" title={a.restReason}>Resting · hit a limit</span> : a.running ? `${a.running} rendering` : 'idle'}<small className="oc-muted" style={sub}>{a.clips} clip{a.clips === 1 ? '' : 's'} since restart{a.failures ? ` · ${a.failures} failed` : ''}</small></td>
