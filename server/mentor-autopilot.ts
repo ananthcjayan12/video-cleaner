@@ -63,6 +63,8 @@ export type AutopilotRecord = {
   night?: boolean;
   /** Its reel stopped at Claude's usage limit: it carries on by itself at `until` (limitWait); `tries` = waits so far. */
   limit?: { until: string; tries: number };
+  /** PostPilot was down at the slot: when the sending is tried again (`at`), and how many of these tries were used. */
+  resend?: { at?: string; tries: number };
   /** The owner was told, 2 hours before the slot, that this reel is not ready. */
   lateToldAt?: string;
   /** The reel it had before it was made again: put back if making it again fails, so the slot is never lost. */

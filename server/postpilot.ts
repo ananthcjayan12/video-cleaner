@@ -23,6 +23,8 @@ export type InstagramPost = {
   /** Instagram's id of the published reel (matches PostPilot's Instagram stats). */
   mediaId?: string;
   videoMediaId?: string; coverMediaId?: string; updatedAt: string;
+  /** It failed because PostPilot was down or the app restarted, not because the reel was refused: sending it again can work. */
+  again?: boolean;
 };
 /** Who can watch a YouTube video. */
 export type YouTubePrivacy = 'public' | 'unlisted' | 'private';
@@ -162,30 +164,74 @@ export function postView(post: PostPilotPost, previous: InstagramPost): Instagra
   const error = status === 'failed' || status === 'partial'
     ? (target === 'review' ? 'Instagram did not confirm the post. Check the Instagram account before trying again.' : result?.error || post.lastError || 'Instagram did not accept the reel.')
     : undefined;
-  return { ...previous, postId: post.id, status, scheduledFor: post.scheduledFor ?? (status === 'scheduled' ? previous.scheduledFor : undefined), url: result?.url ?? previous.url, mediaId: result?.id ?? previous.mediaId, error, updatedAt: new Date().toISOString() };
+  return { ...previous, postId: post.id, status, scheduledFor: post.scheduledFor ?? (status === 'scheduled' ? previous.scheduledFor : undefined), url: result?.url ?? previous.url, mediaId: result?.id ?? previous.mediaId, error, again: undefined, updatedAt: new Date().toISOString() };
 }
 
 const MIME: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 
-export class PostPilotClient {
-  constructor(private config: PostPilotConfig, private fetchImpl: typeof fetch = fetch) {}
+/**
+ * Trying again when PostPilot is down (owner, 2026-12-24: one "Unexpected server error" at 9:00 lost Jithu's slot).
+ * Only for errors that say nothing about the reel: no answer, 408, 429 and 5xx. A refusal (400, 401, 409…) is final.
+ */
+export class PostPilotDown extends Error {}
+export const canSendAgain = (error: unknown) => error instanceof PostPilotDown;
+const isDownStatus = (status: number) => status === 408 || status === 429 || status >= 500;
+/** The wait before try n + 1 (0-based): 5 s, 10 s, 20 s… doubling, at most 5 minutes. */
+export const sendRetryWait = (n: number) => Math.min(5_000 * 2 ** n, 300_000);
+/** All waits of one sending together (about 10 minutes); after that the autopilot tries the whole sending again later. */
+export const SEND_RETRY_BUDGET = 640_000;
+/** The autopilot's own tries after that: 10, 20, 40, 80 and 160 minutes later; then the reel is told as failed. */
+export const RESEND_TRIES = 5;
+export const resendAt = (tries: number, now: Date): Date | null => (tries >= RESEND_TRIES ? null : new Date(now.getTime() + 10 * 60_000 * 2 ** tries));
+export type SendRetry = { log?: (line: string) => void; sleep?: (ms: number) => Promise<unknown>; budget?: number };
 
-  private async request<T>(route: string, init: RequestInit = {}): Promise<T> {
-    const response = await this.fetchImpl(`${this.config.url}${route}`, {
+export class PostPilotClient {
+  private waited = 0;
+  constructor(private config: PostPilotConfig, private fetchImpl: typeof fetch = fetch, private retry?: SendRetry) {}
+
+  /** A client for sending one reel in the background: it waits and tries again while PostPilot is down. */
+  patient(retry: SendRetry = {}) { return new PostPilotClient(this.config, this.fetchImpl, retry); }
+
+  /** Wait before the next try, or give the error back when this client does not wait or has waited long enough. */
+  private async pause(n: number, error: unknown) {
+    const wait = sendRetryWait(n);
+    if (!this.retry || !canSendAgain(error) || this.waited + wait > (this.retry.budget ?? SEND_RETRY_BUDGET)) throw error;
+    this.waited += wait;
+    this.retry.log?.(`${(error as Error).message} Trying again in ${Math.round(wait / 1000)} s.`);
+    await (this.retry.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms))))(wait);
+  }
+  private async repeat<T>(work: () => Promise<T>): Promise<T> {
+    for (let n = 0; ; n += 1) { try { return await work(); } catch (error) { await this.pause(n, error); } }
+  }
+  /** fetch, with "no answer" told apart from a refusal. */
+  private async reach(url: string, init: RequestInit, what: string) {
+    try { return await this.fetchImpl(url, init); }
+    catch (error) { throw new PostPilotDown(`${what}: no answer (${error instanceof Error ? error.message : String(error)}).`); }
+  }
+
+  /** Safe to repeat: reading, saving a draft, moving a post, uploading (PostPilot keeps one result for each). */
+  private request<T>(route: string, init: RequestInit = {}): Promise<T> { return this.repeat(() => this.once<T>(route, init)); }
+  private async once<T>(route: string, init: RequestInit = {}): Promise<T> {
+    const response = await this.reach(`${this.config.url}${route}`, {
       ...init, headers: { Authorization: `Bearer ${this.config.apiKey}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers ?? {}) },
       signal: init.signal ?? AbortSignal.timeout(60_000),
-    });
+    }, 'PostPilot');
     const body = await response.json().catch(() => ({})) as { error?: string };
     if (!response.ok) {
       if (response.status === 401) throw new Error('PostPilot did not accept the API key. Make a new key in PostPilot → Settings → External API access.');
-      throw new Error(`PostPilot: ${body.error || `request failed (${response.status})`}`);
+      const message = `PostPilot: ${body.error || `request failed (${response.status})`}`;
+      throw isDownStatus(response.status) ? new PostPilotDown(message) : new Error(message);
     }
     return body as T;
   }
 
   channels() { return this.request<{ instagram: Array<{ accountId: string; username?: string; displayName: string; isDefault: boolean }>; youtube?: Array<{ channelId: string; title: string; handle?: string; isDefault: boolean }>; youtubeQuota?: YouTubeQuota }>('/api/channels'); }
   getPost(id: string) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}`); }
-  createPost(input: PostInput | YouTubePostInput) { return this.request<PostPilotPost>('/api/posts', { method: 'POST', body: JSON.stringify(input) }); }
+  /** Only a draft is created again after an error: a spare draft is never posted, a second scheduled post would be. */
+  createPost(input: PostInput | YouTubePostInput) {
+    const init = { method: 'POST', body: JSON.stringify(input) };
+    return input.action === 'draft' ? this.request<PostPilotPost>('/api/posts', init) : this.once<PostPilotPost>('/api/posts', init);
+  }
   /** One-time link (30 min) that runs Google sign-in and adds the YouTube channel, then returns to returnTo. */
   async connectYouTubeLink(returnTo: string) { return (await this.request<{ url: string }>('/api/connect/youtube', { method: 'POST', body: JSON.stringify({ returnTo }) })).url; }
   youtubeQuota() { return this.request<YouTubeQuota>('/api/youtube/quota'); }
@@ -194,7 +240,18 @@ export class PostPilotClient {
   updatePost(id: string, input: PostInput | YouTubePostInput) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }); }
   /** One-time link (30 min) that runs Instagram Login and adds the account as a channel, then returns to returnTo. */
   async connectInstagramLink(returnTo: string) { return (await this.request<{ url: string }>('/api/connect/instagram', { method: 'POST', body: JSON.stringify({ returnTo }) })).url; }
-  publish(id: string) { return this.request<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}/publish`, { method: 'POST' }); }
+  /** Start posting. After an error the post is read first: it is only asked again while it is still a draft, so a lost
+   *  answer never posts a reel twice (PostPilot also ignores a second "publish" of a post that is going out). */
+  async publish(id: string) {
+    for (let n = 0; ; n += 1) {
+      try { return await this.once<PostPilotPost>(`/api/posts/${encodeURIComponent(id)}/publish`, { method: 'POST' }); }
+      catch (error) {
+        await this.pause(n, error);
+        const now = await this.getPost(id);
+        if (now.status !== 'draft') return now;
+      }
+    }
+  }
 
   /** Multipart upload (PostPilot hands out signed part URLs); returns the PostPilot media id. */
   async uploadFile(file: string, onProgress?: (fraction: number) => void) {
@@ -208,11 +265,14 @@ export class PostPilotClient {
       for (let partNumber = 1; partNumber <= upload.parts; partNumber += 1) {
         const start = (partNumber - 1) * upload.partSize; const length = Math.min(upload.partSize, size - start);
         const bytes = Buffer.alloc(length); await handle.read(bytes, 0, length, start);
-        const target = await this.request<{ url: string; local?: boolean }>(`/api/media/uploads/${upload.id}/parts`, { method: 'POST', body: JSON.stringify({ partNumber }) });
         // R2 signed URLs must not get the PostPilot key; the local-development adapter needs it.
-        // Local development hands out a path on PostPilot itself; R2 hands out a full signed URL.
-        const response = await this.fetchImpl(new URL(target.url, this.config.url).toString(), { method: 'PUT', body: bytes, headers: target.local ? { Authorization: `Bearer ${this.config.apiKey}` } : {}, signal: AbortSignal.timeout(300_000) });
-        if (!response.ok) throw new Error(`PostPilot upload part ${partNumber} failed (${response.status})`);
+        // Local development hands out a path on PostPilot itself; R2 hands out a full signed URL (a new one for each try).
+        const { target, response } = await this.repeat(async () => {
+          const target = await this.once<{ url: string; local?: boolean }>(`/api/media/uploads/${upload.id}/parts`, { method: 'POST', body: JSON.stringify({ partNumber }) });
+          const response = await this.reach(new URL(target.url, this.config.url).toString(), { method: 'PUT', body: bytes, headers: target.local ? { Authorization: `Bearer ${this.config.apiKey}` } : {}, signal: AbortSignal.timeout(300_000) }, `PostPilot upload part ${partNumber}`);
+          if (!response.ok) { const message = `PostPilot upload part ${partNumber} failed (${response.status})`; throw isDownStatus(response.status) ? new PostPilotDown(message) : new Error(message); }
+          return { target, response };
+        });
         const etag = (target.local ? ((await response.json().catch(() => ({}))) as { etag?: string }).etag : response.headers.get('etag'))?.replace(/"/g, '');
         if (!etag) throw new Error(`PostPilot upload part ${partNumber} returned no ETag`);
         parts.push({ partNumber, etag }); onProgress?.(partNumber / upload.parts);
@@ -220,7 +280,7 @@ export class PostPilotClient {
       const asset = await this.request<{ id: string }>(`/api/media/uploads/${upload.id}/complete`, { method: 'POST', body: JSON.stringify({ parts }) });
       return asset.id;
     } catch (error) {
-      await this.request(`/api/media/uploads/${upload.id}/abort`, { method: 'POST' }).catch(() => undefined);
+      await this.once(`/api/media/uploads/${upload.id}/abort`, { method: 'POST' }).catch(() => undefined);
       throw error;
     } finally { await handle.close(); }
   }

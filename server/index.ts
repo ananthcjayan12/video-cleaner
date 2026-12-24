@@ -126,7 +126,7 @@ const SPLIT_BOX = { x: 40, y: 942, w: 1000, h: 828 };
 import { NICHE_PACKS, nichePack, packLook, packPreview, packWriterNotes } from './niche-packs.js';
 import { isExpertNiche, nicheValue, weeklyIdeas, IDEAS, NICHES } from './ideas.js';
 import { addSubscriber, loadSubscribers, notify, notifyShare, removeSubscriber, vapidKeys } from './push.js';
-import { confirmAiLabel, confirmTrial, hashtagLine, reelMadeWithAi, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats, type InstagramTrial } from './postpilot.js';
+import { confirmAiLabel, confirmTrial, hashtagLine, reelMadeWithAi, instagramTrialValue, normalizeInstagramHandle, postPilotOrigin, PostPilotClient, postView, reelTitle, scheduleTimeValue, youtubeDescription, youtubePostView, youtubePrivacyValue, youtubeTitle, type InstagramPost, type InstagramStats, type PostInput, type YouTubePost, type YouTubePostInput, type YouTubeQuota, type YouTubeStats, type InstagramTrial, canSendAgain, resendAt, RESEND_TRIES, type PostPilotPost } from './postpilot.js';
 import { socialDashboard } from './social-dashboard.js';
 import { currentProfile, moveUsage, readUsage, recordUsage, runWithUsage, sidecarUsageFile, summarizeUsage, usageContext, usageFile, withTask, type EngineProfile } from './usage.js';
 import { buildGuide, contentFile, createGuide, guideDir, listGuides, loadGuide, markInterruptedGuides, pageFile, pdfFile, publishGuide, runGuideSession, saveGuide, SITE_URL as GUIDE_SITE_URL, type Guide } from './free-guides.js';
@@ -2570,11 +2570,19 @@ async function setInstagramPost(project: Project, post: InstagramPost) {
   // a mentor reel the autopilot posted says so itself ("Posted as a trial reel" / "Your reel is on Instagram"): one push, not two
   if (post.status === 'published' && !wasPublished && !(await anyAutopilotRecordFor(project))) void notify(projectWorkspaceId(project), { title: 'Your reel is on Instagram', body: `${project.name} was posted to @${post.account}.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `instagram-${project.id}` });
 }
+/** PostPilot has this post going out, out, or booked for the time we asked. */
+const wentOut = (remote: PostPilotPost, post: InstagramPost) => ['publishing', 'published', 'partial'].includes(remote.status)
+  || (remote.status === 'scheduled' && Boolean(post.scheduledFor) && Date.parse(remote.scheduledFor ?? '') === Date.parse(post.scheduledFor!));
 /** Ask PostPilot how the post is doing (skipped when nothing can change). */
 async function refreshInstagramPost(project: Project) {
   const current = project.instagramPost;
   if (current?.status === 'uploading' && !instagramUploads.has(project.id)) { // the app restarted while sending
-    await setInstagramPost(project, { ...current, status: 'failed', error: 'Sending was interrupted. Try again.', updatedAt: new Date().toISOString() });
+    await setInstagramPost(project, { ...current, status: 'failed', error: 'Sending was interrupted. Try again.', again: true, updatedAt: new Date().toISOString() });
+  }
+  const interrupted = project.instagramPost;
+  if (interrupted?.status === 'failed' && interrupted.again && interrupted.postId) { // the answer was lost: did it go out after all?
+    const remote = await postPilot().then((client) => client.getPost(interrupted.postId!)).catch(() => undefined);
+    if (remote && wentOut(remote, interrupted)) await setInstagramPost(project, postView(remote, interrupted));
     return project.instagramPost;
   }
   if (!current?.postId || !['scheduled', 'publishing'].includes(current.status)) return current;
@@ -2662,7 +2670,7 @@ async function aiLabelDefault(project: Project, job?: AutoJob | null) {
 async function sendToInstagram(project: Project, options: { now: boolean; scheduledFor?: string; trial?: InstagramTrial; ai?: boolean; admin: boolean }) {
   const workspace = await workspaceFor(projectWorkspaceId(project));
   if (!workspace.instagram) throw refuse(options.admin ? `Set the Instagram handle for ${workspace.name} in Accounts first.` : 'Your Instagram account is not linked yet. Ask us to link it.');
-  const client = await postPilot();
+  const client = (await postPilot()).patient({ log: (line) => console.warn(`[instagram] ${project.id} (${workspace.instagram}): ${line}`) });
   const { now, trial } = options; const scheduledFor = now ? undefined : options.scheduledFor;
   if (instagramUploads.has(project.id)) throw refuse('The reel is still being sent. Wait a moment.');
   const previous = await refreshInstagramPost(project);
@@ -2672,8 +2680,8 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
   if (clipRuns.has(project.id)) throw refuse('Your edit is still being saved. Post it in a minute or two.');
   if (!await finishedReelHere(project, job.outputPath)) throw refuse('The finished video file is missing. Make the reel again.');
   const ai = options.ai ?? previous?.ai ?? await aiLabelDefault(project, job);
-  const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
-  const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, trial, ai, error: undefined, url: undefined, updatedAt: new Date().toISOString() };
+  const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && (['draft', 'scheduled', 'cancelled'].includes(previous.status) || (previous.status === 'failed' && previous.again)) ? previous : undefined;
+  const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, trial, ai, error: undefined, again: undefined, url: undefined, updatedAt: new Date().toISOString() };
   instagramUploads.add(project.id); await setInstagramPost(project, post);
   // The upload can take minutes, so it runs after the reply; the phone polls GET .../instagram.
   void (async () => {
@@ -2683,21 +2691,22 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
       // The pose thumbnail when the reel has one (Ananthu, Jithu, Pooja), else the package's cover.
       const cover = await reelCoverFile(project);
       const coverMediaId = post.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
-      Object.assign(post, { videoMediaId, coverMediaId });
+      Object.assign(post, { videoMediaId, coverMediaId }); await setInstagramPost(project, { ...post });
       const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null, aiGenerated: ai };
-      // Draft first, then publish once: a timeout can never make two posts. A trial reel or an AI-labelled reel is always
-      // saved as a draft first and checked, so it is only scheduled or published once PostPilot has kept the choice.
-      const careful = Boolean(trial || ai);
-      const first: PostInput = careful ? { ...input, action: 'draft', scheduledFor: undefined } : input;
+      // Always a draft first, then scheduled or published once: a lost answer can never make two posts. A trial reel or
+      // an AI-labelled reel is only scheduled or published once PostPilot has kept the choice.
+      const first: PostInput = { ...input, action: 'draft', scheduledFor: undefined };
       let remote = post.postId ? await client.updatePost(post.postId, first) : await client.createPost(first);
-      post.postId = remote.id;
+      post.postId = remote.id; await setInstagramPost(project, { ...post }); // kept, so an interrupted sending can be checked
       confirmTrial(remote, trial); confirmAiLabel(remote, ai);
-      if (careful && !now) { remote = await client.updatePost(remote.id, input); confirmTrial(remote, trial); confirmAiLabel(remote, ai); }
+      if (!now) { remote = await client.updatePost(remote.id, input); confirmTrial(remote, trial); confirmAiLabel(remote, ai); }
       if (now) remote = await client.publish(remote.id);
       instagramUploads.delete(project.id); await setInstagramPost(project, postView(remote, post));
     } catch (error) {
+      const remote = post.postId ? await client.getPost(post.postId).catch(() => undefined) : undefined;
       instagramUploads.delete(project.id);
-      await setInstagramPost(project, { ...post, status: 'failed', error: error instanceof Error ? error.message : String(error), updatedAt: new Date().toISOString() }).catch(() => undefined);
+      if (remote && wentOut(remote, post)) return void await setInstagramPost(project, postView(remote, post)).catch(() => undefined);
+      await setInstagramPost(project, { ...post, status: 'failed', error: error instanceof Error ? error.message : String(error), again: canSendAgain(error) || undefined, updatedAt: new Date().toISOString() }).catch(() => undefined);
     }
   })();
   return { channel: account, post };
@@ -2773,7 +2782,7 @@ app.post('/api/projects/:id/youtube', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project));
   const channel = workspace.youtube;
   if (!channel) return void res.status(409).json({ error: 'Connect the YouTube channel first.' });
-  const client = await postPilot();
+  const client = (await postPilot()).patient({ log: (line) => console.warn(`[youtube] ${project.id}: ${line}`) });
   const now = req.body?.now === true; const scheduledFor = now ? undefined : scheduleTimeValue(req.body?.when);
   if (youtubeUploads.has(project.id)) return void res.status(409).json({ error: 'The Short is still being sent. Wait a moment.' });
   const previous = await refreshYouTubePost(project);
@@ -2792,7 +2801,12 @@ app.post('/api/projects/:id/youtube', route(async (req, res) => {
       const input = (mediaId: string): YouTubePostInput => ({ title: post.title, caption: youtubeDescription(job.package?.caption, job.package?.hashtags), hashtags: '', mediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: channel.channelId, youtubeFormat: 'short', videoMetadata, youtubePrivacy: post.privacy, action: now ? 'draft' : 'schedule', scheduledFor });
       // The video already sent for Instagram is used again (the same PostPilot workspace); a fresh upload if it is gone.
       let mediaId = post.videoMediaId ?? project.instagramPost?.videoMediaId ?? await client.uploadFile(job.outputPath!);
-      const save = (id: string) => post.postId ? client.updatePost(post.postId, input(id)) : client.createPost(input(id));
+      // A new Short is saved as a draft first (safe to repeat), then scheduled once.
+      const save = async (id: string) => {
+        if (post.postId) return client.updatePost(post.postId, input(id));
+        const draft = await client.createPost({ ...input(id), action: 'draft', scheduledFor: undefined }); post.postId = draft.id;
+        return now ? draft : client.updatePost(draft.id, input(id));
+      };
       let remote = await save(mediaId).catch(async (error) => {
         if (!/media/i.test(error instanceof Error ? error.message : String(error)) || mediaId === post.videoMediaId) throw error;
         mediaId = await client.uploadFile(job.outputPath!); return save(mediaId);
@@ -2987,7 +3001,8 @@ function busyWork() {
   let steps = 0;
   for (const job of autoJobs.values()) if (job.state === 'running' && job.stages.some((item) => item.state === 'running' && item.id !== 'review')) steps += 1;
   const cpu = governor.snapshot(); const exports = [...exportJobs.values()].filter((job) => job.state === 'running').length;
-  return { steps, heavy: cpu.running.length + cpu.waiting.length, exports, renders: renderPool.busyCount(), total: steps + cpu.running.length + cpu.waiting.length + exports + renderPool.busyCount() };
+  const posting = instagramUploads.size + youtubeUploads.size; // an update never cuts off a reel being sent
+  return { steps, heavy: cpu.running.length + cpu.waiting.length, exports, renders: renderPool.busyCount(), posting, total: steps + cpu.running.length + cpu.waiting.length + exports + renderPool.busyCount() + posting };
 }
 /** Music bed + sound effects on a finished auto reel and its phone preview (sound only; the picture is copied). */
 type AutoStageRunner = <T>(id: AutoStageId, work: (note: (detail: string) => void) => Promise<T>, restore?: () => Promise<T>) => Promise<T | undefined>;
@@ -5065,7 +5080,23 @@ async function autopilotFollow(record: AutopilotRecord) {
     void notify(record.account, post.trial
       ? { title: 'Posted as a trial reel', body: `${record.title}: non-followers see it first; Instagram shares it with your followers if it does well.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` }
       : { title: 'Your reel is on Instagram', body: `${record.title}: posted at its planned time.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` });
-  } else if (post?.status === 'failed') await fail(post.error || 'Instagram did not take it.');
+  } else if (post?.status === 'failed') {
+    // PostPilot was down for longer than one sending waits: the slot is not lost, the reel is sent again later.
+    const tries = record.resend?.tries ?? 0;
+    if (record.resend?.at) {
+      if (Date.now() < Date.parse(record.resend.at) || (await loadAutopilot(record.id))?.dropped) return;
+      if (!(await loadAutopost()).on) return void await saveAutopilot({ ...record, state: 'held', resend: undefined });
+      await saveAutopilot({ ...record, resend: { tries } });
+      try { await sendToInstagram(project, { now: true, trial: postsAsTrial(record), admin: true }); }
+      catch (error) { if ((await refreshInstagramPost(project))?.status === 'failed') await fail(error instanceof Error ? error.message : String(error)); }
+      return;
+    }
+    const at = post.again ? resendAt(tries, new Date()) : null;
+    if (!at) return fail(post.error || 'Instagram did not take it.');
+    await saveAutopilot({ ...record, resend: { at: at.toISOString(), tries: tries + 1 } });
+    if (!tries) void notify(record.account, { title: 'Your reel is delayed', body: `${record.title}: the posting service is not answering. It is sent again by itself at ${clockLabel(indiaSlot(at).time)}.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `autopilot-${record.id}` }, 'owner');
+    console.warn(`[autopilot] ${record.id} (${record.account}): PostPilot is down (${post.error}); sending again at ${at.toISOString()} (try ${tries + 1} of ${RESEND_TRIES})`);
+  }
 }
 // ---- Auto posting switch (owner, 2026-12-14, while Meta's Instagram publishing was failing): off = nothing is made or
 // posted by itself, and a planned reel that misses its time moves to the account's next posting slot, pushing the

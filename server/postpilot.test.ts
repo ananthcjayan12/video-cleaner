@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { confirmTrial, hashtagLine, normalizeInstagramHandle, PostPilotClient, postPilotOrigin, postView, reelTitle, scheduleTimeValue, type InstagramPost, confirmAiLabel, reelMadeWithAi } from './postpilot.js';
+import { confirmTrial, hashtagLine, normalizeInstagramHandle, PostPilotClient, postPilotOrigin, postView, reelTitle, scheduleTimeValue, type InstagramPost, confirmAiLabel, reelMadeWithAi, canSendAgain, resendAt, sendRetryWait, SEND_RETRY_BUDGET } from './postpilot.js';
 import { createWorkspace, memberRoute, updateWorkspace, type WorkspaceFile } from './workspaces.js';
 
 test('instagram handles come from @names and the profile links people share', () => {
@@ -136,4 +136,71 @@ test('an AI reel is never posted if PostPilot drops the AI label', () => {
   assert.throws(() => confirmAiLabel({ id: 'p', status: 'draft', aiGenerated: false }, true), /AI label/);
   confirmAiLabel({ id: 'p', status: 'draft', aiGenerated: true }, true);
   confirmAiLabel({ id: 'p', status: 'draft' }, false);
+});
+
+// ---- Sending again when PostPilot is down (owner, 2026-12-24)
+const answers = (list: Array<[number, unknown] | 'no answer'>) => {
+  const calls: string[] = []; const waits: number[] = [];
+  const fake = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    calls.push(`${init.method ?? 'GET'} ${new URL(String(input)).pathname}`); const next = list.shift();
+    if (!next) throw new Error('one call too many'); if (next === 'no answer') throw new TypeError('fetch failed');
+    return new Response(JSON.stringify(next[1]), { status: next[0], headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  const plain = new PostPilotClient({ url: 'https://pp.example', apiKey: 'ppk_test' }, fake);
+  return { calls, waits, plain, client: plain.patient({ sleep: async (ms) => { waits.push(ms); } }) };
+};
+const down: [number, unknown] = [500, { error: 'Unexpected server error.' }];
+
+test('the wait doubles each time, up to 5 minutes, about 10 minutes in all', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 9].map(sendRetryWait), [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000]);
+  assert.ok(SEND_RETRY_BUDGET >= 615_000 && SEND_RETRY_BUDGET < 915_000);
+  const now = new Date('2026-12-24T03:30:00Z');
+  assert.deepEqual([0, 1, 2, 3, 4].map((n) => (resendAt(n, now)!.getTime() - now.getTime()) / 60_000), [10, 20, 40, 80, 160]);
+  assert.equal(resendAt(5, now), null);
+});
+
+test('a sending tries again on a server error or no answer; an ordinary read does not wait', async () => {
+  const a = answers([down, 'no answer', [200, { id: 'p1', status: 'draft' }]]);
+  assert.equal((await a.client.getPost('p1')).status, 'draft'); assert.deepEqual(a.waits, [5_000, 10_000]);
+  const b = answers([down]);
+  await assert.rejects(b.plain.getPost('p1'), (error: Error) => canSendAgain(error) && error.message === 'PostPilot: Unexpected server error.');
+  assert.equal(b.calls.length, 1);
+});
+
+test('a refusal is final, and a long outage ends with an error that can be sent again', async () => {
+  const a = answers([[409, { error: 'Only draft or scheduled projects can be edited.' }]]);
+  await assert.rejects(a.client.getPost('p1'), (error: Error) => !canSendAgain(error)); assert.deepEqual(a.waits, []);
+  const b = answers(Array.from({ length: 30 }, () => down));
+  await assert.rejects(b.client.getPost('p1'), canSendAgain); assert.deepEqual(b.waits, [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000]);
+});
+
+test('publish is asked again only while the post is still a draft, so a lost answer never posts twice', async () => {
+  const lost = answers(['no answer', [200, { id: 'p1', status: 'publishing' }]]);
+  assert.equal((await lost.client.publish('p1')).status, 'publishing'); assert.deepEqual(lost.calls, ['POST /api/posts/p1/publish', 'GET /api/posts/p1']);
+  const never = answers([down, [200, { id: 'p1', status: 'draft' }], [200, { id: 'p1', status: 'publishing' }]]);
+  assert.equal((await never.client.publish('p1')).status, 'publishing'); assert.equal(never.calls.filter((c) => c.endsWith('/publish')).length, 2);
+});
+
+test('only a draft is created again after an error', async () => {
+  const input = { title: 'T', caption: '', hashtags: '', mediaId: 'm', thumbnailMediaId: null, platforms: ['instagram'] as ['instagram'], instagramAccount: 'a' };
+  const draft = answers([down, [201, { id: 'p1', status: 'draft' }]]);
+  assert.equal((await draft.client.createPost({ ...input, action: 'draft' })).id, 'p1'); assert.equal(draft.calls.length, 2);
+  const booked = answers([down]);
+  await assert.rejects(booked.client.createPost({ ...input, action: 'schedule', scheduledFor: '2026-12-25T07:30:00Z' })); assert.equal(booked.calls.length, 1);
+});
+
+test('an upload part that fails is sent again with a new address, and the reel is uploaded once', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pp-retry-')); const file = path.join(dir, 'reel.mp4'); await fs.writeFile(file, Buffer.alloc(5, 1));
+  let signed = 0; let starts = 0; const waits: number[] = [];
+  const fake = (async (input: string | URL | Request) => {
+    const url = String(input); const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    if (url.endsWith('/uploads')) return ++starts === 1 ? json({ error: 'Unexpected server error.' }, 500) : json({ id: 'up1', partSize: 10, parts: 1 }, 201);
+    if (url.endsWith('/parts')) return json({ url: `https://r2.example/try${++signed}` });
+    if (url === 'https://r2.example/try1') return new Response(null, { status: 503 });
+    if (url === 'https://r2.example/try2') return new Response(null, { status: 200, headers: { ETag: '"e"' } });
+    return url.endsWith('/complete') ? json({ id: 'media-1' }, 201) : json({ error: 'unexpected' }, 404);
+  }) as typeof fetch;
+  const client = new PostPilotClient({ url: 'https://pp.example', apiKey: 'k' }, fake).patient({ sleep: async (ms) => { waits.push(ms); } });
+  assert.equal(await client.uploadFile(file), 'media-1'); assert.deepEqual(waits, [5_000, 5_000]);
+  await fs.rm(dir, { recursive: true, force: true });
 });
