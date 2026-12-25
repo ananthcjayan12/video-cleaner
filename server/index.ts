@@ -6376,7 +6376,7 @@ async function clinicThumbPersona(project: Project): Promise<ThumbPersona | null
   const id = projectWorkspaceId(project); if (id === PERSONAL_WORKSPACE.id || OWN_THUMB_WORKSPACES[id]) return null;
   const doctors = await clinicDoctors(id); const doctor = doctors.length ? await readDoctor(project.workDir, doctors) : undefined;
   if (doctors.length && !doctor) return null;
-  return loadClinicPersona({ workspaceId: id, niche: (await workspaceFor(id)).niche, clinic: await loadClinic(id), doctor });
+  return loadClinicPersona({ workspaceId: id, niche: (await workspaceFor(id)).niche, clinic: await loadClinic(id), doctor, english: await englishAccount(project) });
 }
 async function thumbPersonaFor(project: Project): Promise<ThumbPersona | null> {
   if (projectWorkspaceId(project) === PERSONAL_WORKSPACE.id && await isHybridReel(project)) return JITHU;

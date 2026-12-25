@@ -121,6 +121,8 @@ export type ThumbPersona = {
   iconRule?: string;
   /** Who should stop on the thumbnail, for the reviewer's "why" (default: a Malayali business owner). */
   viewer?: string;
+  /** The account's reels are in English (studio scriptLanguage): headlines in English only, no Malayalam. */
+  english?: boolean;
 };
 
 /** Camera and framing for every Ananthu photo: the top of the picture stays clear for the headline. */
@@ -479,6 +481,11 @@ const followRequest = (notes: string | undefined, posePick: boolean) => (notes ?
  */
 export const MEANING_RULE = '- MEANING FIRST: someone who has not seen the reel must understand from the headline (with the label) alone the PROBLEM the reel solves: who loses what, or what goes wrong. Say the problem in plain words. Never a detail or twist from the middle of the story that only makes sense after watching. e.g. for a reel about losing the Instagram page when the staff member who ran it resigns: "OTP പോയത് / STAFF GMAIL-ൽ!" is a detail (abrupt); "STAFF പോയി, / PAGE-ഉം പോയി!" is the problem.';
 
+/** The same rule for an account whose viewers do not read Malayalam (GoAsian Wellness, owner 2026-12-25). */
+export const ENGLISH_MEANING_RULE = '- MEANING FIRST: someone who has not seen the reel must understand from the headline (with the label) alone the PROBLEM or the wrong belief the reel clears up. Say it in plain words. Never a detail or twist from the middle of the story that only makes sense after watching. e.g. for a reel about losing the Instagram page when the staff member who ran it resigns: "THE CODE WENT / TO HIS GMAIL" is a detail (abrupt); "STAFF LEFT. / SO DID OUR PAGE" is the problem.';
+const meaningRule = (persona: ThumbPersona) => (persona.english ? ENGLISH_MEANING_RULE : MEANING_RULE);
+const keyWord = (persona: ThumbPersona) => (persona.english ? 'the word that carries the point' : 'the Malayalam word');
+
 export function buildThumbWriterPrompt(script: string, duo: boolean, poses: JithuPose[], notes?: string, persona: ThumbPersona = JITHU, title?: string) {
   return [
     `Write the thumbnail headline for ${persona.about(duo)}. The thumbnail is ${persona.scene} with ${persona.size ?? 'a huge 2-line headline of only 2 to 4 words'} over the top.`,
@@ -489,10 +496,10 @@ export function buildThumbWriterPrompt(script: string, duo: boolean, poses: Jith
     `"""${script.slice(0, 5000)}"""`,
     '',
     persona.rules,
-    MEANING_RULE,
+    meaningRule(persona),
     '',
     'Return:',
-    '- options: 6 different headline options following the rules above. For each: lines (2 lines, top to bottom), highlight (the 1 or 2 words or numbers shown in electric blue, copied exactly from lines: usually the Malayalam word or the key number), why (the script phrase it comes from, in a few words), and:',
+    `- options: 6 different headline options following the rules above. For each: lines (2 lines, top to bottom), highlight (the 1 or 2 words or numbers shown in electric blue, copied exactly from lines: usually ${keyWord(persona)} or the key number), why (the script phrase it comes from, in a few words), and:`,
     badgeLine(persona),
     `- pose: the id of the photo of ${persona.name} that fits the topic best, one of:\n${poses.map((pose) => `  ${pose.id}: ${pose.label}`).join('\n')}`,
     persona.icons ? `- ${persona.iconRule ?? ICON_RULE}\n  (They go with your first option.)` : '',
@@ -502,7 +509,7 @@ export function buildThumbWriterPrompt(script: string, duo: boolean, poses: Jith
 
 export function buildThumbReviewPrompt(script: string, duo: boolean, candidates: HeadlineOption[], notes?: string, persona: ThumbPersona = JITHU, title?: string, icons?: ThumbIcon[]) {
   return [
-    `You are a senior Instagram editor from Kerala, a native Malayalam speaker who writes thumbnails for top Malayali creators. Review the headline options for the thumbnail of ${persona.about(duo)}.`,
+    `You are a senior Instagram editor ${persona.english ? 'who writes thumbnails for top English-language health creators' : 'from Kerala, a native Malayalam speaker who writes thumbnails for top Malayali creators'}. Review the headline options for the thumbnail of ${persona.about(duo)}.`,
     titleLine(title),
     '',
     ...ownerRequest(notes),
@@ -510,16 +517,16 @@ export function buildThumbReviewPrompt(script: string, duo: boolean, candidates:
     `"""${script.slice(0, 5000)}"""`,
     '',
     persona.rules,
-    MEANING_RULE,
+    meaningRule(persona),
     '',
     'The candidates:',
     ...candidates.map((option, i) => `${i + 1}. ${option.lines.join(' / ')}${option.badge ? `  [label: ${option.badge}]` : ''}`),
     '',
     ...(notes ? ["Throw out every option that does not follow the owner's request; if none is left, write new ones from the script that do."] : []),
     'Throw out any that only makes sense after watching the reel (a detail or twist instead of the problem); put first the one that makes the problem clearest in one second.',
-    'Read each one aloud in your head. Throw out any that a Malayali would not actually say, that sound bookish, formal, translated from English or AI-written, that have a spelling or grammar mistake, that are not clear in one second, or that the script does not back up.',
+    `Read each one aloud in your head. Throw out any that ${persona.english ? 'is not in English, that a person would not actually say, that sound bookish, formal' : 'a Malayali would not actually say, that sound bookish, formal, translated from English'} or AI-written, that have a spelling or grammar mistake, that are not clear in one second, or that the script does not back up.`,
     'Fix small things in the good ones (a more natural word, correct spelling, shorter). You may write a better one from the script if none is natural enough.',
-    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually the Malayalam word or the key number), why (in one short English sentence: why ${persona.viewer ?? (persona.id === 'jithu' ? 'a Malayali clinic owner' : persona.id === 'pooja' ? 'a Malayali patient or parent' : 'a Malayali business owner')} would stop on it), and:`,
+    `Return options: the best 3 (fewer only if the rest are bad), best first. For each: lines, highlight (1 or 2 words or numbers copied exactly from lines, usually ${keyWord(persona)} or the key number), why (in one short English sentence: why ${persona.viewer ?? (persona.id === 'jithu' ? 'a Malayali clinic owner' : persona.id === 'pooja' ? 'a Malayali patient or parent' : 'a Malayali business owner')} would stop on it), and:`,
     badgeLine(persona),
     persona.icons ? `And ${persona.iconRule ?? ICON_RULE}\n  They go with your FIRST option. The writer suggested: ${(icons ?? []).map((icon) => `"${icon.picture}" / "${icon.label}"`).join(' and ') || 'nothing'}. Keep them if they tell the story clearly, else write better ones.` : '',
     followRequest(notes, false),
@@ -592,12 +599,15 @@ export async function planStickThumbnail(options: { script: string; duo: boolean
   const all = options.poses ?? await availablePoses(personaPoseDir(persona), persona); if (!all.length) throw new Error(`${persona.name} has no thumbnail poses yet.`);
   // A request may name a photo used recently: then every photo is offered (the no-repeat rule must not block it).
   const poses = options.notes ? all : freshPoses(all, options.recent ?? []);
+  // An English account never gets a Malayalam headline, unless the owner's request for this thumbnail asks for one.
+  const readable = <T extends HeadlineOption>(list: T[]) => (persona.english && !/malayalam|[\u0D00-\u0D7F]/i.test(options.notes ?? '') ? list.filter((option) => !MALAYALAM.test([...option.lines, option.badge ?? ''].join(' '))) : list);
   const written = cleanThumbPlan(await generateStructuredText({ choice: options.writer, config: options.config, workDir: options.workDir, outputName: 'stick-thumb-write',
     prompt: buildThumbWriterPrompt(options.script, options.duo, poses, options.notes, persona, options.title), schema: thumbWriterSchema(persona) as unknown as Record<string, unknown> }), poses);
+  written.options = readable(written.options); if (!written.options.length) throw new Error('No English headline came back. Try again.');
   let reviewedIcons: ThumbIcon[] | undefined;
   const reviewed = await generateStructuredText({ choice: options.reviewer, config: options.config, workDir: options.workDir, outputName: 'stick-thumb-review',
     prompt: buildThumbReviewPrompt(options.script, options.duo, written.options, options.notes, persona, options.title, written.icons), schema: thumbReviewSchema(persona) as unknown as Record<string, unknown> })
-    .then((raw) => { reviewedIcons = cleanThumbIcons(raw); return cleanHeadlineOptions(raw, 3); }).catch((error) => { options.log?.(`review pass failed, using the writer's options: ${error instanceof Error ? error.message : String(error)}`); return [] as HeadlineOption[]; });
+    .then((raw) => { reviewedIcons = cleanThumbIcons(raw); return readable(cleanHeadlineOptions(raw, 3)); }).catch((error) => { options.log?.(`review pass failed, using the writer's options: ${error instanceof Error ? error.message : String(error)}`); return [] as HeadlineOption[]; });
   const icons = persona.icons ? (reviewed.length && reviewedIcons) || written.icons : undefined;
   return { pose: written.pose, options: reviewed.length ? reviewed : written.options.slice(0, 3), ...(icons ? { icons } : {}) };
 }

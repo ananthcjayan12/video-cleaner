@@ -21,18 +21,29 @@ const WORDS: Record<string, { english: string; malayalam: string; tags: string; 
   nutrition: { english: 'DIET, PROTEIN, SUGAR, WEIGHT, RICE, BREAKFAST, DOCTOR', malayalam: 'ഭക്ഷണം, ചോറ്, മധുരം, തടി, കുട്ടികൾ', tags: '"DIET TIP", "MYTH OR FACT"', objects: 'a plate of rice, a glass of juice, a weighing scale, a clock, a fruit bowl' },
 };
 
-export function clinicPersona(options: { workspaceId: string; niche?: string; clinic: ClinicInfo; doctor?: ClinicDoctor; poses: JithuPose[] }): ThumbPersona {
-  const { clinic, doctor } = options; const words = WORDS[options.niche ?? 'dental'] ?? WORDS.dental;
+/** Headline rules for a clinic whose reels are in English (owner, 2026-12-25, GoAsian Wellness: guests from abroad and North India). */
+const englishRules = (name: string) => [
+  'LANGUAGE: ENGLISH ONLY. The viewers do not read Malayalam: no Malayalam script, no Malayalam or Hindi words, no Manglish. Known treatment names stay as they are (PANCHAKARMA, SHIRODHARA, ABHYANGA). Written in ALL CAPS.',
+  'HOW THE HEADLINE MUST SOUND: like a friendly doctor talking to one guest, in short everyday English that people who speak English as a second language also understand at once. Never like a textbook, an advert or an AI-written title.',
+  '- INFORMATIVE + CURIOUS: from the thumbnail alone a viewer must know WHAT the reel is about (name the problem, the habit or the treatment) AND feel a gap only the reel fills: a question they have themselves, or a common belief that is wrong. e.g. "PANCHAKARMA / IS NOT A MASSAGE". Never a vague teaser like "THIS IS WHY".',
+  '- 3 to 6 words in total, on 2 lines. At most about 14 characters per line, so the letters stay big.',
+  `- Start from what ${name} actually says in the script: reuse or shorten that phrase. Do not invent a new slogan.`,
+  '- NEVER: colon formulas; idioms or slang a foreign guest may not know; rare or medical words without need; puns; emoji.',
+  '- Health rules: only what the script says; no promises or claims ("painless", "best", "guaranteed", "100%", "cure"), no prices or offers, no numbers the doctor did not say.',
+];
+
+export function clinicPersona(options: { workspaceId: string; niche?: string; clinic: ClinicInfo; doctor?: ClinicDoctor; poses: JithuPose[]; english?: boolean }): ThumbPersona {
+  const { clinic, doctor, english } = options; const words = WORDS[options.niche ?? 'dental'] ?? WORDS.dental;
   const full = doctor?.name || clinic.doctorName || clinic.clinicName || 'the doctor';
   const name = full.replace(/^(Dr\.?\s+\S+).*/i, '$1'); const place = [clinic.clinicName, clinic.place].filter(Boolean).join(', ') || 'a clinic in Kerala';
   const pronoun = doctor?.pronoun ?? clinic.pronoun; const their = pronoun === 'he' ? 'his' : pronoun === 'she' ? 'her' : 'their';
   return {
-    id: clinicPersonaId(options.workspaceId, doctor), name, poses: options.poses, hi: 'block', icons: true, viewer: 'a Malayali patient or parent',
+    id: clinicPersonaId(options.workspaceId, doctor), name, poses: options.poses, hi: 'block', icons: true, viewer: english ? 'a patient or guest who reads English' : 'a Malayali patient or parent', ...(english ? { english } : {}),
     identity: `The person facing the camera is ${full}, exactly as in the attached photo. Keep the face, hair, skin tone, clothes and expression exactly the same.`,
     light: 'SETTING AND LIGHT: the same place as in the attached photo.',
-    about: () => `this Instagram Reel. ${full} of ${place} explains ${doctor?.topics || clinic.about || 'health problems and treatments'} to ordinary Malayali families in simple spoken Malayalam`,
+    about: () => `this Instagram Reel. ${full} of ${place} explains ${doctor?.topics || clinic.about || 'health problems and treatments'} to ordinary ${english ? 'people in simple spoken English' : 'Malayali families in simple spoken Malayalam'}`,
     scene: `a photo of ${name} in ${their} clinic`,
-    rules: [
+    rules: (english ? englishRules(name) : [
       'HOW THE HEADLINE MUST SOUND: like a friendly Malayali doctor talking to ordinary families on camera, in the everyday Malayalam people in Kerala actually speak and type. Never like a translated, textbook or AI-written title.',
       `- English for the words Malayalis normally say in English: ${words.english}, numbers. Written in ALL CAPS.`,
       `- Malayalam script for the everyday spoken words that carry the feeling: ${words.malayalam}, and question tags such as ഉണ്ടോ?, ആണോ?, ഇല്ലേ?, എന്താ?, ചെയ്യല്ലേ, മതിയോ?, വേണ്ട, കാരണം.`,
@@ -41,7 +52,7 @@ export function clinicPersona(options: { workspaceId: string; niche?: string; cl
       `- Start from what ${name} actually says in the script: reuse or shorten that phrase. Do not invent a new slogan.`,
       '- NEVER: colon formulas; English questions translated word for word; formal or written Malayalam (ചെയ്യുക, താങ്കൾ, -ആകുന്നു); rare or literary words; puns; emoji.',
       '- Health rules: only what the script says; no promises or claims ("painless", "best", "guaranteed", "100%", "cure"), no prices or offers, no numbers the doctor did not say.',
-    ].join('\n'),
+    ]).join('\n'),
     size: 'a big 2-line headline of 3 to 6 words, with a small label above it',
     badgeRule: [
       'badge: the small label above the headline, ALL CAPS English, at most 22 characters.',
@@ -51,7 +62,7 @@ export function clinicPersona(options: { workspaceId: string; niche?: string; cl
     iconRule: [
       `icons: exactly 2 small pictures shown beside ${their} head (first = left, second = right), drawn as glossy 3D icons. Together with the headline they must tell the story in one glance:`,
       '- left: the symptom or what goes wrong. right: the cause or the hidden trap behind it (the fix only when the headline is about the fix).',
-      `- picture (English, under 25 words): ONE concrete everyday object a Kerala patient recognises instantly, plus at most one small sign that gives it its meaning (a red ✕ badge, a red question mark, a green tick, a small red alarm burst). e.g. ${words.objects}. No people, no faces, no blood, no text, no logos.`,
+      `- picture (English, under 25 words): ONE concrete everyday object ${english ? 'anyone, also a visitor from abroad,' : 'a Kerala patient'} recognises instantly, plus at most one small sign that gives it its meaning (a red ✕ badge, a red question mark, a green tick, a small red alarm burst). e.g. ${words.objects}. No people, no faces, no blood, no text, no logos.`,
       '- label: what the icon means in this story, 1 or 2 words in ALL CAPS English, at most 14 characters, not the headline\'s words.',
     ].join('\n'),
   };
@@ -61,7 +72,7 @@ export const cleanPoses = (raw: unknown): JithuPose[] => (Array.isArray(raw) ? r
   .slice(0, 24).map((pose) => ({ id: pose.id, label: pose.label.trim().slice(0, 160), pose: '' }));
 
 /** The clinic's (or this doctor's) thumbnail persona, or null while it has no photos. */
-export async function loadClinicPersona(options: { workspaceId: string; niche?: string; clinic: ClinicInfo; doctor?: ClinicDoctor }): Promise<ThumbPersona | null> {
+export async function loadClinicPersona(options: { workspaceId: string; niche?: string; clinic: ClinicInfo; doctor?: ClinicDoctor; english?: boolean }): Promise<ThumbPersona | null> {
   const dir = personaPoseDir({ id: clinicPersonaId(options.workspaceId, options.doctor) } as ThumbPersona);
   const listed = cleanPoses(await fs.readFile(path.join(dir, 'poses.json'), 'utf8').then((file) => (JSON.parse(file) as { poses?: unknown }).poses, () => null));
   const files = new Set(await fs.readdir(dir).catch(() => [] as string[]));
