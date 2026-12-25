@@ -147,7 +147,7 @@ import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedb
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
 import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage, captionsReady } from './auto-reel.js';
-import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, extractCandidateFrames, FRAME_COUNT, framePaths, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
+import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, englishOnly, extractCandidateFrames, FRAME_COUNT, framePaths, hasMalayalam, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
 import { buildCaptionPhrases, type CaptionWordIn } from './captions.js';
 import { buildCleanPrompt, cleanIntensityValue, keptDuration, targetDurationValue, targetFeedback, type CleanNotes } from './clean.js';
 import { alignKnownScript, DEFAULT_GEMINI_STT_MODEL, sttProviderValue, transcribeAudio, type SttProvider } from './stt.js';
@@ -4229,6 +4229,13 @@ async function runAutoReel(project: Project, job: AutoJob) {
 
 const thumbDir = (project: Project) => path.join(project.workDir, 'auto', 'thumb');
 const frameUrl = (project: Project, n: number) => `/api/projects/${project.id}/auto/frames/${n}?v=${Date.now()}`;
+/** The caption writer's answer. An English account: asked once more if Malayalam came back, then checked (owner, 2026-12-25). */
+async function writeCaptionText<T extends { caption: string; hashtags: string[] }>(english: boolean, notes: string | undefined, ask: (notes?: string) => Promise<unknown>, clean: (raw: unknown) => T): Promise<T> {
+  let text = clean(await ask(notes));
+  if (!english || /malayalam|[\u0D00-\u0D7F]/i.test(notes ?? '')) return text; // the owner's own request wins
+  if (hasMalayalam(text)) text = clean(await ask([notes, 'Your last answer had Malayalam in it. Write everything in English only.'].filter(Boolean).join('\n')));
+  return englishOnly(text);
+}
 /** Frames + AI text (cover lines, label, badges, post caption, hashtags), then the cover image. */
 async function makeReelPackage(project: Project, job: AutoJob, notes?: string) {
   const settings = await resolvedSettings();
@@ -4240,8 +4247,9 @@ async function makeReelPackage(project: Project, job: AutoJob, notes?: string) {
   try {
     const smalls = await extractCandidateFrames(settings.ffmpegBin, path.join(dir, 'video.mp4'), edited.duration, thumbDir(project));
     const choice = stepText(settings, 'package');
-    const raw = await generateStructuredText({ choice, config: settings, workDir: project.workDir, prompt: buildPackagePrompt(edited.words.map((word) => word.text).join(' '), smalls, notes, packWriterNotes(await projectPack(project))), schema: PACKAGE_SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-package', images: smalls });
-    Object.assign(job.package, cleanPackage(raw), { frames: smalls.map((_, n) => frameUrl(project, n)) });
+    const english = await englishAccount(project); const field = packWriterNotes(await projectPack(project));
+    const text = await writeCaptionText(english, notes, (asked) => generateStructuredText({ choice, config: settings, workDir: project.workDir, prompt: buildPackagePrompt(edited.words.map((word) => word.text).join(' '), smalls, asked, field, english), schema: PACKAGE_SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-package', images: smalls }), cleanPackage);
+    Object.assign(job.package, text, { frames: smalls.map((_, n) => frameUrl(project, n)) });
     // Same talk as before (face + pictures redo): keep its post caption and cover text, only the frame is new.
     if (job.keepPackageText?.caption) { Object.assign(job.package, job.keepPackageText); job.keepPackageText = undefined; }
     if (job.options.thumbnail !== false) { await reelCoverReady(project, job); await renderPackageThumbnail(project, job.package, { preferCover: true }); }
@@ -6265,9 +6273,10 @@ async function makeStickCaption(project: Project, notes?: string) {
       const duo = draft.style === 'vackachan-jithu';
       const script = stickScriptText(draft);
       const settings = await resolvedSettings();
-      const raw = await generateStructuredText({ choice: stepText(settings, 'stick-caption'), config: settings, workDir: project.workDir, outputName: 'stick-caption',
-        prompt: buildStickCaptionPrompt(script, duo, notes, packWriterNotes(await projectPack(project))), schema: STICK_CAPTION_SCHEMA as unknown as Record<string, unknown> });
-      Object.assign(job, cleanStickCaption(raw), { credits: await stickRenderCredits(project) || undefined, state: 'ready', error: undefined });
+      const english = !duo && await englishAccount(project); const field = packWriterNotes(await projectPack(project));
+      const text = await writeCaptionText(english, notes, (asked) => generateStructuredText({ choice: stepText(settings, 'stick-caption'), config: settings, workDir: project.workDir, outputName: 'stick-caption',
+        prompt: buildStickCaptionPrompt(script, duo, asked, field, english), schema: STICK_CAPTION_SCHEMA as unknown as Record<string, unknown> }), cleanStickCaption);
+      Object.assign(job, text, { credits: await stickRenderCredits(project) || undefined, state: 'ready', error: undefined });
     } catch (error) {
       Object.assign(job, { state: 'failed', error: error instanceof Error ? error.message : String(error) });
     } finally {
