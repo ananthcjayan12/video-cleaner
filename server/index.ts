@@ -273,6 +273,17 @@ clinicSetupRoutes(app, {
     video: async (id) => completedUploadPath(await uploadsDir(), id, 'video'), seconds: async (file) => (await probe(file)).duration || 0,
   },
   ask: async ({ workDir, prompt, schema, images, name }) => { const settings = await resolvedSettings(); return generateStructuredText({ choice: stepText(settings, images ? 'stick-thumb' : 'script', 'in-house'), config: settings, workDir, prompt, schema, images, outputName: name }); },
+  voiceNote: async ({ file, workDir, prompt }) => { const settings = await resolvedSettings(); if (!settings.ffmpegBin) throw new Error('FFmpeg was not found.'); return transcribeVoiceNote({ file, ffmpegBin: settings.ffmpegBin, geminiApiKey: settings.geminiApiKey, model: settings.geminiSttModel || 'gemini-3.8-flash', workDir, prompt }); },
+  // A sample thumbnail's headline, photo and icons, planned the way a reel's own thumbnail is (writeStickThumb).
+  thumbText: async ({ persona, poses, title, idea, notes, recent, workDir }) => {
+    const settings = await resolvedSettings(); const plan = await planStickThumbnail({ script: `${title}\n${idea}`, duo: false, title, notes, persona, poses, recent, writer: { ...stepText(settings, 'script'), step: 'stick-thumb' }, reviewer: stepText(settings, 'stick-thumb'), config: settings, workDir });
+    const route = imageRoute(settings, 'hybrid-pictures');
+    const icons = persona.icons && plan.icons && settings.codexBin ? await makeThumbIcons({ icons: plan.icons, ffmpegBin: settings.ffmpegBin!, outDir: path.join(workDir, 'icons'), draw: async (prompt, outPng) => {
+      await generateWithAgentCli('codex-cli', prompt, { codexBin: settings.codexBin, codexModel: settings.codexModel, codexImageModel: route.codexModel, codexImageEffort: route.codexEffort } as ImageProviderConfig, workDir, outPng);
+      await recordUsage({ kind: 'image', provider: 'codex-imagegen', images: 1, task: 'thumbnail icons' }).catch(() => undefined);
+    } }).catch((error) => { console.warn('[setup] sample thumbnail without icons:', error instanceof Error ? error.message : error); return undefined; }) : undefined;
+    const [best] = plan.options; return { pose: plan.pose, lines: best.lines, highlight: best.highlight, ...(best.badge ? { badge: best.badge } : {}), ...(icons ? { icons } : {}) };
+  },
   // Written by the account's own writer with its rules; askFirst: it is never made until somebody approves it.
   writeScript: async ({ workspaceId, doctor, day, time, title, idea }) => {
     const ctx = await shareStudio(workspaceId, 'admin'); if (!ctx) throw new Error('The account is gone.'); const reel = { topic: title, hook: idea, format: 'AI face + cloned voice', seconds: 45, time };
