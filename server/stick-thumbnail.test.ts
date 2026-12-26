@@ -105,6 +105,9 @@ test('thumbnail variety: recent photos are skipped, the look rotates, photos car
   assert.equal(freshPoses(poses, ['phone', 'shocked', 'count', 'thinking', 'point']).length, 4);
   assert.ok(!freshPoses(poses, ['phone', 'shocked', 'count', 'thinking', 'point']).some((p) => p.id === 'phone'));
   assert.equal(freshPoses(poses, []).length, 6);
+  // A set of 3 photos: the latest one is never offered again right away. A single photo always stays.
+  assert.deepEqual(freshPoses(poses.slice(0, 3), [poses[1].id, poses[0].id]).map((p) => p.id), [poses[0].id, poses[2].id]);
+  assert.equal(freshPoses(poses.slice(0, 1), [poses[0].id]).length, 1);
   // Looks: never the same as the latest two.
   assert.equal(nextThumbLook([]), 'block');
   assert.equal(nextThumbLook([undefined]), 'tilt'); // older thumbnails (no look saved) were block

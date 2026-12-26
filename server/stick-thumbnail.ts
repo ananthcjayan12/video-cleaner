@@ -581,13 +581,14 @@ export function cleanThumbPlan(raw: unknown, poses: JithuPose[]): ThumbPlan {
 
 /**
  * No repeats (owner, 2026-12-08: the grid showed the same phone photo 3 times): photos used by the account's latest
- * thumbnails are not offered, as long as at least 4 others are left (the oldest of them come back first).
+ * thumbnails are not offered, as long as at least 4 others are left (the oldest of them come back first). A small set
+ * (Dr Abhisha has 3 photos) still never repeats the latest one.
  */
 export function freshPoses(poses: JithuPose[], recent: string[], keep = 4) {
   const used = [...recent];
   while (used.length) {
     const blocked = new Set(used); const left = poses.filter((pose) => !blocked.has(pose.id));
-    if (left.length >= Math.min(keep, poses.length)) return left;
+    if (left.length >= Math.max(1, Math.min(keep, poses.length - 1))) return left;
     used.pop(); // the oldest one is allowed again
   }
   return poses;
