@@ -5,7 +5,7 @@ import { useVoiceNote } from '../DirectorNotes';
 import { actionLabel, canRedo, FEEDBACK_ACTION, FEEDBACK_STEP, FreshPicturesSwitch, offersFreshPictures, REDO_STEPS, SCENE_KIND, sceneClock } from '../ReelScreen';
 import { ActionBar, Button, Chips, Empty, IconTile, List, Notice, Pill, Row, Sheet, Spinner, Title, TopBar, cx } from '../ui/blocks';
 import { Icon, type IconName } from '../ui/icons';
-import { isAiReel } from './BeatsV2';
+import { isAiReel, isMiniature } from './BeatsV2';
 import { errorText, Loading } from './shared';
 
 /**
@@ -30,7 +30,14 @@ export function FixSheet({ id, job, me, text, onText, onClose, onOpen, onJob, on
   const voice = useVoiceNote(add);
   const hasReview = (job.stages ?? []).some((stage) => stage.id === 'review');
 
+  /** A miniature story starts at once: the director changes its last plan by the note. */
+  async function fixStory() {
+    setBusy('apply'); setError('');
+    try { const next = await api.fixMiniature(id, text.trim()); onToast('Making your changes'); onText(''); onClose(); onJob(next); }
+    catch (err) { setError(errorText(err)); setBusy(''); }
+  }
   async function check() {
+    if (isMiniature(job)) return fixStory();
     setBusy('plan'); setError(''); setPlan(null);
     try { setPlan(await api.reelFeedback(id, text)); } catch (err) { setError(errorText(err)); }
     setBusy('');
@@ -72,8 +79,8 @@ export function FixSheet({ id, job, me, text, onText, onClose, onOpen, onJob, on
   ];
   const recording = voice.status === 'recording';
   return <Sheet title="What should change?" onClose={() => { if (busy === '') onClose(); }} footer={redo ? <>
-    <p>We show you the plan before changing anything.</p>
-    <Button kind="primary" block disabled={!text.trim() || busy !== '' || voice.status !== ''} onClick={() => void check()}>{busy === 'plan' ? 'Reading your note…' : 'Fix it'}</Button>
+    <p>{isMiniature(job) ? 'Only what you ask for is made again. The spoken lines stay the same.' : 'We show you the plan before changing anything.'}</p>
+    <Button kind="primary" block disabled={!text.trim() || busy !== '' || voice.status !== ''} onClick={() => void check()}>{busy === 'plan' ? 'Reading your note…' : busy === 'apply' ? 'Starting…' : 'Fix it'}</Button>
   </> : undefined}>
     {redo && <div className={cx('ui-ask', recording && 'is-recording')}>
       {recording
@@ -93,13 +100,18 @@ export function FixSheet({ id, job, me, text, onText, onClose, onOpen, onJob, on
         ))}
       </div>
     </section>
-    <List><Row title="More changes" sub={redo ? 'Scenes, redo a step, PDF guide, delete' : 'Speed, PDF guide, posted, delete'} onClick={() => onOpen('more')} /></List>
+    <List><Row title="More changes" sub={redo ? isMiniature(job) ? 'Redo a step, PDF guide, delete' : 'Scenes, redo a step, PDF guide, delete' : 'Speed, PDF guide, posted, delete'} onClick={() => onOpen('more')} /></List>
   </Sheet>;
 }
 
+const MINIATURE_STEPS: Array<[string, string, string]> = [
+  ['hybrid-plan', 'Direct the reel again', 'A completely new plan, new pictures and a new film. Same voices.'],
+  ['hybrid-make', 'Draw the pictures again', 'Same plan; every new picture is drawn again and the film is made again.'],
+  ['package', 'Post caption', 'Only a new post caption.'],
+];
 /** Redo a step: go back to one step; the steps before it are kept. "New pictures" can take a different B-roll share. */
 export function RedoSheet({ id, job, preset, onClose, onJob, onToast }: { id: string; job: AutoJob; preset?: string; onClose: () => void; onJob: (job: AutoJob) => void; onToast: (text: string) => void }) {
-  const steps = REDO_STEPS.filter(([step]) => (job.stages ?? []).some((s) => s.id === step && (s.state !== 'skipped' || step === 'review')));
+  const steps = (isMiniature(job) ? MINIATURE_STEPS : REDO_STEPS).filter(([step]) => (job.stages ?? []).some((s) => s.id === step && (s.state !== 'skipped' || step === 'review')));
   const [from, setFrom] = useState(preset && steps.some(([step]) => step === preset) ? preset : '');
   const [share, setShare] = useState<number | null>(job.options?.brollShare ?? null);
   const [fresh, setFresh] = useState(true);

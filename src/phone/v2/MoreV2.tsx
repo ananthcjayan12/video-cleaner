@@ -6,7 +6,7 @@ import { canRedo, SaveFile, SPEEDS, type ReelInfo } from '../ReelScreen';
 import { Button, Chips, IconTile, List, Notice, Pill, Row, Section, Sheet, Spinner, Title, Toggle, TopBar, cx } from '../ui/blocks';
 import { Icon } from '../ui/icons';
 import type { GuideState } from './GuideV2';
-import { isAiReel } from './BeatsV2';
+import { isAiReel, isMiniature } from './BeatsV2';
 import { errorText } from './shared';
 
 /**
@@ -17,7 +17,7 @@ export type MoreOpen = 'cover' | 'speed' | 'face' | 'thumb' | 'scenes' | 'beats'
 
 /** A camera reel can be edited again as face + pictures (not API reels, clip montages, or AI-face hybrids): the owner,
  *  and an account allowed to redo steps (what the server allows; owner, 2026-12-12: Dr. Athira's login did not see it). */
-export const canFaceStyle = (job: AutoJob, me: Me | null) => canRedo(me) && job.profile !== 'api' && !job.options?.montage
+export const canFaceStyle = (job: AutoJob, me: Me | null) => canRedo(me) && !isMiniature(job) && job.profile !== 'api' && !job.options?.montage
   && (!(job.options as { hybrid?: unknown } | undefined)?.hybrid || Boolean(job.options?.cameraFace));
 const speedText = (job: AutoJob) => job.speeding ? `Making ${job.speeding}x…` : (job.speed ?? 1) === 1 ? (job.builtSpeed ? `As made (${job.builtSpeed}x)` : 'Normal') : `${job.speed}x`;
 
@@ -41,7 +41,7 @@ export function MoreChanges({ job, me, project, guide, thumb, onBack, onOpen, on
       </List></Section>
       {redo && <Section title="PARTS"><List>
         {isAiReel(job) ? <Row title="Change pictures" sub="Each moment: AI picture, your photo or the face" onClick={() => onOpen('beats')} />
-          : <Row title="Redo scenes" sub="Pictures and cartoon clips, one by one" onClick={() => onOpen('scenes')} />}
+          : !isMiniature(job) && <Row title="Redo scenes" sub="Pictures and cartoon clips, one by one" onClick={() => onOpen('scenes')} />}
         <Row title="Redo a step" sub="New pictures, re-cut, effects…" onClick={() => onOpen('redo')} />
       </List></Section>}
       <Section title="OTHER"><List>

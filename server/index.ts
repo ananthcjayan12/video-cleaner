@@ -7536,7 +7536,12 @@ app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
     await fs.rename(path.join(project.workDir, 'transcript.json'), path.join(project.workDir, `transcript.before-redo-${Date.now()}.json`)).catch(() => undefined);
     project.transcript = undefined; project.edl = undefined; await touchProject(project);
   }
-  if (job.options.miniature && ['hybrid-plan', 'hybrid-make'].includes(from)) { // a new plan, or the same plan with its pictures drawn again
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 1500) : '';
+  const lastPlan = job.options.miniature && from === 'hybrid-plan' && note ? await fs.readFile(path.join(miniatureDir(project), 'plan.json'), 'utf8').then((text) => JSON.parse(text) as MiniPlan).catch(() => null) : null;
+  if (lastPlan) { // "Fix something" on a miniature story: the last plan with only that change; the other pictures stay
+    await fs.writeFile(path.join(miniatureDir(project), 'fix.json'), JSON.stringify({ note, plan: lastPlan })); await fs.rm(path.join(miniatureDir(project), 'plan.json'), { force: true });
+  } else if (job.options.miniature && ['hybrid-plan', 'hybrid-make'].includes(from)) { // a new plan, or the same plan with its pictures drawn again
+    await fs.rm(path.join(miniatureDir(project), 'fix.json'), { force: true });
     for (const name of from === 'hybrid-plan' ? ['plan.json', 'raw', 'public', 'mask', 'picture.key'] : ['raw', 'public', 'mask', 'picture.key']) await fs.rm(path.join(miniatureDir(project), name), { recursive: true, force: true });
   }
   if (order.indexOf(from) <= order.indexOf('broll-plan')) brollPlans.delete(project.id);

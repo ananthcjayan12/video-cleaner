@@ -220,7 +220,7 @@ export function buildReel(plan: MiniPlan, input: { words: MiniWord[]; lines: Min
     const stage = shot.kind === 'stage'; const spots = { left: [two ? 540 : 225, stage ? 900 : 700], right: [two ? 540 : 855, stage ? 900 : 700], middle: [540, stage ? 1180 : 960], low: [540, stage ? 1400 : 1340] } as const;
     if (!silence) for (const prop of (shot.props ?? []).slice(0, 2)) {
       const time = Math.max(start + 0.05, spoken(at(prop.at) ?? start)); const [x, y] = spots[prop.spot] ?? spots.middle; const text = plainText(prop.text).replaceAll('/', ' '); const common = { kind: prop.kind, at: +time.toFixed(3), x, y, front: true };
-      if (prop.kind === 'check') { const items = prop.items.slice(0, 3).filter((item) => item.text.trim()); if (items.length) { const long = Math.max(...items.map((item) => item.text.length)); const w = Math.min(760, 240 + long * 32); out.props.push({ ...common, x: stage ? (prop.spot === 'left' ? w / 2 + 40 : 1040 - w / 2) : 540, w, tilt: -3, items: items.map((item) => ({ text: item.text, ok: item.ok, at: +Math.max(time + 0.1, spoken(at(item.at) ?? time)).toFixed(3) })) }); } }
+      if (prop.kind === 'check') { const items = prop.items.slice(0, 3).filter((item) => item.text.trim()); if (items.length) { const long = Math.max(...items.map((item) => item.text.length)); const w = Math.min(760, 240 + long * 32); out.props.push({ ...common, x: stage ? (prop.spot === 'left' ? w / 2 + 40 : 1040 - w / 2) : 540, w, tilt: -3, ...(stage && items.length > 2 ? { y: 1010 } : {}), items: items.map((item) => ({ text: item.text, ok: item.ok, at: +Math.max(time + 0.1, spoken(at(item.at) ?? time)).toFixed(3) })) }); } }
       else if (prop.kind === 'stamp') { if (text) out.props.push({ ...common, x: 540, y: stage ? 1330 : bottom ? 1180 : 1340, text, w: Math.min(112, Math.floor(820 / Math.max(4, text.length) * 1.55)), tilt: -5, ...(prop.good ? { color: '#16a066' } : {}) }); }
       else if (prop.kind === 'counter') { if (text && prop.to) out.props.push({ ...common, x: 540, y: stage ? 1330 : bottom ? 1150 : 1330, text, to: prop.to.replaceAll('/', ' '), toAt: +Math.max(time + 0.3, spoken(at(prop.toAt) ?? time + 0.5)).toFixed(3), w: Math.min(130, Math.floor(760 / Math.max(5, Math.max(text.length, prop.to.length)) * 1.5)) }); }
       else if (prop.kind === 'tag') { if (text) out.props.push({ ...common, text, x: Math.max(260, Math.min(820, x)), w: Math.min(80, Math.floor(620 / Math.max(5, text.length) * 1.5)), tilt: prop.spot === 'left' ? -4 : 4 }); }
@@ -381,6 +381,11 @@ export async function makePictures(dir: string, plan: MiniPlan, cast: MiniatureC
 export async function tidyMiniature(dir: string) {
   for (const name of await fs.readdir(dir).catch(() => [] as string[])) if (/^(raw|mask|lines|picture\.mp4|picture\.key|bed\.wav|mix\.wav|reel\.mp4|(voice|doctors)-\d+\.wav|cuts-\d+\.json)$/.test(name) || name.endsWith('.part')) await fs.rm(path.join(dir, name), { recursive: true, force: true });
 }
+/** The owner's note on a finished reel ("Fix something"): the last plan is changed, not thrown away. */
+export type MiniFix = { note: string; plan: MiniPlan };
+export const miniFixPrompt = (prompt: string, fix: MiniFix) => `${prompt}\n\nThis reel is already made. The owner looked at it and asks for this change:\n<note>${fix.note}</note>\nGive the whole plan again with ONLY that change. Copy everything else from the last plan letter by letter: shots, words, music, ids and descriptions. To draw a pose or picture again, keep its id and rewrite its description so the fault cannot come back. The spoken lines cannot change.\n\nLAST PLAN:\n${JSON.stringify(fix.plan)}`;
+/** Pictures of the last plan that must be drawn again: the same id with another description. */
+export const redrawn = (last: MiniPlan, now: MiniPlan) => { const was = new Map([...last.newPoses, ...last.newPictures].map((made) => [made.id, made.what])); return [...now.newPoses, ...now.newPictures].filter((made) => was.has(made.id) && was.get(made.id) !== made.what).map((made) => made.id); };
 export type MiniatureResult = { video: string; cover: string; duration: number; words: MiniWord[]; bed: MusicBed | null; signoff: string };
 export type MiniStep = 'voices' | 'plan' | 'pictures' | 'film' | 'sound';
 /** The whole reel, step by step; a finished step is kept, so a stopped reel carries on where it was. */
@@ -395,7 +400,8 @@ export async function makeMiniature(dir: string, title: string, script: string, 
   if (until === 'voices') return null;
   await onStep('plan'); let plan = await readJson<MiniPlan>(path.join(dir, 'plan.json')); const facts = { words, lines, place, duration, cast, speakers };
   if (!plan) {
-    tools.say('The director plans every shot…'); const prompt = miniPlanPrompt({ title, ...facts, doctors, newPictures: Math.round(duration / 3.1) }); let wrong: string[] = [];
+    const fixFile = path.join(dir, 'fix.json'); const fix = await readJson<MiniFix>(fixFile); tools.say(fix ? 'The director changes the plan…' : 'The director plans every shot…');
+    const fresh = miniPlanPrompt({ title, ...facts, doctors, newPictures: Math.round(duration / 3.1) }); const prompt = fix ? miniFixPrompt(fresh, fix) : fresh; let wrong: string[] = [];
     for (let attempt = 0; attempt < 3; attempt += 1) {
       plan = await tools.ask('plan', wrong.length ? `${prompt}\n\nYour last plan had these problems. Give the whole plan again, fixed:\n- ${wrong.slice(0, 14).join('\n- ')}\n\nLAST PLAN:\n${JSON.stringify(plan)}` : prompt, MINI_PLAN_SCHEMA) as MiniPlan;
       // New ids never clash with the library's.
@@ -404,7 +410,9 @@ export async function makeMiniature(dir: string, title: string, script: string, 
     }
     if (wrong.length) throw new Error(`The plan did not hold: ${wrong.slice(0, 3).join('; ')}`);
     const used = new Set([...plan!.shots.flatMap((shot) => [shot.picture, ...shot.actors.map((a) => a.pose)]), plan!.cover.picture, plan!.cover.left, plan!.cover.right]);
-    plan!.newPoses = plan!.newPoses.filter((pose) => used.has(pose.id)); plan!.newPictures = plan!.newPictures.filter((picture) => used.has(picture.id)); await saveJson(path.join(dir, 'plan.json'), plan);
+    plan!.newPoses = plan!.newPoses.filter((pose) => used.has(pose.id)); plan!.newPictures = plan!.newPictures.filter((picture) => used.has(picture.id));
+    if (fix) for (const id of redrawn(fix.plan, plan!)) for (const file of [`raw/${id}.png`, `public/${id}.jpg`, `public/${id}.json`, `public/${id}-head.png`, `public/${id}-body.png`, `mask/${id}.png`]) await fs.rm(path.join(dir, file), { force: true });
+    await saveJson(path.join(dir, 'plan.json'), plan); await fs.rm(fixFile, { force: true });
   }
   if (until === 'plan') return null;
   await onStep('pictures'); await makePictures(dir, plan!, cast, tools); if (until === 'pictures') return null;

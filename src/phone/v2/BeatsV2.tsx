@@ -11,6 +11,8 @@ import { errorText, Loading } from './shared';
  * clips (or add one), or the face. Only those moments are made again, then the reel is put back together
  * (server/hybrid-beat-edit.ts). Same list as Redo scenes (D9).
  */
+/** A miniature story (server/miniature.ts): no scenes to redo one by one and no face style; a note changes its plan. */
+export const isMiniature = (job: AutoJob) => Boolean((job.options as { miniature?: unknown } | undefined)?.miniature);
 export const isAiReel = (job: AutoJob) => Boolean((job.options as { hybrid?: unknown } | undefined)?.hybrid);
 
 const baseId = (ownId: string) => ownId.replace(/-\d+$/, '');

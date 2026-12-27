@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildReel, direction, lineGap, parseMiniScript, plainText, planProblems, speakersOf, spokenText, wordsOfLines, type MiniatureCast, type MiniPlan, type Place } from './miniature.js';
+import { buildReel, direction, lineGap, parseMiniScript, plainText, miniFixPrompt, planProblems, redrawn, speakersOf, spokenText, wordsOfLines, type MiniatureCast, type MiniPlan, type Place } from './miniature.js';
 
 const cast: MiniatureCast = {
   accounts: { clinic: { doctors: ['pooja'], signoff: 'Dr. Pooja' }, other: { doctors: ['bastin'], signoff: 'Roots' } },
@@ -61,4 +61,11 @@ test('the built reel: order, name tags once, DM bubble, silence kept quiet, mout
   const tags = reel.shots.flatMap((s) => s.props).filter((p) => p.kind === 'tag').map((p) => p.text); assert.deepEqual(tags, ['NIKHIL', 'Dr. Pooja']); assert.ok(reel.shots[3].props.some((p) => p.kind === 'chat')); assert.equal(reel.shots[2].big[0].text, '...');
   assert.ok(!reel.sfx.some((s) => s.name === 'ding')); assert.ok(reel.voices.Nikhil[30] > 0 && reel.voices.Pooja[30] === 0 && reel.voices.Pooja[150] > 0 && reel.voices.Nikhil[150] === 0);
   assert.deepEqual(reel.cutouts.sort(), ['n1', 'p4', 'stare']);
+});
+
+test('a note changes the last plan; only pictures with a new description are drawn again', () => {
+  const made = (poses: Array<[string, string]>, pictures: Array<[string, string]>) => ({ newPoses: poses.map(([id, what]) => ({ id, what })), newPictures: pictures.map(([id, what]) => ({ id, what })) }) as never;
+  const last = made([['grin', 'grins']], [['n1', 'a cake'], ['n2', 'a tooth']]);
+  assert.deepEqual(redrawn(last, made([['grin', 'grins, big head']], [['n1', 'a cake'], ['n3', 'a chair']])), ['grin']);
+  const prompt = miniFixPrompt('RULES', { note: 'Amal looks different', plan: last }); assert.ok(prompt.startsWith('RULES') && prompt.includes('Amal looks different') && prompt.includes('a cake'));
 });

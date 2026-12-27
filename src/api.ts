@@ -631,6 +631,8 @@ export const api = {
   stickThumbnailPhoto: (id: string, uploadId: string, restyle: boolean, note?: string) => request<{ thumbnail: StickThumb }>(`/api/projects/${id}/stick/thumbnail/photo`, { method: 'POST', body: JSON.stringify({ uploadId, restyle, note }) }),
   redoScenes: (id: string, changes: Array<{ id: string; action: SceneAction; note?: string }>) => request<AutoJob>(`/api/projects/${id}/auto/scenes/redo`, { method: 'POST', body: JSON.stringify({ changes }) }),
   /** brollShare (with "broll-plan"): percent of the reel as B-roll; 0 = the usual amount. */
+  /** A miniature story: change its plan by the owner's note; only what the note asks for is made again. */
+  fixMiniature: (id: string, note: string) => request<AutoJob>(`/api/projects/${id}/auto/redo`, { method: 'POST', body: JSON.stringify({ from: 'hybrid-plan', note }) }),
   redoAuto: (id: string, from: string, brollShare?: number, freshPictures?: boolean) => request<AutoJob>(`/api/projects/${id}/auto/redo`, { method: 'POST', body: JSON.stringify({ from, ...(brollShare !== undefined ? { brollShare } : {}), ...(freshPictures ? { freshPictures: true } : {}) }) }),
   status: () => request<SystemStatus>('/api/system/status'),
   settings: () => request<SystemStatus>('/api/settings'),

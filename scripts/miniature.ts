@@ -24,7 +24,7 @@ const tools: MiniatureTools = {
   heavy: (_label, fn) => fn(), say: (detail) => { const line = detail.replace(/\d+%/, ''); if (line !== last) console.log(new Date().toISOString().slice(11, 19), path.basename(work), detail); last = line; },
 };
 if (what === 'library') {
-  const cast = (await loadCast())!; const jobs = Object.values(cast.members).filter((m) => m.kind === 'doctor').flatMap((m) => Object.keys(m.poses)).map((id) => ({ id, raw: path.join(lib, 'raw', `${id}.png`), publicDir: path.join(lib, 'public'), maskDir: path.join(lib, 'mask') }));
+  const cast = (await loadCast())!; const jobs = Object.values(cast.members).flatMap((m) => (m.kind === 'doctor' ? Object.keys(m.poses) : [m.base.replace(/\.png$/, '')])).map((id) => ({ id, raw: path.join(lib, 'raw', `${id}.png`), publicDir: path.join(lib, 'public'), maskDir: path.join(lib, 'mask') }));
   await cutPoses(jobs, tools, work);
 } else if (what === 'caption') {
   const cast = (await loadCast())!; const prompt = miniatureCaptionPrompt({ title, lines: parseMiniScript(await fs.readFile(scriptFile, 'utf8')), cast, doctors: cast.accounts[account].doctors });
