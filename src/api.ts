@@ -76,6 +76,7 @@ export type Project = {
 export type SystemStatus = {
   /** Online sound effects (Openverse foley) in reels; on unless switched off. */
   onlineSounds?: boolean;
+  musicDirector?: boolean;
   codex: { installed: boolean; authenticated: boolean; path: string | null };
   claude: { installed: boolean; authenticated: boolean; path: string | null };
   grok: { installed: boolean; path: string | null; model: string; videoModel?: string };
@@ -564,6 +565,9 @@ export const api = {
   skipCheck: (account: string, id: string) => request<{ check: MentorCheck }>(`/api/mentor-checks/${encodeURIComponent(id)}/skip?as=${encodeURIComponent(account)}`, { method: 'POST' }),
   removeCheck: (account: string, id: string) => request<{ removed: boolean }>(`/api/mentor-checks/${encodeURIComponent(id)}?as=${encodeURIComponent(account)}`, { method: 'DELETE' }),
   removeShare: (id: string) => request<{ removed: boolean }>(`/api/stick/shares/${encodeURIComponent(id)}/remove`, { method: 'POST' }),
+  miniature: (account: string) => request<{ available: boolean; doctors?: string[]; friends?: string[] }>(`/api/miniature?account=${encodeURIComponent(account)}`),
+  writeMiniature: (account: string, topic: string) => request<{ title: string; script: string }>('/api/miniature/script', { method: 'POST', body: JSON.stringify({ account, topic }) }),
+  makeMiniature: (body: { account: string; title: string; script: string }) => request<{ id: string }>('/api/miniature', { method: 'POST', body: JSON.stringify(body) }),
   removeReadyScript: (id: string) => request<{ removed: boolean }>(`/api/stick/ready-scripts/${id}`, { method: 'DELETE' }),
   saveStudio: (settings: Partial<StickStudioSettings>) => request<{ settings: StickStudioSettings }>('/api/stick/studio', { method: 'PUT', body: JSON.stringify(settings) }),
   cancelStudioJob: (kind: 'source' | 'script' | 'narrate', jobId: string) => request<{ stopped: boolean }>(`/api/stick/${kind}/${jobId}/cancel`, { method: 'POST' }),

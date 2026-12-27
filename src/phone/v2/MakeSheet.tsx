@@ -8,12 +8,14 @@ import { go, type PlanInfo } from './shared';
  */
 type Props = {
   faceAccount?: string; stick: boolean; plan?: PlanInfo; disabled: boolean; onClose: () => void;
+  /** Set for an account that has miniature characters (owner only). */
+  onMiniature?: () => void;
   onUpload: () => void; onUploadWithClips: () => void; onNarration: () => void;
   /** Off on a page without the tab bar (the finished reel): the sheet sits at the bottom. */
   aboveTabs?: boolean;
 };
 
-export function MakeSheet({ faceAccount, stick, plan, disabled, onClose, onUpload, onUploadWithClips, onNarration, aboveTabs = true }: Props) {
+export function MakeSheet({ faceAccount, stick, plan, disabled, onClose, onUpload, onUploadWithClips, onNarration, onMiniature, aboveTabs = true }: Props) {
   const myFace = faceAccount ? `/?mode=stick-reel&start=myface:${encodeURIComponent(faceAccount)}` : '';
   // Starting a reel: upload pickers must open inside the tap, so the sheet closes after.
   const start = (run: () => void) => disabled ? undefined : () => { run(); onClose(); };
@@ -22,6 +24,7 @@ export function MakeSheet({ faceAccount, stick, plan, disabled, onClose, onUploa
     <Row className="ui-row-wrap" lead={<IconTile name="camera" />} title="Record myself" sub="Teleprompter on your phone camera." onClick={start(() => go('record'))} />
     <Row className="ui-row-wrap" lead={<IconTile name="upload" />} title="Upload a video" sub="A video you already shot." onClick={start(onUpload)} />
     {stick && <Row className="ui-row-wrap" lead={<IconTile name="stick" />} title="Stick-figure reel" sub="No camera. A cartoon acts it out." href={disabled ? undefined : '/?mode=stick-reel&start=ai'} onClick={disabled ? undefined : onClose} />}
+    {onMiniature && <Row className="ui-row-wrap" lead={<IconTile name="user" />} title="Miniature story" sub="The doctor as a small figure, with a cartoon friend." onClick={start(onMiniature)} />}
   </>;
   return <Sheet title="Make a reel" aboveTabs={aboveTabs} onClose={onClose}>
     {disabled && <p className="ui-sheet-help">You've made all your reels for this month. New reels open on the 1st.</p>}

@@ -20,6 +20,7 @@ import path from 'node:path';
 import { closingFollowAsk, editedTime, type EditRange } from './auto-reel.js';
 import { EMOTIONS, type EmotionId } from './emotion-sfx.js';
 import { MOTION_SOUNDS } from './motion-sfx.js';
+import { cleanMusicPlan, MUSIC_SCHEMA, musicPrompt, type MusicPlan } from './music-director.js';
 import { atomicWriteJson, type Word } from './project-store.js';
 import type { ReelSoundCue } from './reel-sound.js';
 import { generateStructuredText, type TextModelChoice, type TextModelConfig } from './text-models.js';
@@ -56,6 +57,8 @@ export type ReelMotionPlan = {
   transitions: Array<{ sceneId: string; kind: BrollTransition; title?: string }>;
   /** Real-world sounds for what is said (Openverse search `query`; `sfx` = library fallback or ''), like stick reels (owner, 2026-12-08). */
   foley?: Array<{ wordId: string; query: string } & Sfx>;
+  /** The mood of each part of the talk; music-director.ts picks and places the recordings (owner, 2026-12-27). */
+  music?: MusicPlan;
   createdAt: string;
 };
 
@@ -110,6 +113,7 @@ const SCHEMA = obj({
   pdf: obj({ keyword: S, wordId: S, endWordId: S }),
   transitions: { type: 'array', items: obj({ sceneId: S, kind: { type: 'string', enum: BROLL_TRANSITIONS }, title: S }, ['sceneId', 'kind']) },
   foley: { type: 'array', items: obj({ wordId: S, query: S, sfx: S }) },
+  music: MUSIC_SCHEMA,
 });
 
 export function buildMotionPrompt(options: { words: Array<{ id: string; text: string; at: number }>; broll: Array<{ id: string; start: number; end: number; title?: string }>; duration: number; field?: string; clinic?: string; category?: 'healthcare' | 'business'; hybrid?: HybridVisual[]; notes?: string } & MotionExtras) {
@@ -191,6 +195,7 @@ export function buildMotionPrompt(options: { words: Array<{ id: string; text: st
     ...EMOTIONS.map((emotion) => `- ${emotion.id}: ${emotion.cue} sounds: ${emotion.sounds.join(', ')}`),
     `- hook sfx from: ${HOOK_SOUNDS.join(', ')}. graphics sfx from: ${GRAPHIC_SOUNDS.join(', ')}. cta sfx from: ${CTA_SOUNDS.join(', ')}.`,
     `- foley: 3-6 real-world sounds for things the speaker names or acts out, played on the word (e.g. ${isBusiness ? '"phone ringing", "cash register", "keyboard typing", "clock ticking", "door bell"' : '"dental drill", "toothbrush scrubbing", "water splash", "teeth crunch apple", "clock ticking"'}). Each: wordId where it is said, query: a 2-4 word English search for a sound library, sfx: "" or a fitting library sound from the lists above. At least 3 s apart; only sounds that clearly fit the words.`,
+    musicPrompt(options.duration),
     '',
     'B-ROLL WINDOWS:',
     ...(options.broll.length ? options.broll.map((scene) => `- ${scene.id}: ${scene.start.toFixed(1)}-${scene.end.toFixed(1)} s${scene.title ? ` (${scene.title})` : ''}`) : ['- none']),
@@ -262,6 +267,7 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
     ? { keyword: pdfKeyword, wordId: raw.pdf.wordId as string, endWordId: raw.pdf.endWordId as string } : undefined;
   const foley = list(raw?.foley).filter((f: any) => wordIds.has(f?.wordId) && cleanText(f?.query, 40).length >= 3).slice(0, 8)
     .map((f: any) => ({ wordId: f.wordId as string, query: cleanText(f.query, 40), sfx: typeof f.sfx === 'string' && SOUND_IDS.has(f.sfx) ? f.sfx : '' }));
+  const music = cleanMusicPlan(raw?.music, wordIds);
   const plan: ReelMotionPlan = {
     version: 2,
     hook: hookLine ? { tag: cleanText(raw.hook.tag, 16).toUpperCase(), line: hookLine, ribbon: cleanText(raw.hook.ribbon, 24), emoji: cleanText(raw.hook.emoji, 4), sfx: pickSound(raw.hook.sfx, HOOK_SOUNDS) } : undefined,
@@ -269,7 +275,7 @@ export function validateMotionPlan(raw: any, wordIds: Set<string>, sceneIds: str
     cta: keyword && wordIds.has(raw?.cta?.wordId) ? { wordId: raw.cta.wordId, keyword, line: cleanText(raw.cta.line, 30), sfx: pickSound(raw.cta.sfx, CTA_SOUNDS),
       ...(mascotIds.length ? { mascot: mascotIds.includes(raw.cta.mascot) ? raw.cta.mascot : mascotIds[0] } : {}) } : undefined,
     ...(pdf ? { pdf } : {}),
-    transitions, ...(foley.length ? { foley } : {}), createdAt: new Date().toISOString(),
+    transitions, ...(foley.length ? { foley } : {}), ...(music ? { music } : {}), createdAt: new Date().toISOString(),
   };
   return extras.english ? englishOnly(plan) : plan;
 }

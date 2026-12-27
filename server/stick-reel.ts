@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import { cpuWork, heldCores } from './governor.js';
 import path from 'node:path';
 import { MOTION_SOUNDS, motionSoundPath } from './motion-sfx.js';
+import { cleanMusicPlan, drawMusicBed, MUSIC_UNDER_VOICE, voiceLevel, type MusicBed, type MusicPlan } from './music-director.js';
 import { formatSfxCredits, resolveOpenverseSfx, type OpenverseSfxEntry } from './openverse-sfx.js';
 import { atomicWriteJson, type Project, type Word } from './project-store.js';
 
@@ -156,6 +157,8 @@ export type StickDraft = {
   scenes: StickSceneV2[];
   words: Word[];
   music: number;
+  /** The mood of each part, for the music director (music-director.ts). */
+  score?: MusicPlan;
   sfx: number;
   useOpenverse: boolean;
   notes?: string[];
@@ -488,6 +491,8 @@ export function validateStickDraft(value: unknown, duration: number): StickDraft
     };
   });
 
+  const planned = input.score as (MusicPlan & { reveal?: string }) | undefined;
+  const score = cleanMusicPlan(planned && { ...planned, revealWordId: planned.reveal }, words.map((word) => word.id));
   const themeId = STICK_THEMES.some(t => t.id === input.themeId) ? String(input.themeId) : 'editorial';
   const faces = typeof input.faces === 'string' && /^[a-z0-9_-]{1,40}$/i.test(input.faces.trim()) ? input.faces.trim() : 'stick-demo';
 
@@ -503,6 +508,7 @@ export function validateStickDraft(value: unknown, duration: number): StickDraft
     scenes,
     words,
     music,
+    ...(score ? { score } : {}),
     sfx,
     useOpenverse: input.useOpenverse !== false,
     ...(Array.isArray(input.notes) ? { notes: input.notes.map(n => clampString(n, 200)).filter(Boolean).slice(0, 10) } : {}),
@@ -742,6 +748,9 @@ async function renderStickReelNow(options: {
   bare?: boolean;
   /** Tag / punch / tracker colour; default yellow. Dark-and-white brands pass white. */
   accent?: string;
+  /** The scored music (music-director.ts); the owner's own music on this reel wins, and without either the old loop plays. */
+  bed?: MusicBed | null;
+  ffmpegBin?: string;
 }) {
   const { project, draft, visual, output, progress, ffmpeg, signal } = options;
   const stopped = () => { if (signal?.aborted) throw new Error('Stopped.'); };
@@ -750,7 +759,9 @@ async function renderStickReelNow(options: {
   // Pre-flight check: verify music track exists before spending time on Remotion render.
   const customMusic = stickMusicPath(project);
   const defaultMusic = path.join(assets, 'tech-bed.mp3');
-  const track = await fs.access(customMusic).then(() => customMusic, () => defaultMusic);
+  const own = await fs.access(customMusic).then(() => true, () => false);
+  const bedFile = `${visual}.bed.wav`; let scored = false;
+  let track = own ? customMusic : defaultMusic;
   const hasMusic = draft.music > 0 && await fs.access(track).then(() => true, () => false);
 
   // Pre-flight check + resolve SFX cues (including Openverse search & local caching) before video render.
@@ -879,9 +890,15 @@ async function renderStickReelNow(options: {
   const uniqueSfxFiles = [...new Set(resolvedCues.map(c => c.filePath))];
   const fileIndexMap = new Map(uniqueSfxFiles.map((file, idx) => [file, idx]));
 
+  if (hasMusic && !own && options.bed) { // the music slider moves the scored bed by a few dB around its normal place
+    const ffmpegBin = options.ffmpegBin || process.env.FFMPEG_BIN || 'ffmpeg'; const shift = Math.max(-4, Math.min(4, 20 * Math.log10(draft.music / 0.18)));
+    scored = await voiceLevel(ffmpegBin, project.sourcePath).then((voice) => drawMusicBed({ ffmpegBin, bed: options.bed!, duration, levelDb: voice - MUSIC_UNDER_VOICE + shift, output: bedFile }))
+      .then(() => true, (error) => { console.error('[music] drawing the bed failed (the old loop is used):', error); return false; });
+    if (scored) track = bedFile;
+  }
   const inputs: string[] = ['-i', visual, '-i', project.sourcePath];
   const musicInputIdx = hasMusic ? 2 : -1;
-  if (hasMusic) inputs.push('-stream_loop', '-1', '-i', track);
+  if (hasMusic) inputs.push(...(scored ? [] : ['-stream_loop', '-1']), '-i', track);
   const sfxBaseIdx = hasMusic ? 3 : 2;
   for (const file of uniqueSfxFiles) inputs.push('-i', file);
 
@@ -891,8 +908,8 @@ async function renderStickReelNow(options: {
   if (hasMusic) {
     filter.push(
       `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=120:makeup=2,apad,atrim=duration=${duration},asplit=2[voice][key]`,
-      `[${musicInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${draft.music},atrim=duration=${duration},afade=t=in:d=${(fade / 3).toFixed(3)},afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)}[bed]`,
-      '[bed][key]sidechaincompress=threshold=.035:ratio=5:attack=22:release=320[music]',
+      `[${musicInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${scored ? 1 : draft.music},${scored ? 'apad,' : ''}atrim=duration=${duration},afade=t=in:d=${(scored ? 0.02 : fade / 3).toFixed(3)},afade=t=out:st=${Math.max(0, duration - fade).toFixed(3)}:d=${fade.toFixed(3)}[bed]`,
+      `[bed][key]sidechaincompress=threshold=.035:ratio=5:${scored ? 'attack=35:release=600' : 'attack=22:release=320'}[music]`,
     );
   } else {
     filter.push(
@@ -942,7 +959,7 @@ async function renderStickReelNow(options: {
     '-map', '0:v', '-map', '[a]',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', // loudnorm outputs 192 kHz; WhatsApp/Instagram reject 96 kHz AAC
     '-movflags', '+faststart', output,
-  ]);
+  ]).finally(() => fs.rm(bedFile, { force: true }));
 
   progress(0.99, 'Finalizing…');
   return { wroteCredits, openverseCount: openverseCredits.length };

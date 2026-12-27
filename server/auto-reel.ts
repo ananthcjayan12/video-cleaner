@@ -98,6 +98,8 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   guide?: boolean | 'auto';
   /** "How much B-roll" (owner, 2026-12-05): percent of the reel shown as B-roll (her clips first, then pictures), 10-80; unset = about 30%. */
   brollShare?: number;
+  /** A "Miniature story" (server/miniature.ts): the conversation script; the reel is made from it alone, without a recording. */
+  miniature?: { script: string };
   /** Made overnight (owner, 2026-12-15): until this moment (ms) its Claude API calls go through the Batch API at half price. */
   batchUntil?: number };
 export type ThumbnailBadge = { icon: string; label?: string };
@@ -114,7 +116,9 @@ export const AUTO_STAGES: Array<[AutoStageId, string]> = [
   ['hybrid-make', 'Making face, pictures and stick scenes'], ['cutaway-plan', 'Choosing cartoon moments'], ['broll-plan', 'Planning B-roll'],
   ['broll-images', 'Making B-roll images'], ['edit', 'Cutting, zoom and voice'], ['cutaways', 'Pixar clips and stick scenes'], ['motion', 'Planning motion & sound'], ['captions', 'Rendering captions'], ['compose', 'Putting it together'], ['package', 'Thumbnail & post caption'],
 ];
-export const newAutoJob = (options: AutoOptions): AutoJob => ({
+/** The steps of a miniature story, under names the reel screen already knows. */
+export const MINIATURE_STAGES: Array<[AutoStageId, string]> = [['audio', 'Recording the voices'], ['hybrid-plan', 'Planning every shot'], ['hybrid-make', 'Drawing characters and pictures'], ['compose', 'Making the film, music and sounds'], ['package', 'Cover & post caption']];
+export const newAutoJob = (options: AutoOptions): AutoJob => options.miniature ? { state: 'running', startedAt: Date.now(), options, stages: MINIATURE_STAGES.map(([id, label]) => ({ id, label, state: 'pending' as const })) } : ({
   state: 'running', startedAt: Date.now(), options,
   stages: AUTO_STAGES.map(([id, label]) => ({ id, label, state: (id === 'montage' && !options.montage) || (id === 'guide' && !options.guide) || (options.hybrid ? (options.cameraFace ? ['broll-plan', 'broll-images'] : ['clean', 'review', 'broll-plan', 'broll-images']).includes(id) : id.startsWith('hybrid')) || (id.startsWith('cutaway') && (options.hybrid || !options.cutaways)) || (!options.broll && id.startsWith('broll')) || (!options.captions && id === 'captions') || (!options.review && id === 'review') || (id === 'package' && options.thumbnail === false && options.postCaption === false) ? 'skipped' : 'pending' })),
 });

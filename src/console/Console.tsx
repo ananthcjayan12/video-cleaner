@@ -633,6 +633,8 @@ function EnginesPage({ data, status, onStatus, act }: { data: ConsoleData; statu
             <dt>Stick voice</dt><dd>Gemini TTS · voice and model in the stick app's Settings</dd>
             <dt>Sound effects</dt><dd><label className="oc-inline"><input type="checkbox" checked={status.onlineSounds !== false} onChange={(e) => void save({ onlineSounds: e.target.checked ? 'on' : 'off' }, e.target.checked ? 'Online sound effects on.' : 'Online sound effects off.')} /> Online sound effects</label>
               <small className="oc-muted">Real sounds that match the words (door slam, cash register, phone ringing…) from Openverse, saved after the first use. Off: only the built-in pack.</small></dd>
+            <dt>Music</dt><dd><label className="oc-inline"><input type="checkbox" checked={status.musicDirector !== false} onChange={(e) => void save({ musicDirector: e.target.checked ? 'on' : 'off' }, e.target.checked ? 'Music director on.' : 'Music director off.')} /> Music director</label>
+              <small className="oc-muted">Every new reel gets music that follows its story, from the cinematic library. Off: the old quiet loop.</small></dd>
           </dl>
           <small className="oc-muted">These are shared defaults: a step set on its own in 🧭 Pipelines uses that instead. Effort = how long the model thinks. Higher is slower and better. API providers use the keys on the right (OpenAI key in the <a href="/?advanced=1">advanced settings</a>).</small>
         </section>

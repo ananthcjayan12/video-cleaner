@@ -408,7 +408,7 @@ function Editor({ id, data, onBack, onJob, onToast, onWords }: { id: string; dat
           {x.text || 'Your text'}
         </div>;
       })}
-      {tl.music.map((m) => <audio key={m.id} ref={(el) => { if (el) layers.current.set(m.id, el); else layers.current.delete(m.id); }} src={m.src === 'bed' ? BED_URL : byId.get(m.src)?.url} preload="auto" />)}
+      {tl.music.map((m) => <audio key={m.id} ref={(el) => { if (el) layers.current.set(m.id, el); else layers.current.delete(m.id); }} src={m.src === 'bed' ? bedUrl(id) : byId.get(m.src)?.url} preload="auto" />)}
       {!playing && <span className="tl-play" aria-hidden="true"><Icon name="play" /></span>}
     </div>
 
@@ -578,8 +578,8 @@ function Editor({ id, data, onBack, onJob, onToast, onWords }: { id: string; dat
 }
 
 const TOOL_TITLE: Record<Exclude<Tool, ''>, string> = { speed: 'Speed', volume: 'Volume', look: 'Filters', adjust: 'Adjust', crop: 'Crop & zoom', transition: 'Transition', text: 'Text', overlay: 'Overlay', music: 'Music' };
-// The reel's music bed, the same file the server mixes ('bed').
-const BED_URL = '/api/editor/music-bed';
+// The reel's own music, the same file the server mixes ('bed').
+const bedUrl = (id: string) => `/api/projects/${encodeURIComponent(id)}/auto/clips/music`;
 const darkColor = (hex: string) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) < 110; };
 
 /** A text, overlay or music bar: tap to pick; once picked, drag it or its ends. */
@@ -649,7 +649,7 @@ function AddSheet({ id, purpose, media, onClose, onToast, onAdded, onUse }: {
     <List>
       <Row lead={<IconTile name="upload" />} title={purpose === 'music' ? 'A song or sound from your phone' : 'From your phone'} sub={busy || (purpose === 'music' ? 'MP3, M4A, or the sound of a video' : 'A photo or a video')}
         trail={busy ? <Spinner /> : undefined} onClick={() => { if (!busy) file.current?.click(); }} />
-      {purpose === 'music' && <Row lead={<IconTile name="music" />} title="The reel's music" sub="The calm music bed reels are made with" onClick={() => { if (!busy) onUse('bed', false); }} />}
+      {purpose === 'music' && <Row lead={<IconTile name="music" />} title="The reel's music" sub="The music this reel was made with" onClick={() => { if (!busy) onUse('bed', false); }} />}
     </List>
     {(purpose === 'clip' || purpose === 'replace') && <Row title="Captions for my talk in it" sub="Worked out when you save, in the reel's caption style" chevron={false} trail={<Toggle checked={captions} label="Captions for my talk in it" onChange={setCaptions} />} />}
     {list.length > 0 && <>

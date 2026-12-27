@@ -231,7 +231,7 @@ export function memberRoute(method: string, url: string): { allowed: boolean; pr
     || (/^\/auto\/frames\/\d+$/.test(rest) && method === 'GET')
     || (rest === '/auto/review-audio' && method === 'GET') // "Hear the cut" on Check what stays
     // Edit video (word editor and clip timeline): every route also checks the account's Edit video switch itself
-    || ((rest === '/auto/editor' || rest === '/auto/clips') && (method === 'GET' || method === 'POST'))
+    || ((rest === '/auto/editor' || rest === '/auto/clips' || (rest === '/auto/clips/music' && method === 'GET')) && (method === 'GET' || method === 'POST'))
     || (rest === '/auto/editor/media' && method === 'POST')
     || (/^\/auto\/(editor\/frame|editor\/media\/[\w-]+|clips\/proxy)$/.test(rest) && method === 'GET')
     || (/^\/(instagram|youtube)$/.test(rest) && (method === 'GET' || method === 'POST')) || (/^\/(instagram|youtube)\/cancel$/.test(rest) && method === 'POST')

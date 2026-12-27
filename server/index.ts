@@ -111,7 +111,8 @@ import { buildEditorRender } from './editor-render.js';
 import { formatMetaFinding, metaTextGuidelinesPrompt, scanMetaText } from './meta-guidelines.js';
 import { availableAgyModels, availableCodexModels, DEFAULT_ANTHROPIC_MODEL, generateStructuredText, listProviderModels, setClaudeViaApi, type ModelKind, TEXT_PROVIDERS, type TextModelChoice, type TextProvider } from './text-models.js';
 import { findClaims } from './claims.js';
-import { REEL_MUSIC, addReelSound, mixReelSound, reelSoundPlan, scaleSoundPlan, soundPlanPath, type ReelSoundCue, type ReelSoundPlan } from './reel-sound.js';
+import { REEL_MUSIC, addReelSound, mixReelSound, reelSoundPlan, scaleSoundPlan, soundPlanPath, type ReelSoundCue, type ReelSoundInputs, type ReelSoundPlan } from './reel-sound.js';
+import { defaultMusic, directMusic, drawMusicBed, musicDir, rememberTracks, timeMusic, type MusicBed } from './music-director.js';
 import { loadReelMotion, pdfWindow, planReelMotion, timeTheMotion, type HybridVisual } from './reel-motion.js';
 import { loadBrandTheme, loadFreebies, loadMascots } from './brand-theme.js';
 import { clipSections, clipSectionsPrompt, keepEveryClip, reorderWords } from './clip-order.js';
@@ -136,6 +137,7 @@ import { verifyAccessJwt } from './access.js';
 import { deployHookRoute } from './deploy-hook.js';
 import { cpuWork, draining, governor, reelLine, setDrain, startRenicer, waitWhileDraining, workLane } from './governor.js';
 import { generateImagesCodexFirst } from './codex-first-images.js';
+import { loadCast as loadMiniCast, makeMiniature, miniatureCaptionPrompt, miniScriptPrompt, miniScriptText, MINI_SCRIPT_SCHEMA, parseMiniScript, speakersOf, tidyMiniature, type MiniatureTools, type MiniPlan, type MiniScript, type MiniStep } from './miniature.js';
 import { DEFAULT_PICTURES_ENGINE, generateChatGptImages, generateChatGptImagesHere, HOST_KIND, runBrowserSession, setChatGptRouter, type BrowserEngine, type ChatGptImageRequest } from './chatgpt-images.js';
 import { checkCredentials, issueSession, loadAuth, LOGIN_PAGE, LoginLimiter, readCookie, SESSION_COOKIE, SESSION_DAYS, verifySession } from './auth.js';
 import { cutOwnVideoPart, planOwnVideos, type OwnVideoPart } from './own-videos.js';
@@ -146,7 +148,7 @@ import { guideContent, originalGuidePdf, publishReelGuide, publishedGuide, readO
 import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedbackNote } from './reel-feedback.js';
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
-import { AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage, captionsReady } from './auto-reel.js';
+import { editedTime, AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage, captionsReady } from './auto-reel.js';
 import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, englishOnly, extractCandidateFrames, FRAME_COUNT, framePaths, hasMalayalam, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
 import { buildCaptionPhrases, type CaptionWordIn } from './captions.js';
 import { buildCleanPrompt, cleanIntensityValue, keptDuration, targetDurationValue, targetFeedback, type CleanNotes } from './clean.js';
@@ -187,6 +189,8 @@ type LocalSettings = {
   voiceIsolation?: boolean;
   /** Online sound effects (Openverse foley like "cash register bell", cached in assets/sfx-cache) in every reel's mix. On unless set to false. */
   onlineSounds?: boolean;
+  /** The music director scores every new reel from the library of recordings (music-director.ts). On unless set to false: then the old quiet loop. */
+  musicDirector?: boolean;
   elevenLabsApiKey?: string; openAiApiKey?: string; geminiApiKey?: string; imageProvider?: ImageProvider;
   // PostPilot (our scheduler) for posting finished reels to each account's Instagram channel.
   postpilotUrl?: string; postpilotApiKey?: string;
@@ -472,6 +476,7 @@ async function resolvedSettings() {
     elevenLabsApiKey: localSettings.elevenLabsApiKey || process.env.ELEVENLABS_API_KEY || '',
     voiceIsolation: localSettings.voiceIsolation !== false,
     onlineSounds: localSettings.onlineSounds !== false,
+    musicDirector: localSettings.musicDirector !== false,
     postpilotUrl: localSettings.postpilotUrl || process.env.POSTPILOT_URL || '',
     postpilotApiKey: localSettings.postpilotApiKey || process.env.POSTPILOT_API_KEY || '',
     openAiApiKey: localSettings.openAiApiKey || process.env.OPENAI_API_KEY || '',
@@ -633,7 +638,7 @@ async function systemStatus() {
     grok: { installed: grokInstalled, path: settings.grokBin || null, model: settings.grokModel || 'CLI default', videoModel: settings.grokVideoModel },
     gflow: { installed: gflowInstalled, authenticated: gflowAuthenticated, path: settings.gflowBin || null, model: settings.gflowVideoModel, profile: settings.gflowProfile || 'default' },
     ffmpeg: { installed: ffmpegInstalled, path: settings.ffmpegBin || null, capabilities }, ffprobe: { installed: ffprobeInstalled, path: settings.ffprobeBin || null },
-    elevenLabs: { configured: Boolean(settings.elevenLabsApiKey) }, imageProvider: settings.imageProvider, onlineSounds: settings.onlineSounds,
+    elevenLabs: { configured: Boolean(settings.elevenLabsApiKey) }, imageProvider: settings.imageProvider, onlineSounds: settings.onlineSounds, musicDirector: settings.musicDirector,
     postpilot: { configured: Boolean(settings.postpilotUrl && settings.postpilotApiKey), url: settings.postpilotUrl || null, keySaved: Boolean(settings.postpilotApiKey) },
     apiEngines: { anthropic: { configured: Boolean(settings.anthropicApiKey), model: settings.apiTextModel, effort: settings.apiEffort }, gemini: { configured: Boolean(settings.geminiApiKey), imageModel: settings.geminiImageModel }, allowedProfiles: allowedProfiles() },
     transcription: { provider: settings.sttProvider, model: settings.sttProvider === 'gemini' ? settings.geminiSttModel : 'scribe_v2', configured: Boolean(settings.sttProvider === 'gemini' ? settings.geminiApiKey : settings.elevenLabsApiKey) },
@@ -1474,6 +1479,7 @@ app.put('/api/settings', route(async (req, res) => {
   const body = req.body ?? {}; const previousProjectsDir = (await resolvedSettings()).projectsDir;
   if (typeof body.elevenLabsApiKey === 'string' && body.elevenLabsApiKey.trim()) localSettings.elevenLabsApiKey = body.elevenLabsApiKey.trim(); if (typeof body.openAiApiKey === 'string' && body.openAiApiKey.trim()) localSettings.openAiApiKey = body.openAiApiKey.trim(); if (typeof body.geminiApiKey === 'string' && body.geminiApiKey.trim()) localSettings.geminiApiKey = body.geminiApiKey.trim(); if (typeof body.magnificApiKey === 'string' && body.magnificApiKey.trim()) localSettings.magnificApiKey = body.magnificApiKey.trim(); if (typeof body.anthropicApiKey === 'string' && body.anthropicApiKey.trim()) localSettings.anthropicApiKey = body.anthropicApiKey.trim();
   if (body.onlineSounds !== undefined) localSettings.onlineSounds = body.onlineSounds === false || body.onlineSounds === 'off' ? false : undefined; // on is the default
+  if (body.musicDirector !== undefined) localSettings.musicDirector = body.musicDirector === false || body.musicDirector === 'off' ? false : undefined;
   if (typeof body.postpilotUrl === 'string') localSettings.postpilotUrl = postPilotOrigin(body.postpilotUrl) || undefined;
   if (typeof body.postpilotApiKey === 'string' && body.postpilotApiKey.trim()) localSettings.postpilotApiKey = body.postpilotApiKey.trim();
   if (typeof body.apiEffort === 'string') localSettings.apiEffort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(body.apiEffort) ? body.apiEffort : undefined; if (typeof body.imageProvider === 'string') localSettings.imageProvider = providerValue(body.imageProvider);
@@ -2665,7 +2671,7 @@ const refuse = (message: string) => Object.assign(new Error(message), { status: 
 /** Whether the reel gets Instagram's AI label unless someone changes it on the post screen. */
 async function aiLabelDefault(project: Project, job?: AutoJob | null) {
   const stick = await fs.access(path.join(project.workDir, 'stick-draft.json')).then(() => true, () => false);
-  return reelMadeWithAi(job?.options, stick);
+  return Boolean(job?.options.miniature) || reelMadeWithAi(job?.options, stick);
 }
 async function sendToInstagram(project: Project, options: { now: boolean; scheduledFor?: string; trial?: InstagramTrial; ai?: boolean; admin: boolean }) {
   const workspace = await workspaceFor(projectWorkspaceId(project));
@@ -3593,10 +3599,37 @@ async function cutHybridFiles(ffmpegBin: string, dir: string, spans: Array<[numb
   await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', voice, '-filter_complex', `${a};${spans.map((_, i) => `[a${i}]`).join('')}concat=n=${spans.length}:v=0:a=1,apad=pad_dur=0.1[a]`, '-map', '[a]', '-ar', '48000', '-ac', '1', `${voice}.cut.wav`], undefined, 300_000);
   await fs.rename(`${video}.cut.mp4`, video); await fs.rename(`${voice}.cut.wav`, voice);
 }
-async function soundForReel(project: Project, ffmpegBin: string, duration: number, output: string, cues?: ReelSoundCue[], outro?: { start: number; end: number } | null) {
-  return addReelSound({ ffmpegBin, ...await soundInputsForReel(project, duration, cues, outro), videos: [output, previewPathFor(output)], onlineSounds: (await resolvedSettings()).onlineSounds });
+/**
+ * The reel's score (music-director.ts): moods from the motion plan on the edited talk. A reel finished before the music
+ * director keeps its old loop when only its ending, cover or speed changes (`fresh` false); one made or mixed anew gets it.
+ */
+async function musicForReel(project: Project, duration: number, talkEnd: number, spoken: Array<{ start: number; end: number }>, fresh: boolean): Promise<MusicBed | null> {
+  const dir = path.join(project.workDir, 'auto');
+  const saved = JSON.parse(await fs.readFile(soundPlanPath(dir), 'utf8').catch(() => 'null')) as ReelSoundPlan | null;
+  if (!fresh && saved && !saved.bed) return null;
+  if (!(await resolvedSettings()).musicDirector) return fresh ? null : saved?.bed ?? null;
+  const plan = (await loadReelMotion(project.workDir))?.music; const words = project.transcript?.words ?? [];
+  const ranges = (await editedRanges(project).catch(() => null))?.ranges ?? []; const index = new Map(words.map((word, i) => [word.id, i]));
+  const timed = plan && timeMusic(plan, (id) => (index.has(id) ? editedTime(words, ranges, index.get(id)!) : undefined));
+  return directMusic({ music: timed ?? defaultMusic(talkEnd, spoken), duration, project: project.id, account: projectWorkspaceId(project), before: saved?.bed });
 }
-async function soundInputsForReel(project: Project, duration: number, cues?: ReelSoundCue[], outro?: { start: number; end: number } | null) {
+/** A reel mixed on a render computer: its tracks go into this computer's record (what the next reels avoid). */
+async function rememberReelMusic(project: Project) {
+  const bed = (JSON.parse(await fs.readFile(soundPlanPath(path.join(project.workDir, 'auto')), 'utf8').catch(() => 'null')) as ReelSoundPlan | null)?.bed;
+  if (bed) await rememberTracks(projectWorkspaceId(project), project.id, bed.segments.map((segment) => segment.track)).catch((error) => console.error(`[music] ${project.id}:`, error));
+}
+/** A stick reel's score, kept with the reel so a second render plays the same tracks. */
+async function musicForStick(project: Project, draft: StickDraft): Promise<MusicBed | null> {
+  if (!(await resolvedSettings()).musicDirector) return null;
+  const file = path.join(project.workDir, 'stick-music-bed.json'); const at = new Map(draft.words.map((word) => [word.id, word.start])); const duration = project.media.duration;
+  const timed = draft.score && timeMusic(draft.score, (id) => at.get(id));
+  const bed = await directMusic({ music: timed ?? defaultMusic(duration, draft.words), duration, project: project.id, account: projectWorkspaceId(project), before: JSON.parse(await fs.readFile(file, 'utf8').catch(() => 'null')) as MusicBed | null });
+  if (bed) await atomicWriteJson(file, bed); return bed;
+}
+async function soundForReel(project: Project, ffmpegBin: string, duration: number, output: string, cues?: ReelSoundCue[], outro?: { start: number; end: number } | null, freshMusic = false) {
+  return addReelSound({ ffmpegBin, ...await soundInputsForReel(project, duration, cues, outro, freshMusic), videos: [output, previewPathFor(output)], onlineSounds: (await resolvedSettings()).onlineSounds });
+}
+async function soundInputsForReel(project: Project, duration: number, cues?: ReelSoundCue[], outro?: { start: number; end: number } | null, freshMusic = false): Promise<ReelSoundInputs> {
   const dir = path.join(project.workDir, 'auto');
   const editedWords = JSON.parse(await fs.readFile(path.join(dir, 'edited-words.json'), 'utf8')).words as CaptionWordIn[];
   // outro: the caricature over her closing follow line (louder voice, music up); taken from motion.json when not given.
@@ -3604,7 +3637,8 @@ async function soundInputsForReel(project: Project, duration: number, cues?: Ree
   const saved = JSON.parse(await fs.readFile(path.join(dir, 'motion.json'), 'utf8').catch(() => '{}')) as { mascot?: { start: number; end: number } | null; outro?: { voice: string; start: number; seconds: number } | null };
   const ending = saved.outro ? { start: saved.outro.start, end: saved.outro.start + saved.outro.seconds } : outro !== undefined ? outro : saved.mascot ?? null;
   const extraVoice = saved.outro ? { file: saved.outro.voice, at: saved.outro.start } : undefined;
-  return { autoDir: dir, phrases: buildCaptionPhrases(editedWords, Math.min(duration, saved.outro?.start ?? duration)), duration, cues, extraCues: await hybridStickSounds(project), outro: ending, extraVoice };
+  const bed = await musicForReel(project, duration, Math.min(duration, saved.outro?.start ?? duration), editedWords, freshMusic);
+  return { autoDir: dir, phrases: buildCaptionPhrases(editedWords, Math.min(duration, saved.outro?.start ?? duration)), duration, cues, extraCues: await hybridStickSounds(project), outro: ending, extraVoice, bed };
 }
 /** A hybrid reel's stick scenes keep their own planned sounds (foley like "cash register bell", hits, chimes) in the mix. */
 async function hybridStickSounds(project: Project): Promise<ReelSoundCue[]> {
@@ -3804,7 +3838,7 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
   await runPython(python, AUTO_COMPOSITE_SCRIPT, [path.join(dir, 'base.mp4'), path.join(dir, 'broll-placed.json'), path.join(dir, 'broll-clips'), options.captioned ? path.join(dir, 'captions-glass.txt') : '-', String(Math.round(H * 0.651)), '-', output, String(W), String(H), previewPathFor(output), motionFile, cover ?? '-', String(COVER_SECONDS)]) // phone preview made in the same pass
     .catch(async (error) => { await Promise.all([output, previewPathFor(output)].map((file) => fs.rm(file, { force: true }))); throw error; }); // no half-written files left behind
   note('Adding music and sound effects…');
-  await withTask('compose', () => soundForReel(project, ffmpegBin, total, output, timed?.sounds, mascot)) // music runs on under the cover
+  await withTask('compose', () => soundForReel(project, ffmpegBin, total, output, timed?.sounds, mascot, true)) // music runs on under the cover
     .catch((error) => console.error(`Music and effects for ${project.id} failed (the reel keeps its voice only):`, error));
   job.coverSeconds = cover ? COVER_SECONDS : 0; job.outroSeconds = outro?.seconds ?? 0;
   job.outputPath = output; job.downloadUrl = downloadUrlFor(project, output); job.previewUrl = job.downloadUrl ? `${job.downloadUrl}?inline=1` : undefined;
@@ -3856,6 +3890,7 @@ async function nodeFilesFor(project: Project) {
     else { const home = path.relative(roots.home, source); if (!home.startsWith('..') && !path.isAbsolute(home)) files.add(`home/${home.split(path.sep).join('/')}`); }
   }
   files.add(`config/brands/${projectWorkspaceId(project)}`);
+  if ((await resolvedSettings()).musicDirector && await fs.stat(musicDir()).then(() => true, () => false)) files.add('config/music'); // copied once, then only what changed
   if (await fs.stat(path.join(project.workDir, 'stick-draft.json')).then(() => true, () => false)) files.add('repo/remotion/stick-reel/local');
   return [...files];
 }
@@ -3901,7 +3936,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
     if (!IS_NODE) await reelTurn(project, job, item);
     if (!RENDER_STAGES.has(id)) return runHere(() => undefined);
     // Render steps: one at a time per computer, on this laptop or a render computer (owner console → Computers).
-    const want = job.options.renderOn && job.options.renderOn !== 'default' ? job.options.renderOn : await accountRenderOn(project);
+    const want = job.options.miniature ? 'hub' : job.options.renderOn && job.options.renderOn !== 'default' ? job.options.renderOn : await accountRenderOn(project);
     const waitingFor = want === 'auto' || want === 'hub' ? '' : await nodeName(want);
     const lease = await renderPool.acquire(want, { prefer: job.renderNode, rank: job.startedAt, label: `${project.name} · ${item.label}`, stopped: () => Boolean(job.stopRequested), onPosition: (ahead) => {
       job.queuePosition = ahead || undefined;
@@ -3929,6 +3964,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
         { signal: abort.signal, onUpdate: (detail) => { if (detail) item.detail = `${name}: ${detail}`; } }).finally(() => { clearInterval(stopWatch); lease.release(); });
       const back = result as { result: unknown; patch: Partial<AutoJob>; detail?: string };
       Object.assign(job, back.patch ?? {});
+      await rememberReelMusic(project);
       // Several steps in one trip: each gets its own result, time and note; the copying shows on the first one.
       const parts = (back.result as { trip?: Record<string, { result: unknown; detail?: string; seconds?: number }> } | undefined)?.trip;
       const files = timing ? ` · files ${timing.copy + timing.send} s${timing.held ? ', rest sent later' : ''}` : '';
@@ -3954,6 +3990,7 @@ async function runAutoReel(project: Project, job: AutoJob) {
       item.state = 'failed'; item.detail = job.stopRequested ? 'Stopped' : error instanceof Error ? error.message : String(error); void persistAutoJob(project, job); throw error;
     }
   };
+  if (job.options.miniature) return runMiniatureReel(project, job, stage);
   await stage('audio', async (note) => { await ensureAnalysisAudio(project); note(`${Math.round(project.media.duration)} s of audio`); });
   await stage('transcribe', async (note) => {
     const t = await transcribeProject(project);
@@ -4236,8 +4273,69 @@ async function writeCaptionText<T extends { caption: string; hashtags: string[] 
   if (hasMalayalam(text)) text = clean(await ask([notes, 'Your last answer had Malayalam in it. Write everything in English only.'].filter(Boolean).join('\n')));
   return englishOnly(text);
 }
+type StageRunner = <T>(id: AutoStageId, work: (note: (detail: string) => void) => Promise<T>, restore?: () => Promise<T>) => Promise<T | undefined>;
+const miniatureDir = (project: Project) => path.join(project.workDir, 'mini');
+async function miniatureTools(project: Project, note: (detail: string) => void): Promise<MiniatureTools> {
+  const settings = await resolvedSettings(); const python = await cutoutPython(); const dir = miniatureDir(project); await fs.mkdir(dir, { recursive: true });
+  if (!settings.elevenLabsApiKey || !settings.geminiApiKey) throw new Error('Miniature stories need the ElevenLabs and Gemini keys (Settings).');
+  return { elevenLabsKey: settings.elevenLabsApiKey, geminiKey: settings.geminiApiKey, ffmpegBin: settings.ffmpegBin!, chromeBin: await detectChromeBin(), python, account: projectWorkspaceId(project), project: project.id, music: settings.musicDirector, signal: reelAborts.get(project.id)?.signal, say: note,
+    ask: (task, prompt, schema) => generateStructuredText({ choice: stepText(settings, task === 'plan' ? 'hybrid-plan' : 'package'), config: settings, workDir: dir, outputName: `mini-${task}`, prompt, schema }),
+    look: async (prompt, image, schema) => { const copy = path.join(dir, `look-${path.basename(image)}`); await fs.copyFile(image, copy); try { return await generateStructuredText({ choice: { provider: 'gemini', model: 'gemini-3.8-flash' }, config: settings, workDir: dir, outputName: `look-${path.basename(image, '.png')}`, prompt, schema, images: [copy] }); } finally { await fs.rm(copy, { force: true }); } },
+    // Its own words go to Codex as they are: the usual wrapper asks for photorealism.
+    images: async (requests) => (await generateImagesCodexFirst({ ...imageRoute(settings, 'hybrid-pictures'), workDir: dir, onLine: (line) => console.log(`[miniature ${project.id}] ${line}`), codex: { codexBin: settings.codexBin }, order: ['codex'],
+      requests: requests.map((q) => ({ id: q.id, prompt: q.prompt, aspect: '9:16' as const, outputPath: q.outputPath, references: q.references })),
+      makeCodex: async (q) => { await generateWithAgentCli('codex-cli', q.prompt, { codexBin: settings.codexBin } as ImageProviderConfig, dir, q.outputPath, q.references ?? []); } })).map((q) => q.id),
+    align: async (audio, text) => (await alignKnownScript(audio, text, { apiKey: settings.elevenLabsApiKey!, ffmpegBin: settings.ffmpegBin!, workDir: dir })).words,
+    heavy: (label, work) => cpuWork(label, 'all', work) };
+}
+/** rembg lives in its own Python (scripts set it up on this server); the plain one is enough where it is installed there. */
+async function cutoutPython() {
+  const own = path.join(os.homedir(), '.video-cleaner', 'rembg-venv', 'bin', 'python');
+  if (await fs.access(own).then(() => true, () => false)) return own;
+  const python = await resolvePythonBin(); if (!python) throw new Error('Python 3 was not found'); return python;
+}
+/** A miniature story (server/miniature.ts), step by step; its voices become the reel's recording. */
+async function runMiniatureReel(project: Project, job: AutoJob, stage: StageRunner) {
+  const dir = miniatureDir(project); const script = job.options.miniature!.script; const settings = await resolvedSettings();
+  const make = async (note: (detail: string) => void, until?: MiniStep) => { const result = await makeMiniature(dir, project.name, script, await miniatureTools(project, note), undefined, until); if (job.stopRequested) throw new Error('Stopped'); return result; };
+  await stage('audio', async (note) => {
+    await make(note, 'voices'); const said = JSON.parse(await fs.readFile(path.join(dir, 'words.json'), 'utf8')) as Array<{ text: string; start: number; end: number }>;
+    const words = said.map((word, i) => ({ id: `w${String(i + 1).padStart(6, '0')}`, text: word.text, start: word.start, end: word.end })); const voice = path.join(project.workDir, 'voice.m4a');
+    await run(settings.ffmpegBin!, ['-hide_banner', '-v', 'error', '-y', '-i', path.join(dir, 'voice.wav'), '-c:a', 'aac', '-b:a', '160k', '-f', 'mp4', `${voice}.part`], undefined, 60_000); await fs.rename(`${voice}.part`, voice);
+    const { duration } = JSON.parse(await fs.readFile(path.join(dir, 'place.json'), 'utf8')) as { duration: number };
+    project.media.duration = duration; for (const clip of project.clips ?? []) { clip.media.duration = duration; clip.timelineEnd = duration; }
+    project.transcript = { ...project.transcript, text: words.map((word) => word.text).join(' '), words } as Project['transcript']; project.edl = { keepRanges: [{ startWordId: words[0].id, endWordId: words.at(-1)!.id, reason: 'Made from the script' }], notes: [] } as Project['edl'];
+    await fs.writeFile(path.join(project.workDir, 'transcript.json'), JSON.stringify(project.transcript)); await fs.writeFile(path.join(project.workDir, 'auto', 'edited-words.json'), JSON.stringify({ words, duration }));
+    job.sourceSeconds = duration; await touchProject(project); note(`${Math.round(duration)} s`);
+  });
+  await stage('hybrid-plan', async (note) => { await make(note, 'plan'); const plan = JSON.parse(await fs.readFile(path.join(dir, 'plan.json'), 'utf8')) as MiniPlan; note(`${plan.shots.length} shots · ${plan.newPictures.length + plan.newPoses.length} new pictures`); });
+  await stage('hybrid-make', async (note) => { await make(note, 'pictures'); note('Ready'); });
+  await stage('compose', async (note) => {
+    const made = (await make(note))!; await fs.mkdir(exportsDir(project), { recursive: true }); const before = job.outputPath;
+    const output = path.join(exportsDir(project), `${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-auto-reel.mp4`);
+    await fs.copyFile(made.video, output); job.outputPath = output; job.downloadUrl = downloadUrlFor(project, output); job.previewUrl = undefined; job.finalSeconds = made.duration; await addPhonePreview(project, job, settings.ffmpegBin!);
+    if (before && before !== output) for (const old of [before, previewPathFor(before)]) await fs.rm(old, { force: true });
+    await tidyMiniature(dir); note(`${Math.round(made.duration)} s`);
+  });
+  await stage('package', async (note) => { note('Writing the caption…'); await makeMiniaturePackage(project, job, job.feedback); note('Cover and post caption ready'); }).catch((error) => { if (job.stopRequested) throw error; });
+}
+async function makeMiniaturePackage(project: Project, job: AutoJob, notes?: string) {
+  const cast = await loadMiniCast(); const account = cast?.accounts[projectWorkspaceId(project)]; if (!cast || !account) throw new Error('This account has no miniature characters yet.');
+  job.package = { frames: [], frame: 0, lines: [], label: '', badges: [], caption: '', hashtags: [], ...job.package, state: 'running', error: undefined }; void persistAutoJob(project, job);
+  try {
+    const settings = await resolvedSettings(); const english = await englishAccount(project); const field = packWriterNotes(await projectPack(project)); const lines = parseMiniScript(job.options.miniature!.script);
+    const schema = { type: 'object', additionalProperties: false, required: ['caption', 'hashtags'], properties: { caption: { type: 'string' }, hashtags: { type: 'array', maxItems: 12, items: { type: 'string' } } } };
+    const text = await writeCaptionText(english, notes, (asked) => generateStructuredText({ choice: stepText(settings, 'package'), config: settings, workDir: project.workDir, outputName: 'mini-caption', schema, prompt: miniatureCaptionPrompt({ title: project.name, lines, cast, doctors: account.doctors, notes: asked, field }) }),
+      (raw) => { const value = raw as { caption?: string; hashtags?: string[] }; return { caption: String(value.caption ?? '').trim(), hashtags: (value.hashtags ?? []).map((tag) => `#${String(tag).replace(/^#+/, '').replace(/\s+/g, '')}`).filter((tag) => tag.length > 1).slice(0, 12) }; });
+    if (job.keepPackageText?.caption) { Object.assign(text, { caption: job.keepPackageText.caption, hashtags: job.keepPackageText.hashtags }); job.keepPackageText = undefined; }
+    await fs.mkdir(exportsDir(project), { recursive: true }); const cover = path.join(exportsDir(project), 'stick-cover.jpg'); await fs.copyFile(path.join(miniatureDir(project), 'cover.jpg'), cover);
+    Object.assign(job.package, text, { state: 'ready', thumbnailPath: cover, thumbnailDownloadUrl: downloadUrlFor(project, cover), thumbnailUrl: `${downloadUrlFor(project, cover)}?inline=1&v=${Date.now()}` });
+  } catch (error) { job.package.state = 'failed'; job.package.error = error instanceof Error ? error.message : String(error); throw error; }
+  finally { void persistAutoJob(project, job); }
+}
 /** Frames + AI text (cover lines, label, badges, post caption, hashtags), then the cover image. */
 async function makeReelPackage(project: Project, job: AutoJob, notes?: string) {
+  if (job.options.miniature) return makeMiniaturePackage(project, job, notes);
   const settings = await resolvedSettings();
   if (!settings.ffmpegBin) throw new Error('FFmpeg was not found');
   const dir = path.join(project.workDir, 'auto');
@@ -6849,7 +6947,7 @@ async function startStickRender(project: Project, input?: unknown, options: { he
           }
         }
         const result = await renderStickReel({
-          project, draft: { ...draft, useOpenverse: draft.useOpenverse && (await resolvedSettings()).onlineSounds }, visual: temporary, output, creditsPath, chromeBin: await detectChromeBin(), signal: abort.signal, assetBase: stickAssetBase(project.id),
+          project, draft: { ...draft, useOpenverse: draft.useOpenverse && (await resolvedSettings()).onlineSounds }, visual: temporary, output, creditsPath, chromeBin: await detectChromeBin(), signal: abort.signal, assetBase: stickAssetBase(project.id), bed: await musicForStick(project, draft), ffmpegBin,
           ffmpeg: args => run(ffmpegBin, args, undefined, 600_000),
           progress: (value, stage) => { job.progress = value; if (stage) job.stage = stage; },
         });
@@ -7392,6 +7490,35 @@ app.post('/api/projects/:id/auto/beats/redo', route(async (req, res) => {
   startAutoRun(project, job, await projectUsageContext(project));
 }));
 
+// ---- Miniature stories (owner, 2026-12-27): a conversation script with the doctor's miniature and a cartoon friend.
+app.get('/api/miniature', route(async (req, res) => {
+  const cast = isAdmin(res) ? await loadMiniCast() : null; const account = cast?.accounts[String(req.query.account ?? '')];
+  if (!cast || !account) return void res.json({ available: false });
+  res.json({ available: true, doctors: account.doctors.map((id) => cast.members[id].name), friends: Object.values(cast.members).filter((m) => m.kind === 'friend').map((m) => m.name) });
+}));
+app.post('/api/miniature/script', route(async (req, res) => {
+  if (!isAdmin(res)) return void res.status(403).json({ error: 'Only the owner can make miniature stories.' });
+  const cast = await loadMiniCast(); const account = cast?.accounts[String(req.body?.account ?? '')]; const topic = String(req.body?.topic ?? '').trim().slice(0, 1500);
+  if (!cast || !account) return void res.status(400).json({ error: 'This account has no miniature characters yet.' }); if (topic.length < 4) return void res.status(400).json({ error: 'Write what the reel is about.' });
+  const settings = await resolvedSettings(); const dir = path.join(studioDir(), 'miniature-scripts'); await fs.mkdir(dir, { recursive: true });
+  const raw = await generateStructuredText({ choice: { provider: 'gemini', model: 'gemini-4-neon' }, config: settings, workDir: dir, outputName: `script-${Date.now()}`, schema: MINI_SCRIPT_SCHEMA, prompt: miniScriptPrompt(topic, cast, account.doctors) }) as MiniScript;
+  res.json({ title: raw.title, script: miniScriptText(raw) });
+}));
+app.post('/api/miniature', route(async (req, res) => {
+  if (!isAdmin(res)) return void res.status(403).json({ error: 'Only the owner can make miniature stories.' });
+  const accountId = String(req.body?.account ?? ''); const script = String(req.body?.script ?? '').trim().slice(0, 12_000); const name = String(req.body?.title ?? '').trim().slice(0, 120) || 'Miniature story'; const cast = await loadMiniCast();
+  if (!cast?.accounts[accountId] || !(await loadWorkspaces()).workspaces.some((w) => w.id === accountId)) return void res.status(400).json({ error: 'This account has no miniature characters yet.' });
+  const lines = parseMiniScript(script); if (lines.filter((line) => !line.silent).length < 4) return void res.status(400).json({ error: 'Write the script as "Name: line", one line each, with at least four lines.' });
+  try { speakersOf(lines, cast, accountId); } catch (error) { return void res.status(400).json({ error: error instanceof Error ? error.message : String(error) }); }
+  const settings = await resolvedSettings(); const id = randomUUID(); const workDir = path.join(settings.projectsDir, id); await fs.mkdir(path.join(workDir, 'auto'), { recursive: true }); const voice = path.join(workDir, 'voice.m4a');
+  await run(settings.ffmpegBin!, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '1', '-c:a', 'aac', voice], undefined, 30_000); // until the voices are recorded
+  const { media } = await withDuration(voice, await probe(voice)); const now = new Date().toISOString();
+  const project: Project = { id, name, createdAt: now, updatedAt: now, sourcePath: voice, sourceName: 'voice.m4a', clips: [{ id: 'clip-001', sourcePath: voice, sourceName: 'voice.m4a', media, timelineStart: 0, timelineEnd: 1 }], workDir, media: { ...media }, workspaceId: accountId };
+  projects.set(id, project); await saveProject(project, false);
+  const job = newAutoJob({ imageProvider: 'chatgpt', broll: false, captions: true, review: false, postCaption: true, renderOn: 'hub', miniature: { script } });
+  await persistAutoJob(project, job); startAutoRun(project, job, await projectUsageContext(project)); res.status(202).json({ id, url: `/#reel-${id}` });
+}));
+
 app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id));
   if (!isAdmin(res) && !(await workspaceFor(projectWorkspaceId(project))).redoSteps) return void res.status(403).json({ error: 'Redoing steps is not switched on for this account.' });
@@ -7408,6 +7535,9 @@ app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
   if (from === 'transcribe') { // a fresh transcript (Gemini words, ElevenLabs timing); the old one is kept next to it
     await fs.rename(path.join(project.workDir, 'transcript.json'), path.join(project.workDir, `transcript.before-redo-${Date.now()}.json`)).catch(() => undefined);
     project.transcript = undefined; project.edl = undefined; await touchProject(project);
+  }
+  if (job.options.miniature && ['hybrid-plan', 'hybrid-make'].includes(from)) { // a new plan, or the same plan with its pictures drawn again
+    for (const name of from === 'hybrid-plan' ? ['plan.json', 'raw', 'public', 'mask', 'picture.key'] : ['raw', 'public', 'mask', 'picture.key']) await fs.rm(path.join(miniatureDir(project), name), { recursive: true, force: true });
   }
   if (order.indexOf(from) <= order.indexOf('broll-plan')) brollPlans.delete(project.id);
   // "Make all-new pictures" (owner, 2026-12-17; on by default on the phone): the director reuses none of the reel's
@@ -7844,6 +7974,19 @@ app.get('/api/projects/:id/auto/clips/proxy', route(async (req, res) => {
   if (!file || !(await fs.stat(file).catch(() => null))) return void res.status(404).json({ error: 'Not ready yet.' });
   res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(file);
 }));
+/** The reel's own scored music as one file (as loud as the old loop, which the editor's volume was made for); the loop when it has none. */
+async function reelMusicFile(project: Project, ffmpegBin: string) {
+  const dir = path.join(project.workDir, 'auto'); const plan = JSON.parse(await fs.readFile(soundPlanPath(dir), 'utf8').catch(() => 'null')) as ReelSoundPlan | null; if (!plan?.bed) return REEL_MUSIC;
+  const file = path.join(dir, `reel-music-${createHash('sha1').update(JSON.stringify(plan.bed)).digest('hex').slice(0, 10)}.m4a`); if ((await fs.stat(file).catch(() => null))?.size) return file;
+  try {
+    await drawMusicBed({ ffmpegBin, bed: { ...plan.bed, silences: [] }, duration: plan.duration, levelDb: -23, output: `${file}.wav` });
+    await run(ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', `${file}.wav`, '-c:a', 'aac', '-b:a', '160k', `${file}.part.m4a`], undefined, 120_000); await fs.rename(`${file}.part.m4a`, file); return file;
+  } catch (error) { console.error(`[music] ${project.id}: the editor plays the old loop:`, error); return REEL_MUSIC; } finally { await fs.rm(`${file}.wav`, { force: true }); }
+}
+app.get('/api/projects/:id/auto/clips/music', route(async (req, res) => {
+  const project = getProject(routeParam(req.params.id)); if (!(await canEditVideo(res, project))) return void res.status(403).json({ error: 'Edit video is not switched on for this account.' });
+  res.setHeader('Cache-Control', 'private, max-age=600'); res.sendFile(await reelMusicFile(project, (await resolvedSettings()).ffmpegBin || 'ffmpeg'));
+}));
 app.get('/api/editor/music-bed', (_req, res) => { res.setHeader('Cache-Control', 'private, max-age=86400'); res.sendFile(REEL_MUSIC); });
 // Her photos, clips and sounds, played in the editor's preview.
 app.get('/api/projects/:id/auto/editor/media/:mediaId', route(async (req, res) => {
@@ -7934,7 +8077,8 @@ async function renderClipEdit(project: Project, base: { output: string; seconds:
       const assFile = timeline.texts.length ? path.join(CLIP_EDIT_DIR(project), 'texts.ass') : null;
       if (assFile) await fs.writeFile(assFile, textsAss(timeline.texts, size[0], size[1]));
       const overlays = timeline.overlays.map((o) => ({ ...o, ...inputOf(o.src) }));
-      const music = timeline.music.map((m) => ({ ...m, file: m.src === 'bed' ? REEL_MUSIC : inputOf(m.src).file }));
+      const reelMusic = timeline.music.some((m) => m.src === 'bed') ? await reelMusicFile(project, ffmpegBin) : REEL_MUSIC;
+      const music = timeline.music.map((m) => ({ ...m, file: m.src === 'bed' ? reelMusic : inputOf(m.src).file }));
       log(`joining ${segments.length} pieces${transitions.filter(Boolean).length ? ` with ${transitions.filter(Boolean).length} transitions` : ''}${timeline.texts.length ? `, ${timeline.texts.length} texts` : ''}${overlays.length ? `, ${overlays.length} overlays` : ''}${music.length ? ', music' : ''}…`);
       const joined = joinArgs({ segments: segments.map((file, i) => ({ file, length: Math.round(lengths[i] * 30) / 30 })), transitions: transitions.slice(0, -1), tail: tail ? { file: tail, length: tailLength } : null,
         overlays, music, assFile, W: size[0], H: size[1], output: part, escape: (file) => file.replace(/[\\:',[\]]/g, (m) => `\\${m}`) });
@@ -8347,7 +8491,7 @@ app.post('/api/projects/:id/auto/sound', route(async (req, res) => {
     // The reel's planned sounds (saved plan, else the motion plan), not the simple fixed set; stick sounds are added on top.
     const saved = JSON.parse(await fs.readFile(soundPlanPath(path.join(project.workDir, 'auto')), 'utf8').catch(() => 'null')) as ReelSoundPlan | null;
     const cues = saved?.cues ?? await timedSoundsFor(project, job, job.finalSeconds!);
-    const done = await soundForReel(project, settings.ffmpegBin!, job.finalSeconds! + (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0), job.outputPath!, cues); await persistAutoJob(project, job); return done;
+    const done = await soundForReel(project, settings.ffmpegBin!, job.finalSeconds! + (job.outroSeconds ?? 0) + (job.coverSeconds ?? 0), job.outputPath!, cues, undefined, true); await persistAutoJob(project, job); return done;
   }));
 }));
 /**

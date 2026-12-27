@@ -14,6 +14,7 @@ import { FilmSheet, filmTarget, ReadySheet, useMentorWeek, type FilmTarget } fro
 import type { WeekItem } from '../../../server/mentor-week';
 import { cached, remember } from './cache';
 import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript, isWriting, scriptsNeeding } from './shared';
+import { MiniatureSheet, type MiniatureInfo } from './MiniatureV2';
 
 /**
  * The v2 app frame (redesign 2026-12, Phase 1): tab bar Home · Reels · ⊕ Make · Posts · Me, the Make sheet and the
@@ -114,8 +115,11 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
   const disabled = !owner && money.left === 0;
 
   const [makeOpen, setMakeOpen] = useState(false);
+  // "Miniature story": only for an account with miniature characters (server/miniature.ts), owner only.
+  const [miniature, setMiniature] = useState<MiniatureInfo | null>(null); const [miniatureOpen, setMiniatureOpen] = useState(false);
+  useEffect(() => { setMiniature(null); if (!owner || !ready || !account) return; let live = true; void api.miniature(account).then((info) => { if (live) setMiniature(info); }, () => undefined); return () => { live = false; }; }, [owner, ready, account]);
   const [accountOpen, setAccountOpen] = useState(false);
-  useEffect(() => { setMakeOpen(false); setAccountOpen(false); setFilmItem(null); setReadyItem(null); }, [route]);
+  useEffect(() => { setMakeOpen(false); setAccountOpen(false); setFilmItem(null); setReadyItem(null); setMiniatureOpen(false); }, [route]);
   const switchable = owner && (me?.workspaces?.length ?? 0) > 1;
   const accountButton = owner ? <AccountButton name={workspace?.name ?? 'Account'} onClick={switchable ? () => setAccountOpen(true) : undefined} /> : null;
   const ring = money.limit
@@ -139,7 +143,7 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
   else if (route === 'profile') page = <MeV2 me={me} account={account} workspace={workspace} plan={plan} onToast={onToast} />;
 
   const tab = route === 'reel' || route === 'cover' ? 'reels' : route === 'accounts' || route === 'clips' ? 'profile' : route === 'new' || route === 'plan' || route === 'ideas' ? 'home' : route;
-  const sheetOpen = makeOpen || accountOpen || Boolean(filmItem) || Boolean(readyItem);
+  const sheetOpen = makeOpen || miniatureOpen || accountOpen || Boolean(filmItem) || Boolean(readyItem);
   const chrome = <>
     {!stepPage && <TabBar tabs={[
       { id: 'home', label: 'Home', icon: 'home', href: '#home', current: tab === 'home' && !makeOpen },
@@ -149,7 +153,8 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
       { id: 'profile', label: 'Me', icon: 'user', href: '#profile', current: tab === 'profile' && !makeOpen },
     ]} />}
     {makeOpen && <MakeSheet aboveTabs={!stepPage} faceAccount={faceAccount} stick={stick} plan={plan} disabled={disabled} onClose={() => setMakeOpen(false)}
-      onUpload={onUpload} onUploadWithClips={onUploadWithClips} onNarration={onNarration} />}
+      onMiniature={miniature?.available ? () => setMiniatureOpen(true) : undefined} onUpload={onUpload} onUploadWithClips={onUploadWithClips} onNarration={onNarration} />}
+    {miniatureOpen && miniature && <MiniatureSheet account={account} info={miniature} onClose={() => setMiniatureOpen(false)} onToast={onToast} />}
     {accountOpen && <AccountSheet me={me} current={account} onPick={(id) => { choose(id); setAccountOpen(false); }} onClose={() => setAccountOpen(false)} />}
     {filmItem && <FilmSheet item={filmItem} now={week.now} onClose={() => setFilmItem(null)} onRecord={() => film('record')} onUpload={() => film('upload')}
       onSkip={owner && filmItem.stage === 'needs' ? () => { const id = filmItem.id; setFilmItem(null); void api.mentorSkip(id).then(() => { onToast('Skipped'); void week.reload(); }, (err) => onToast(errorText(err))); } : undefined}

@@ -1,4 +1,5 @@
 import { MOTION_SOUNDS } from './motion-sfx.js';
+import { cleanMusicPlan, MUSIC_SCHEMA, musicPrompt } from './music-director.js';
 import {
   STICK_THEMES,
   stickEnergies,
@@ -67,8 +68,9 @@ export function dropNulls(value: any): any {
 const LOOSE_PLANNER_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['badge', 'marquee', 'themeId', 'scenes', 'notes', 'tracker', 'cast', 'setPrompt', 'photoPrompts'],
+  required: ['badge', 'marquee', 'themeId', 'scenes', 'notes', 'tracker', 'cast', 'setPrompt', 'photoPrompts', 'music'],
   properties: {
+    music: MUSIC_SCHEMA,
     tracker: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'string' } },
     cast: { type: 'array', maxItems: 3, items: { type: 'object', additionalProperties: false, required: ['id', 'label'], properties: { id: { type: 'string' }, label: { type: 'string' } } } },
     setPrompt: { type: 'string' },
@@ -247,6 +249,7 @@ export function buildDirectorPrompt(words: Word[], duration: number, brief?: str
     'SOUND DESIGN:',
     `- For standard UI/transitions/impacts, set sfx to one of: ${CURATED_SFX_IDS.join(', ')}.`,
     '- When a scene calls for a specific real-world foley sound not in that list (e.g. "cash register bell", "mechanical keyboard typing", "camera shutter"), set sfxQuery to a 2–4 word English search phrase for Openverse Freesound AND still set sfx as a safe local fallback.',
+    musicPrompt(duration),
     '- Keep headlines crisp (<= 55 chars, in the same language/script as the narration or clean English) and card items concise so nothing wraps awkwardly.',
     isBusiness
       ? '- BUSINESS RULES for every headline, note and card item: keep claims grounded in the spoken workflow; never promise guaranteed profits, instant crores/lakhs, or zero-risk returns.'
@@ -365,6 +368,7 @@ export async function planStickReelWithAi(options: {
         themeId: options.themeId || raw.themeId || existing.themeId,
         scenes: mapped,
         words,
+        score: cleanMusicPlan(raw.music, words.map((word) => word.id)),
         notes: Array.isArray(raw.notes) ? raw.notes : [],
         style: existing.style ?? 'cinematic',
         tracker: Array.isArray(raw.tracker) ? raw.tracker : existing.tracker,
@@ -383,8 +387,9 @@ export async function planStickReelWithAi(options: {
 // ---------------------------------------------------------------- duo reels (Jithu & Vackachan)
 
 const DUO_PLAN_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['tracker', 'setPrompt', 'photoPrompts', 'lines'],
+  type: 'object', additionalProperties: false, required: ['tracker', 'setPrompt', 'photoPrompts', 'lines', 'music'],
   properties: {
+    music: MUSIC_SCHEMA,
     tracker: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'string' } },
     setPrompt: { type: 'string' },
     photoPrompts: { type: 'array', minItems: 6, maxItems: 6, items: { type: 'object', additionalProperties: false, required: ['kind', 'prompt'], properties: { kind: { type: 'string', enum: ['photo', 'screenshot', 'article'] }, prompt: { type: 'string' } } } },
@@ -416,6 +421,7 @@ export function duoPlanPrompt(scenes: StickSceneV2[], words: Word[], niche?: Nic
     'SOUND DESIGN (same as our solo reels):',
     `- sfx: a sound on the line's first word, one of: ${CURATED_SFX_IDS.join(', ')}. Use impacts on Vackachan's loud or shouted lines and on punchlines, swishes or pops on reactions; leave it out on plain lines so the sounds stay meaningful (roughly a third to half of the lines).`,
     '- sfxQuery: when a line talks about a real-world sound not in that list (e.g. "phone notification", "shutter rolling down", "crowd laughing", "cash register bell"), give a 2-4 word English search phrase for Openverse Freesound AND still set sfx as a safe local fallback.',
+    `${musicPrompt(scenes.at(-1)?.at ?? 40)}\n  In music, write the LINE NUMBER from the dialogue below as the wordId (e.g. "0", "7").`,
     niche === 'business-ai' ? '- No fake revenue claims.' : '- No outcome guarantees, no patient names; no gore or dental close-ups of real mouths.',
     '',
     'DIALOGUE:',
@@ -447,8 +453,13 @@ export async function planDuoReelWithAi(options: {
     return { ...rest, ...(photo !== undefined ? { photo } : {}), ...(plan && Number.isInteger(plan.chapter) ? { chapter: Math.max(0, Math.min(2, plan.chapter)) } : {}),
       ...(sfx ? { sfx } : {}), ...(sfxQuery ? { sfxQuery } : {}) };
   });
+  // The director names dialogue lines; the score is kept on the first word of each line.
+  const lineWord = new Map(scenes.map((scene, i) => [String(i), existing.words.find((word) => word.start >= scene.at - 0.05)?.id]));
+  const byLineScore = cleanMusicPlan((raw as { music?: unknown }).music, lineWord.keys()); const wordOf = <T extends { wordId: string }>(items: T[]) => items.flatMap((item) => { const wordId = lineWord.get(item.wordId); return wordId ? [{ ...item, wordId }] : []; });
+  const reveal = byLineScore?.reveal && lineWord.get(byLineScore.reveal);
+  const score = byLineScore && { serious: byLineScore.serious, parts: wordOf(byLineScore.parts), silences: wordOf(byLineScore.silences), ...(reveal ? { reveal } : {}) };
   return validateStickDraft({
-    ...existing, scenes, style: 'vackachan-jithu',
+    ...existing, scenes, ...(score?.parts.length ? { score } : {}), style: 'vackachan-jithu',
     tracker: Array.isArray(raw.tracker) ? raw.tracker : existing.tracker,
     setPrompt: typeof raw.setPrompt === 'string' ? raw.setPrompt : existing.setPrompt,
     photoPrompts: prompts.map((p) => String(p.prompt ?? '')),
