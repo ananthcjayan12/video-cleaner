@@ -127,7 +127,7 @@ export const newAutoJob = (options: AutoOptions): AutoJob => options.miniature ?
 export const REDO_FROM: AutoStageId[] = ['transcribe', 'clean', 'review', 'montage', 'guide', 'hybrid-plan', 'hybrid-make', 'cutaway-plan', 'broll-plan', 'edit', 'cutaways', 'motion', 'package'];
 /** Marks `from` and every later step to run again; earlier steps stay done. Returns false when the reel has no such step. */
 export function resetStagesFrom(job: AutoJob, from: AutoStageId) {
-  if (!REDO_FROM.includes(from)) return false;
+  if (!REDO_FROM.includes(from) && !(from === 'compose' && job.options.miniature)) return false;
   const order = AUTO_STAGES.map(([id]) => id);
   const target = job.stages.find((s) => s.id === from);
   if (!target || (target.state === 'skipped' && from !== 'review')) return false;

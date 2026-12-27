@@ -51,9 +51,13 @@ test('a stamp in the last shot makes room for the sign-off', () => {
   const last = plan(); last.shots[3].props = [{ kind: 'stamp', at: '3.0', spot: 'low', text: 'CHECK', to: '', toAt: '', good: true, items: [] }];
   const end = buildReel(last, { ...facts, levels: [], signoff: 'Dr. Pooja' }).shots[3]; assert.ok(!end.props.some((p) => p.kind === 'stamp')); assert.ok(end.props.some((p) => p.text === 'Dr. Pooja'));
 });
+test('a close-up at the end carries the sign-off above the head', () => {
+  const last = plan(); last.shots[3] = shot('3.0', 'close', 'p4', { big: [{ text: 'DM', at: '3.0', until: '', spot: 'bottom', color: 'white', slam: false }] });
+  assert.ok(buildReel(last, { ...facts, levels: [], signoff: 'Roots' }).shots[3].props.some((p) => p.text === 'Roots' && Number(p.y) < 300));
+});
 test('the built reel: order, name tags once, DM bubble, silence kept quiet, mouths by speaker', () => {
   const reel = buildReel(plan(), { ...facts, levels: Array(198).fill(0.5), signoff: 'Dr. Pooja' });
-  assert.equal(reel.shots.length, 4); assert.ok(reel.shots.every((s, i) => !i || s.at > reel.shots[i - 1].at)); assert.equal(reel.shots[0].big[0].text, 'VENEER'); assert.equal(plainText('DM FOR/ALIGNERS 💬'), 'DM FOR/ALIGNERS');
+  assert.equal(reel.shots.length, 4); assert.ok(reel.shots.every((s, i) => !i || s.at > reel.shots[i - 1].at)); assert.equal(reel.shots[0].big[0].text, 'VENEER'); assert.equal(plainText('DM FOR/ALIGNERS 💬'), 'DM FOR/ALIGNERS'); assert.equal(plainText('നാണക്കേടാ/Doctor-േ!'), 'നാണക്കേടാ/ഡോക്ടറേ!');
   const tags = reel.shots.flatMap((s) => s.props).filter((p) => p.kind === 'tag').map((p) => p.text); assert.deepEqual(tags, ['NIKHIL', 'Dr. Pooja']); assert.ok(reel.shots[3].props.some((p) => p.kind === 'chat')); assert.equal(reel.shots[2].big[0].text, '...');
   assert.ok(!reel.sfx.some((s) => s.name === 'ding')); assert.ok(reel.voices.Nikhil[30] > 0 && reel.voices.Pooja[30] === 0 && reel.voices.Pooja[150] > 0 && reel.voices.Nikhil[150] === 0);
   assert.deepEqual(reel.cutouts.sort(), ['n1', 'p4', 'stare']);

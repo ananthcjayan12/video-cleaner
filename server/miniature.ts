@@ -107,7 +107,7 @@ export const MINI_PLAN_SCHEMA = obj({
   shots: many(obj({ at: str, kind: pick('stage', 'cutaway', 'close', 'stare'), into: pick('cut', 'whip', 'zoom', 'iris', 'up'), picture: str,
     actors: many(obj({ pose: str, side: pick('center', 'left', 'right'), shake: yes })),
     big: many(obj({ text: str, at: str, until: str, spot: pick('top', 'bottom'), color: pick('white', 'yellow', 'blue'), slam: yes })),
-    props: many(obj({ kind: pick('check', 'stamp', 'counter', 'spark', 'arrow', 'hearts', 'tag'), at: str, spot: pick('left', 'right', 'middle', 'low'), text: str, to: str, toAt: str, good: yes, items: many(obj({ text: str, at: str, ok: yes })) })), zoomAt: str })),
+    props: many(obj({ kind: pick('check', 'stamp', 'counter', 'spark', 'hearts', 'tag'), at: str, spot: pick('left', 'right', 'middle', 'low'), text: str, to: str, toAt: str, good: yes, items: many(obj({ text: str, at: str, ok: yes })) })), zoomAt: str })),
   sounds: many(obj({ name: pick(...SOUND_NAMES), at: str })), music: MUSIC_SCHEMA, cover: obj({ headline: str, picture: str, left: str, right: str }),
 }) as Record<string, unknown>;
 
@@ -138,7 +138,7 @@ RULES
 3. newPoses: ${friends.length ? `4-5 for the cartoon friend (cast "${friends[0]}"): face acting (dead serious, proud, sudden panic...) plus the exact prop of the script in the hands` : 'at most 2, only for cast "extra": an ORIGINAL cartoon person for a patient the doctors quote (say age, clothes, feeling and pose; who = the name of the doctor whose voice is heard)'}. Ids: short lowercase letters and numbers. "what" is one English sentence. Hands and things stay below the shoulders, clear of the head.${friends.length ? ' who = empty.' : ''}
 4. newPictures: ${input.newPictures - 2}-${input.newPictures}. A "stage" is an empty toy set with clear floor in the lower middle; a "cutaway" is ONE big clear funny idea readable in half a second (a tooth wearing running shoes, a phone locked with a chain...). Concrete English description: objects, colours, light. No people or faces, no text, letters, numbers or logos, no blood, no needles, no real brands. Teeth are clean toy models. Every new picture is used at least once.
 5. big words: 1-2 per shot, on the exact word they say, short: at most 14 letters a line, "/" makes a second line. Malayalam in Malayalam script, English in CAPITALS, as people say it. Only words that are said or in the owner's screen words; never a promise ("best", "painless", "permanent", "100%"), price or brand. until = the id of the word where it goes away ("" = stays to the end of the shot). spot "top" by default; "bottom" in a close shot or as the second word of a cutaway. slam = a hard hit for the punchline (at most 8 in the reel). color: yellow for the key word, blue for the doctor's calm words, else white. A stare has "...".
-6. props (at most one in most shots, none in half of them): check = a small list card (items ticked on their words, ok false = a red cross; at most 3 items of 1-2 words); stamp = a rubber stamp (good true = green, false = red); counter = a card whose text turns into "to" at toAt; tag = a small label for a thing; spark, hearts, arrow = small effects. Name tags, the DM bubble and the clinic name are added by the app: never add them. Unused fields are "" or [] or false.
+6. props (at most one in most shots, none in half of them): check = a small list card (items ticked on their words, ok false = a red cross; at most 3 items of 1-2 words); stamp = a rubber stamp (good true = green, false = red); counter = a card whose text turns into "to" at toAt; tag = a small label for a thing; spark, hearts = small effects. Name tags, the DM bubble and the clinic name are added by the app: never add them. Unused fields are "" or [] or false.
 7. zoomAt: in about half of the stage shots, the word on which the camera pushes in ("" = no push).
 8. sounds (8-12 in the reel): hit, ding (right idea), swish, deep (shock), notify (phone), shutter (camera), buzz (wrong), low (awkward silence). On exact words.
 9. The facts of the script are the doctor's: never add a dental claim of your own.
@@ -148,7 +148,7 @@ In music, wordId and revealWordId are the ids above ("3.0"). A SILENT LOOK is si
 }
 
 /** The comic font has no emoji: they are left out of words on the screen. */
-export const plainText = (text: string) => text.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/\s+/g, ' ').replace(/\s*\/\s*/g, '/').replace(/^\/|\/$/g, '').trim();
+export const plainText = (text: string) => text.replace(/Doctor-േ/gi, 'ഡോക്ടറേ').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/\s+/g, ' ').replace(/\s*\/\s*/g, '/').replace(/^\/|\/$/g, '').trim();
 const PALETTE: Array<[string, string]> = [['#ff9f1c', '#ffb84d'], ['#1f8fff', '#4aa8ff'], ['#e84a8a', '#f56ca3'], ['#12a7a0', '#2cc2ba'], ['#7b4dff', '#9a78ff'], ['#1fa87a', '#35bd8d']];
 const COLOR = { white: '#fff', yellow: '#ffd83a', blue: '#7ff0ff' };
 /** What is wrong with a plan (empty = fine); the director gets it back once. */
@@ -193,7 +193,7 @@ export function buildReel(plan: MiniPlan, input: { words: MiniWord[]; lines: Min
   const planned = (plan.shots ?? []).filter((shot) => at(shot.at) !== undefined);
   planned.forEach((shot, i) => {
     const silence = shot.kind === 'stare'; const word = at(shot.at)!; const start = i ? Math.max(0.1, word + (silence ? 0.03 : -0.09)) : 0; const next = planned[i + 1] ? at(planned[i + 1].at)! - 0.09 : duration;
-    const before = shots.at(-1); const actors = (shot.actors ?? []).slice(0, 2).filter((a) => owner.has(a.pose)); const two = actors.length === 2; const same = i > 0 && planned[i - 1].picture === shot.picture && before?.actors.length;
+    const before = shots.at(-1); const actors = (shot.actors ?? []).slice(0, 2).filter((a) => owner.has(a.pose)); const two = actors.length === 2; const tall = shot.kind === 'stage' && (shot.big ?? []).some((big) => big.text.includes('/')); const same = i > 0 && planned[i - 1].picture === shot.picture && before?.actors.length;
     const out: Shot = { at: +start.toFixed(3), into: i ? (silence ? undefined : shot.into) : undefined, actors: [], big: [], props: [], cam: [] };
     if (shot.kind === 'close') { out.rays = PALETTE[ray++ % PALETTE.length]; out.quiet = true; if (out.into === 'iris') out.into = 'cut'; } else { out.bg = `${shot.picture}.jpg`; pictures.add(shot.picture); }
     if (shot.kind === 'cutaway') out.drift = 0.15; if (silence) { out.drift = 0.02; out.quiet = true; }
@@ -203,7 +203,7 @@ export function buildReel(plan: MiniPlan, input: { words: MiniWord[]; lines: Min
       else if (shot.kind === 'close') out.actors.push({ ...base, at: start - 0.5, height: 1760, x: 540, bottom: 2075, ...(a.shake ? { shake: 18 } : {}) });
       else {
         const left = two && (a.side === 'left' || (a.side === 'center' && k === 0)); const x = two ? (left ? 315 : 775) : 540;
-        out.actors.push({ ...base, height: two ? 1090 : 1130, x, ...(i === 0 || same ? { at: start - 1 } : { enter: two ? (left ? 'left' : 'right') : 'pop', at: start - 0.2 }), ...(a.shake ? { shake: 22 } : {}) });
+        out.actors.push({ ...base, height: (two ? 1090 : 1130) - (tall ? 90 : 0), x, ...(i === 0 || same ? { at: start - 1 } : { enter: two ? (left ? 'left' : 'right') : 'pop', at: start - 0.2 }), ...(a.shake ? { shake: 22 } : {}) });
       }
     });
     const spoken = (time: number) => Math.max(i ? 0 : -1, Math.min(time - 0.03, next - 0.2)); let bottom = false;
@@ -225,7 +225,7 @@ export function buildReel(plan: MiniPlan, input: { words: MiniWord[]; lines: Min
       else if (prop.kind === 'counter') { if (text && prop.to) out.props.push({ ...common, x: 540, y: stage ? 1330 : bottom ? 1150 : 1330, text, to: prop.to.replaceAll('/', ' '), toAt: +Math.max(time + 0.3, spoken(at(prop.toAt) ?? time + 0.5)).toFixed(3), w: Math.min(130, Math.floor(760 / Math.max(5, Math.max(text.length, prop.to.length)) * 1.5)) }); }
       else if (prop.kind === 'tag') { if (text) out.props.push({ ...common, text, x: Math.max(260, Math.min(820, x)), w: Math.min(80, Math.floor(620 / Math.max(5, text.length) * 1.5)), tilt: prop.spot === 'left' ? -4 : 4 }); }
       else if (prop.kind === 'hearts') out.props.push({ ...common, x: 540, y: 1600, w: 420, front: false });
-      else out.props.push({ ...common, w: prop.kind === 'arrow' ? 210 : 170 });
+      else if (prop.kind === 'spark') out.props.push({ ...common, w: 170 }); // no arrows: nobody knows yet where the thing is in the picture
     }
     if (stage) for (const [k, a] of actors.entries()) { const id = owner.get(a.pose)!; if (!id || extra.has(a.pose) || tagged.has(id)) continue; tagged.add(id); out.props.push({ kind: 'tag', at: +(start + 0.35 + k * 0.2).toFixed(3), x: two ? (out.actors[k].x as number) : 540, y: 1425, text: cast.members[id].label, w: 64, tilt: k ? 3 : -3, color: '#fff', front: true }); }
     const zoom = shot.zoomAt ? at(shot.zoomAt) : undefined;
@@ -236,9 +236,8 @@ export function buildReel(plan: MiniPlan, input: { words: MiniWord[]; lines: Min
   // The last words to the viewer: a DM bubble when the script asks for one, and who it is from.
   const end = shots.at(-1); const dm = words.find((w) => w.line === last && /^DM\b/i.test(w.text));
   if (end) {
-    const twoUp = end.actors.length === 2;
-    if (dm) { const holder = shots.filter((s) => s.at <= dm.start).at(-1) ?? end; if (holder !== end) { /* the bubble stays with the closing shot */ } holder.props = holder.props.filter((p) => p.kind === 'tag'); holder.props.push({ kind: 'chat', at: +Math.max(holder.at + 0.12, dm.start - 0.55).toFixed(3), toAt: +Math.max(holder.at + 0.25, dm.start).toFixed(3), x: holder.actors.length === 2 || !holder.actors.length ? 540 : 815, y: holder.actors.length === 2 ? 640 : 770, text: 'DM/ചെയ്യ്!', w: 88, float: true, front: true }); }
-    end.props = end.props.filter((p) => !['tag', 'stamp', 'counter'].includes(String(p.kind)) || (p.y as number) < 1250); if (!end.quiet || !end.big.length) end.props.push({ kind: 'tag', at: +(end.at + 0.3).toFixed(3), x: 540, y: twoUp ? 1430 : 1425, text: input.signoff, w: input.signoff.length > 14 ? 60 : 70, tilt: -1, color: '#fff', front: true });
+    if (dm) { const holder = shots.filter((s) => s.at <= dm.start).at(-1) ?? end; if (holder !== end) { /* the bubble stays with the closing shot */ } holder.props = holder.props.filter((p) => p.kind === 'tag'); holder.props.push({ kind: 'chat', at: +Math.max(holder.at + 0.12, dm.start - 0.55).toFixed(3), toAt: +Math.max(holder.at + 0.25, dm.start).toFixed(3), x: holder.actors.length === 2 || !holder.actors.length ? 540 : 815, y: holder.actors.length === 2 ? 1215 : 770, text: 'DM/ചെയ്യ്!', w: 88, float: true, front: true }); }
+    end.props = end.props.filter((p) => !['tag', 'stamp', 'counter'].includes(String(p.kind)) || (p.y as number) < 1250); end.props.push({ kind: 'tag', at: +(end.at + 0.3).toFixed(3), x: 540, y: end.quiet ? 215 : 1430, text: input.signoff, w: input.signoff.length > 14 ? 60 : 70, tilt: -1, color: '#fff', front: true });
   }
   const voices: Record<string, number[]> = {}; for (const id of input.speakers) voices[cast.members[id].name] = levels.map(() => 0);
   for (const q of place) if (!q.silent) { const track = voices[cast.members[castId(cast, q.who)!]?.name]; for (let f = Math.max(0, Math.floor(q.start * 30) - 1); track && f < Math.min(levels.length, Math.floor(q.end * 30) + 3); f += 1) track[f] = levels[f]; }
@@ -355,7 +354,7 @@ export async function cutPoses(jobs: Array<{ id: string; raw: string; publicDir:
   }));
   const file = path.join(dir, `cuts-${Date.now()}.json`); await saveJson(file, cuts); await runTool(tools.python, ['-I', path.join(repo, 'server', 'miniature_cut.py'), file], tools);
 }
-const poseCheck = 'exactly one figure, whole body with shoes inside the picture, two hands with five fingers each, hands clear of the head, plain flat grey background, no text or logos.';
+const poseCheck = 'the head is as large against the body, and the hair and face the same, as in the reference; exactly one figure, whole body with shoes inside the picture, two hands with five fingers each, hands clear of the head, plain flat grey background, no text or logos.';
 export const pictureCheck = (kind: 'stage' | 'cutaway') => `no text, letters, numbers or logos anywhere; no people or faces; ${kind === 'stage' ? 'the lower middle is clear empty floor' : 'one big idea that is understood in half a second'}; teeth look like clean toy models.`;
 const withCheck = (prompt: string, check: string) => `${prompt}\n\nBefore you finish, open the picture and check it: ${check} If it fails, make it again once with the problem fixed and save only the final picture.`;
 
@@ -366,8 +365,8 @@ export async function makePictures(dir: string, plan: MiniPlan, cast: MiniatureC
   const requests: ImageRequest[] = []; const isPose = new Set(plan.newPoses.map((pose) => pose.id));
   for (const pose of plan.newPoses) {
     const from = cast.members[pose.cast]; const outputPath = path.join(raw, `${pose.id}.png`);
-    requests.push(from ? { id: pose.id, outputPath, references: [path.join(lib, 'raw', from.base)], prompt: withCheck(`Reference 1 is an original cartoon character named ${from.name}. Draw exactly the SAME character again: ${from.look}; same 3D cartoon style, same proportions and lighting, facing the camera. ${FIGURE} New pose: ${pose.what}`, poseCheck) }
-      : { id: pose.id, outputPath, references: [], prompt: withCheck(EXTRA + pose.what, poseCheck) });
+    requests.push(from ? { id: pose.id, outputPath, references: [path.join(lib, 'raw', from.base)], prompt: withCheck(`Reference 1 is an original cartoon character named ${from.name}. Draw exactly the SAME character again: ${from.look}; same 3D cartoon style and lighting, facing the camera. KEEP the oversized head at the same size against the body as in reference 1 (about a third of the whole height), the same hair shape, wide face and short legs: only the pose, the expression and the thing in the hands change. ${FIGURE} New pose: ${pose.what}`, poseCheck) }
+      : { id: pose.id, outputPath, references: [], prompt: withCheck(EXTRA + pose.what, poseCheck.replace(/^.*?reference; /, '')) });
   }
   for (const picture of plan.newPictures) requests.push({ id: picture.id, outputPath: path.join(raw, `${picture.id}.png`), references: [], prompt: withCheck((picture.kind === 'stage' ? STAGE : CUTAWAY) + picture.what, pictureCheck(picture.kind)) });
   const missing = async () => { const out = []; for (const request of requests) if (!await there(request.outputPath) && !await there(path.join(publicDir, `${request.id}.${isPose.has(request.id) ? 'json' : 'jpg'}`))) out.push(request); return out; };

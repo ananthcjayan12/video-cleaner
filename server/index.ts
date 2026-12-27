@@ -7523,7 +7523,7 @@ app.post('/api/projects/:id/auto/redo', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id));
   if (!isAdmin(res) && !(await workspaceFor(projectWorkspaceId(project))).redoSteps) return void res.status(403).json({ error: 'Redoing steps is not switched on for this account.' });
   const from = String(req.body?.from ?? '') as AutoStageId;
-  if (!REDO_FROM.includes(from)) return void res.status(400).json({ error: 'Pick a step to redo.' });
+  if (!REDO_FROM.includes(from) && from !== 'compose') return void res.status(400).json({ error: 'Pick a step to redo.' });
   const live = autoJobs.get(project.id);
   if (live && ['running', 'review'].includes(live.state)) return void res.status(409).json({ error: live.state === 'review' ? 'This reel is waiting for your check. Stop it first, then redo a step.' : 'This reel is still being made. Wait for it or stop it first.' });
   const job = live ?? await fs.readFile(autoJobFile(project), 'utf8').then((text) => JSON.parse(text) as AutoJob).catch(() => null);
