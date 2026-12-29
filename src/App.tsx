@@ -120,7 +120,7 @@ function App() {
   const [codexModels, setCodexModels] = useState<import('./api').ModelOption[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsForm, setSettingsForm] = useState({
-    postpilotUrl: '', postpilotApiKey: '',
+    postpilotUrl: '', postpilotApiKey: '', googleMapsApiKey: '',
     elevenLabsApiKey: '', openAiApiKey: '', geminiApiKey: '', magnificApiKey: '', anthropicApiKey: '', apiTextModel: '', apiEffort: '', imageProvider: 'chatgpt-browser', codexImageModel: '', codexImageEffort: '', sttProvider: '', geminiSttModel: '', cleanEffort: '', planningEffort: '', picturesProvider: '', picturesModel: '', picturesEffort: '',
     openAiImageModel: '', geminiImageModel: '', grokModel: '', grokVideoModel: '', gflowProfile: '', gflowVideoModel: '', magnificVideoModel: '', magnificVideoEndpoint: '',
     codexBin: '', claudeBin: '', agyBin: '', cleanProvider: 'claude-cli', cleanModel: '', planningProvider: 'claude-cli', planningModel: '', codexModel: '', grokBin: '', gflowBin: '', ffmpegBin: '', ffprobeBin: '', projectsDir: '',
@@ -247,7 +247,7 @@ function App() {
   async function saveSettings() {
     await action('Saving local settings…', async () => {
       const result = await api.saveSettings(settingsForm); setSystem(result);
-      setSettingsForm((current) => ({ ...current, elevenLabsApiKey: '', openAiApiKey: '', geminiApiKey: '', magnificApiKey: '', anthropicApiKey: '', postpilotApiKey: '' }));
+      setSettingsForm((current) => ({ ...current, elevenLabsApiKey: '', openAiApiKey: '', geminiApiKey: '', magnificApiKey: '', anthropicApiKey: '', postpilotApiKey: '', googleMapsApiKey: '' }));
       setBrollSettings((current) => ({ ...current, provider: result.imageProvider }));
       await refreshAgyModels();
       await refreshCodexModels();
@@ -828,6 +828,7 @@ function SettingsPanel({ system, form, setForm, save, refresh, agyModels, codexM
       <label>Gemini image model<input value={form.geminiImageModel} onChange={(e) => setForm({ ...form, geminiImageModel: e.target.value })} placeholder={system?.imageProviders?.gemini.model || 'gemini-3.1-flash-image'} /></label>
       <label>OpenAI API key<input type="password" value={form.openAiApiKey} onChange={(e) => setForm({ ...form, openAiApiKey: e.target.value })} placeholder={system?.imageProviders?.openai.configured ? 'Configured — enter only to replace' : 'sk-…'} /></label>
       <label>OpenAI image model<input value={form.openAiImageModel} onChange={(e) => setForm({ ...form, openAiImageModel: e.target.value })} placeholder={system?.imageProviders?.openai.model || 'gpt-image-2'} /></label>
+      <label>Google Maps API key (travel reels)<input type="password" value={form.googleMapsApiKey} onChange={(e) => setForm({ ...form, googleMapsApiKey: e.target.value })} placeholder={system?.googleMaps?.configured ? 'Configured — enter only to replace' : 'AIza…'} /></label>
       <label>Claude CLI binary<input value={form.claudeBin} onChange={(e) => setForm({ ...form, claudeBin: e.target.value })} placeholder="Auto detect claude on PATH" /></label><label>AGY CLI binary<input value={form.agyBin} onChange={(e) => setForm({ ...form, agyBin: e.target.value })} placeholder="Auto detect agy on PATH" /></label><label>Codex text/image model override<input value={form.codexModel} onChange={(e) => setForm({ ...form, codexModel: e.target.value })} placeholder="CLI default" /></label><label>Codex binary<input value={form.codexBin} onChange={(e) => setForm({ ...form, codexBin: e.target.value })} placeholder="Auto detect from PATH" /></label>
       <label>Grok binary<input value={form.grokBin} onChange={(e) => setForm({ ...form, grokBin: e.target.value })} placeholder="Auto detect from PATH" /></label>
       <label>Grok agent model override<input value={form.grokModel} onChange={(e) => setForm({ ...form, grokModel: e.target.value })} placeholder="CLI default" /></label>

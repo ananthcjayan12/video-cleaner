@@ -86,6 +86,7 @@ export type SystemStatus = {
   ffmpeg: { installed: boolean; path: string | null; capabilities?: { videoToolboxDecode: boolean; h264VideoToolbox: boolean; hevcVideoToolbox: boolean } };
   ffprobe: { installed: boolean; path: string | null };
   elevenLabs: { configured: boolean };
+  googleMaps?: { configured: boolean };
   postpilot?: { configured: boolean; url: string | null; keySaved: boolean };
   apiEngines?: { anthropic: { configured: boolean; model: string; effort: string }; gemini: { configured: boolean; imageModel: string }; allowedProfiles: EngineProfile[] };
   transcription?: { provider: 'gemini' | 'elevenlabs'; model: string; configured: boolean };

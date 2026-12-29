@@ -192,6 +192,8 @@ type LocalSettings = {
   /** The music director scores every new reel from the library of recordings (music-director.ts). On unless set to false: then the old quiet loop. */
   musicDirector?: boolean;
   elevenLabsApiKey?: string; openAiApiKey?: string; geminiApiKey?: string; imageProvider?: ImageProvider;
+  /** Google Maps (Routes + Places) for travel reels: real train, bus and walking times and opening hours. */
+  googleMapsApiKey?: string;
   // PostPilot (our scheduler) for posting finished reels to each account's Instagram channel.
   postpilotUrl?: string; postpilotApiKey?: string;
   // API engines for customer ("api") accounts.
@@ -479,6 +481,7 @@ async function resolvedSettings() {
     musicDirector: localSettings.musicDirector !== false,
     postpilotUrl: localSettings.postpilotUrl || process.env.POSTPILOT_URL || '',
     postpilotApiKey: localSettings.postpilotApiKey || process.env.POSTPILOT_API_KEY || '',
+    googleMapsApiKey: localSettings.googleMapsApiKey || process.env.GOOGLE_MAPS_API_KEY || '',
     openAiApiKey: localSettings.openAiApiKey || process.env.OPENAI_API_KEY || '',
     geminiApiKey: localSettings.geminiApiKey || process.env.GEMINI_API_KEY || '',
     anthropicApiKey: localSettings.anthropicApiKey || process.env.ANTHROPIC_API_KEY || '',
@@ -638,7 +641,7 @@ async function systemStatus() {
     grok: { installed: grokInstalled, path: settings.grokBin || null, model: settings.grokModel || 'CLI default', videoModel: settings.grokVideoModel },
     gflow: { installed: gflowInstalled, authenticated: gflowAuthenticated, path: settings.gflowBin || null, model: settings.gflowVideoModel, profile: settings.gflowProfile || 'default' },
     ffmpeg: { installed: ffmpegInstalled, path: settings.ffmpegBin || null, capabilities }, ffprobe: { installed: ffprobeInstalled, path: settings.ffprobeBin || null },
-    elevenLabs: { configured: Boolean(settings.elevenLabsApiKey) }, imageProvider: settings.imageProvider, onlineSounds: settings.onlineSounds, musicDirector: settings.musicDirector,
+    elevenLabs: { configured: Boolean(settings.elevenLabsApiKey) }, googleMaps: { configured: Boolean(settings.googleMapsApiKey) }, imageProvider: settings.imageProvider, onlineSounds: settings.onlineSounds, musicDirector: settings.musicDirector,
     postpilot: { configured: Boolean(settings.postpilotUrl && settings.postpilotApiKey), url: settings.postpilotUrl || null, keySaved: Boolean(settings.postpilotApiKey) },
     apiEngines: { anthropic: { configured: Boolean(settings.anthropicApiKey), model: settings.apiTextModel, effort: settings.apiEffort }, gemini: { configured: Boolean(settings.geminiApiKey), imageModel: settings.geminiImageModel }, allowedProfiles: allowedProfiles() },
     transcription: { provider: settings.sttProvider, model: settings.sttProvider === 'gemini' ? settings.geminiSttModel : 'scribe_v2', configured: Boolean(settings.sttProvider === 'gemini' ? settings.geminiApiKey : settings.elevenLabsApiKey) },
@@ -1482,6 +1485,7 @@ app.put('/api/settings', route(async (req, res) => {
   if (body.musicDirector !== undefined) localSettings.musicDirector = body.musicDirector === false || body.musicDirector === 'off' ? false : undefined;
   if (typeof body.postpilotUrl === 'string') localSettings.postpilotUrl = postPilotOrigin(body.postpilotUrl) || undefined;
   if (typeof body.postpilotApiKey === 'string' && body.postpilotApiKey.trim()) localSettings.postpilotApiKey = body.postpilotApiKey.trim();
+  if (typeof body.googleMapsApiKey === 'string' && body.googleMapsApiKey.trim()) localSettings.googleMapsApiKey = body.googleMapsApiKey.trim();
   if (typeof body.apiEffort === 'string') localSettings.apiEffort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(body.apiEffort) ? body.apiEffort : undefined; if (typeof body.imageProvider === 'string') localSettings.imageProvider = providerValue(body.imageProvider);
   if (typeof body.codexImageModel === 'string') localSettings.codexImageModel = body.codexImageModel.trim().slice(0, 80) || undefined;
   if (typeof body.codexImageEffort === 'string') localSettings.codexImageEffort = ['low', 'medium', 'high', 'xhigh'].includes(body.codexImageEffort) ? body.codexImageEffort : undefined;
