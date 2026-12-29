@@ -81,3 +81,8 @@ test('Openverse foley: shorter search words, and longer takes when no short clip
   const pour = [{ id: 'long', url: 'u', duration: 17749, license: 'by', title: 'Serving Water Slowly', tags: [{ name: 'Glass' }] }, { id: 'short', url: 'u', duration: 3000, license: 'by', title: 'Water to glass' }];
   assert.deepEqual(pickOpenverseCandidates(pour, 5000, 'water pouring glass').map((r) => r.id), ['short', 'long']);
 });
+
+test('Openverse account: without a key file the search goes on without an account', async () => {
+  const { openverseAccessToken } = await import('./openverse-sfx.js');
+  assert.equal(await openverseAccessToken('/nonexistent/openverse.json'), '');
+});

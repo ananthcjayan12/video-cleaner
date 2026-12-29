@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { atomicWriteJson } from './project-store.js';
 
@@ -30,6 +31,33 @@ type CacheIndex = {
 const CACHE_DIR = path.resolve('assets/sfx-cache');
 const INDEX_PATH = path.join(CACHE_DIR, 'index.json');
 const OPENVERSE_API = 'https://api.openverse.org/v1/audio/';
+const OPENVERSE_TOKEN_API = 'https://api.openverse.org/v1/auth_tokens/token/';
+
+let openverseToken: { value: string; expiresAt: number } | null = null;
+/**
+ * The free Openverse account (10,000 searches a day instead of 10). Its key is in ~/.video-cleaner/openverse.json
+ * { client_id, client_secret }. No file, or a refused key: '' and the search goes on without an account.
+ */
+export async function openverseAccessToken(keyFile = path.join(os.homedir(), '.video-cleaner/openverse.json'), now = Date.now()): Promise<string> {
+  if (openverseToken && openverseToken.expiresAt > now) return openverseToken.value;
+  openverseToken = null;
+  try {
+    const key = JSON.parse(await fs.readFile(keyFile, 'utf8')) as { client_id?: string; client_secret?: string };
+    if (!key.client_id || !key.client_secret) return '';
+    const response = await fetch(OPENVERSE_TOKEN_API, {
+      method: 'POST',
+      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: key.client_id, client_secret: key.client_secret }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return '';
+    const body = await response.json() as { access_token?: string; expires_in?: number };
+    if (!body.access_token) return '';
+    openverseToken = { value: body.access_token, expiresAt: now + Math.max(0, (body.expires_in ?? 3600) - 300) * 1000 };
+    return openverseToken.value;
+  } catch {
+    return '';
+  }
+}
 
 function normalizeQuery(query: string) {
   return query.toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -149,8 +177,9 @@ export function pickOpenverseCandidates(results: OpenverseAudioResult[], maxMs: 
 async function searchOpenverse(q: string, base: URLSearchParams): Promise<OpenverseAudioResult[] | null> {
   const params = new URLSearchParams(base); params.set('q', q);
   try {
+    const token = await openverseAccessToken();
     const response = await fetch(`${OPENVERSE_API}?${params.toString()}`, {
-      headers: { Accept: 'application/json', 'User-Agent': 'video-cleaner-stick-reel/2.0' },
+      headers: { Accept: 'application/json', 'User-Agent': 'video-cleaner-stick-reel/2.0', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) return null;
