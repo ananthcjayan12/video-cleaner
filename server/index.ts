@@ -4924,6 +4924,7 @@ const mentorScriptRoute = async (req: express.Request, res: express.Response) =>
   else if (old && inPlace && (rulesOnly || old.mentor.movedFrom || old.mentor.placedAt)) card = { ...card, ...slotOf(old.mentor) };
   // a rewrite without a brief of its own keeps the one it had, so the test survives it
   const brief = asked ?? old?.mentor.brief ?? record?.brief; if (brief) card = { ...card, brief };
+  const requestId = requestIdFrom(req.body?.requestId); if (requestId) card = { ...card, requestId };
   if (remake && record) card = { ...card, day: record.day, time: record.time, ...(record.movedFrom ? { movedFrom: record.movedFrom } : {}), ...(record.placedAt ? { placedAt: record.placedAt } : {}) };
   const mediaKept = old && req.body?.keepMedia === true && !media.length ? old.media ?? [] : media;
   // R6 (2026-12-18): written at night for the day after tomorrow: its AI calls go through the Batch API until 6:30 am
@@ -4945,23 +4946,31 @@ const mentorScriptRoute = async (req: express.Request, res: express.Response) =>
   if (remake && record) await startRemake(ready as ReadyScript & { mentor: MentorCard }, record);
   res.json({ id: ready.id, title: ready.title, lines: ready.lines, rulesVersion: ready.rulesVersion, ...(remake ? { remade: true } : {}), ...(answer ? { brief: answer } : {}), ...(brief ? { briefChecks: ready.briefChecks ?? [], testMissed: testMissed(brief, ready.briefChecks ?? []) } : {}), url: `/?mode=stick-reel&ready=${encodeURIComponent(ready.id)}` });
 };
+/** The script a request already wrote, when PractiReel stopped before it could keep the answer. */
+async function scriptOfRequest(requestId: string, account: string) {
+  const item = (await loadReadyMentorScripts()).find((script) => script.mentor.requestId === requestId && (script.account ?? PERSONAL_WORKSPACE.id) === account);
+  return item ? { id: item.id, title: item.title, lines: item.lines, rulesVersion: item.rulesVersion, ...(item.mentor.brief ? { briefChecks: item.briefChecks ?? [], testMissed: testMissed(item.mentor.brief, item.briefChecks ?? []) } : {}) } : null;
+}
 app.post('/api/mentor/script', route(async (req, res) => {
   const requestId = requestIdFrom(req.body?.requestId); if (!requestId) return mentorScriptRoute(req, res);
   const account = String(req.body?.account ?? '');
   const begun = await mentorRequests.begin(requestId, account);
+  if (begun.start) { const written = await scriptOfRequest(requestId, account).catch(() => null); if (written) { await mentorRequests.finish(requestId, account, 200, written); return void res.json({ ...written, repeated: true, state: 'done' }); } }
   if (!begun.start) return void res.status(begun.record.state === 'done' ? begun.record.status ?? 200 : 202).json({ ...(begun.record.answer as object | undefined ?? {}), repeated: true, state: begun.record.state });
   // the answer is kept before it is sent: the caller may be gone by the time the script is written
   let status = 500; let answer: unknown = { error: 'It stopped before an answer.' };
-  const send = res.json.bind(res); res.json = ((body: unknown) => { status = res.statusCode; answer = body; return send(body); }) as typeof res.json;
+  const send = res.json.bind(res); res.json = ((body: unknown) => { status = res.statusCode; answer = body; return res; }) as typeof res.json;
   try { await mentorScriptRoute(req, res); }
-  catch (error) { answer = { error: error instanceof Error ? error.message : String(error) }; throw error; }
-  finally { await mentorRequests.finish(requestId, account, status, answer); }
+  catch (error) { status = 500; answer = { error: error instanceof Error ? error.message : String(error) }; }
+  await mentorRequests.finish(requestId, account, status, answer); res.json = send;
+  res.status(status).json(answer);
 }));
 /** What became of a request: asked before it is sent again, so an uncertain one is never done twice. */
 app.post('/api/mentor/request', route(async (req, res) => {
   const requestId = requestIdFrom(req.body?.requestId); if (!requestId) return void res.status(400).json({ error: 'Send a requestId.' });
   const record = await mentorRequests.get(requestId);
   if (!record || record.account !== String(req.body?.account ?? '')) return void res.json({ state: 'unknown' });
+  if (record.state === 'failed') { const written = await scriptOfRequest(requestId, record.account); if (written) return void res.json({ ...record, state: 'done', status: 200, answer: written }); }
   res.json(record);
 }));
 /** Which parts of a brief this clinic's reel can do, before anything is written or paid for. */

@@ -35,6 +35,8 @@ export type MentorCard = {
    */
   comment?: string;
   /** What Customers asked of this reel, control by control, and the test it belongs to (creative-brief.ts). */
+  /** The request of Customers that wrote it: found again after a restart, so asking twice never writes two. */
+  requestId?: string;
   brief?: CreativeBrief;
 };
 
