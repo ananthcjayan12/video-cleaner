@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { accountPaused, growthProfile, setAccountPause } from './growth-profile.js';
-import { answerBrief, applyBrief, checkScript, opensAs, readBrief, testMissed } from './creative-brief.js';
+import { accountPaused, growthProfile, mentorAddress, reelFacts, setAccountPause, spokenIn, spokenLanguages, spokenLines } from './growth-profile.js';
+import { answerBrief, applyBrief, checkCaption, checkScript, countedPoints, endingOf, opensAs, pacedSpeed, readBrief, testMissed } from './creative-brief.js';
 import { RequestLedger, requestIdFrom } from './mentor-requests.js';
 import { autoReelRequest } from './mentor-autopilot.js';
 import { hybridSwitchesFrom } from './hybrid-reel.js';
@@ -69,4 +69,42 @@ test('the same request is done once: at the same moment, again later, and after 
     assert.equal((await new RequestLedger(() => dir).get('handoff:demo:r2:v1'))!.state, 'failed');
     assert.equal((await new RequestLedger(() => dir).begin('handoff:demo:r2:v1', 'demo')).start, true);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('every new part of a brief is a real setting, checked, or honestly said to need a person', () => {
+  const how = (controls: Record<string, unknown>, mode: 'film' | 'ai' | 'stick', control: string) => answerBrief(brief(controls), mode).controls.find((c) => c.control === control)!.support;
+  assert.equal(how({ pacing: 'fast' }, 'ai', 'pacing'), 'setting'); assert.equal(how({ pacing: 'fast' }, 'film', 'pacing'), 'unsupported'); assert.equal(how({ pacing: 'slow' }, 'ai', 'pacing'), 'unsupported');
+  assert.equal(how({ format: 'film' }, 'film', 'format'), 'setting'); assert.equal(how({ format: 'film' }, 'ai', 'format'), 'unsupported');
+  assert.equal(how({ structure: 'list' }, 'ai', 'structure'), 'checked'); assert.equal(how({ structure: 'story' }, 'ai', 'structure'), 'direction');
+  assert.equal(how({ ending: 'save' }, 'film', 'ending'), 'checked'); assert.equal(how({ postCaption: 'long' }, 'ai', 'postCaption'), 'checked');
+  assert.ok(answerBrief(brief({ structure: 'story' }, 'structure'), 'ai').hold); // nobody would know whether it was a story
+  assert.equal(answerBrief(readBrief({ version: 1, tests: 'structure', personChecks: true, controls: { structure: 'story' } })!, 'ai').hold, undefined);
+});
+test('pace and caption length reach the reel; a normal pace changes nothing', () => {
+  const before = autoReelRequest('Demo', false);
+  const after = applyBrief(before, brief({ pacing: 'fast', postCaption: 'long' }), 'ai') as typeof before & { pace?: string; captionSize?: string };
+  assert.equal(after.pace, 'fast'); assert.equal(after.captionSize, 'long'); assert.equal('pace' in applyBrief(before, brief({ pacing: 'normal' }), 'ai'), false);
+  const steps = [1, 1.05, 1.1, 1.15, 1.2]; assert.equal(pacedSpeed(1, 'fast', steps), 1.1); assert.equal(pacedSpeed(1.15, 'fast', steps), 1.2); assert.equal(pacedSpeed(1.15, undefined, steps), 1.15);
+  const b = brief({ postCaption: 'short' }, 'postCaption'); assert.equal(testMissed(b, checkCaption(b, 'Short one. #dental #kerala')), false); assert.equal(testMissed(b, checkCaption(b, 'x'.repeat(400))), true);
+});
+test('endings and counted lists are read from the script in both languages', () => {
+  assert.equal(endingOf(['Brush softly.', 'Save this for later.']), 'save'); assert.equal(endingOf(['ഇത് ആവശ്യമുള്ളവർക്ക് ഷെയർ ചെയ്യൂ']), 'send'); assert.equal(endingOf(['കൂടുതൽ അറിയാൻ ഫോളോ ചെയ്യൂ']), 'follow');
+  assert.equal(endingOf(['നിങ്ങൾക്ക് ഇങ്ങനെ ഉണ്ടോ?']), 'question'); assert.equal(endingOf(['Brush twice.']), null);
+  assert.equal(countedPoints(['ഒന്ന്, പതുക്കെ തേക്കുക', 'രണ്ട്, രാത്രി തേക്കുക']), 2);
+  const list = brief({ structure: 'list' }, 'structure'); assert.equal(testMissed(list, checkScript(list, { lines: ['Three things.', '1. Soft brush', '2. Two minutes'] })), false); assert.equal(testMissed(list, checkScript(list, { lines: ['Brush softly.'] })), true);
+});
+test('what a published reel was like: facts only, and its language from what was said', () => {
+  const words = 'പല്ല് തേക്കുമ്പോൾ ചോര വരുന്നത് എന്തുകൊണ്ട് brush softly every day. ഇത് സേവ് ചെയ്യൂ.'.split(' ').map((text, n) => ({ text, start: n * 0.5, end: n * 0.5 + 0.4 }));
+  const facts = reelFacts({ name: 'Gums', postedAt: '2026-12-01T10:00:00Z', instagramPost: { mediaId: 'm1', status: 'published', trial: true }, transcript: { words } }, { finalSeconds: 31.6, options: { hybrid: { broll: { on: true, cardShare: 0.5 }, talking: { on: true } } }, package: { caption: 'Hello #a' } })!;
+  assert.equal(facts.language, 'ml'); assert.equal(facts.mode, 'ai'); assert.equal(facts.seconds, 32); assert.equal(facts.pictureShare, 'half'); assert.equal(facts.ending, 'save'); assert.equal(facts.captionLength, 5); assert.equal(facts.trial, true);
+  assert.ok(!JSON.stringify(facts).includes('തേക്കുമ്പോൾ')); assert.equal(reelFacts({ instagramPost: {} }, null), null);
+  assert.equal(spokenIn('Drink water before every meal and walk for ten minutes after it, every single day.'), 'en'); assert.equal(spokenIn('short'), null); assert.deepEqual(spokenLanguages([facts, { ...facts, language: null }]), { ml: 1 });
+  assert.deepEqual(spokenLines([{ text: 'One.' }, { text: 'Two' }, { text: 'three.' }]), ['One.', 'Two three.']);
+});
+test('questions to the mentor go to whoever runs the week', () => {
+  assert.equal(mentorAddress({}, () => { throw new Error('no file'); }), 'http://127.0.0.1:3093'); assert.equal(mentorAddress({}, () => '{"weekly":"growth"}'), 'http://127.0.0.1:3095');
+  assert.equal(mentorAddress({}, () => '{"weekly":"legacy"}'), 'http://127.0.0.1:3093'); assert.equal(mentorAddress({ MENTOR_URL: 'http://127.0.0.1:4100/' }, () => '{"weekly":"growth"}'), 'http://127.0.0.1:4100');
+});
+test('a test run cannot reach the live apps or the internet', async () => {
+  for (const url of ['http://127.0.0.1:3001/', 'http://127.0.0.1:3093/', 'http://localhost:3095/', 'https://practireels.srshti.co.in/']) await assert.rejects(fetch(url), (error: Error) => /Test stopped/.test(String((error as Error & { cause?: Error }).cause?.message ?? error.message)));
 });

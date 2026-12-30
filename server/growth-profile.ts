@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { countedPoints, endingOf, opensAs } from './creative-brief.js';
 
 /**
  * What the Customers dashboard may know about a clinic for its growth plans (owner's handoff, 2026-12-30): a short list
@@ -52,4 +53,41 @@ export function setAccountPause(pauses: AccountPauses | undefined, account: stri
   if (!on) delete next[account];
   else next[account] = next[account] ?? { at: now.toISOString(), ...(text(reason, 160) ? { reason: text(reason, 160)! } : {}) };
   return next;
+}
+
+/** What a published reel was like, for learning what works: facts, never what was said. */
+export type ReelFacts = { mediaId: string; postedAt: string | null; trial: boolean; mode: 'film' | 'ai' | 'stick' | null; seconds: number | null; language: string | null; opening: 'question' | 'statement' | null; ending: string | null;
+  list: boolean | null; wordsPerSecond: number | null; pictureShare: 'few' | 'half' | 'many' | null; captionLength: number | null; title: string };
+const SCRIPTS: Array<[string, RegExp]> = [['ml', /[\u0D00-\u0D7F]/g], ['hi', /[\u0900-\u097F]/g], ['ta', /[\u0B80-\u0BFF]/g], ['kn', /[\u0C80-\u0CFF]/g], ['te', /[\u0C00-\u0C7F]/g], ['en', /[A-Za-z]/g]];
+/** The language of a transcript by its letters; Malayalam reels carry many English words, so 40% is enough for it. */
+export function spokenIn(said: string): string | null {
+  const count = SCRIPTS.map(([id, re]) => [id, said.match(re)?.length ?? 0] as const); const all = count.reduce((n, [, c]) => n + c, 0); if (all < 40) return null;
+  const local = count.filter(([id]) => id !== 'en').sort((a, b) => b[1] - a[1])[0]; if (local[1] / all >= 0.4) return local[0];
+  return local[1] / all <= 0.1 ? 'en' : 'mixed';
+}
+/** Sentences from timed words: an end mark, or a pause of half a second. */
+export function spokenLines(words: Array<{ text: string; start?: number; end?: number }>): string[] {
+  const out: string[] = []; let line: string[] = [];
+  words.forEach((word, n) => { line.push(word.text); const next = words[n + 1]; if (!next || /[.?!।]["'”]?$/.test(word.text) || (next.start ?? 0) - (word.end ?? 0) > 0.5 && line.length >= 3) { out.push(line.join(' ')); line = []; } });
+  return out;
+}
+export function reelFacts(project: unknown, job: unknown): ReelFacts | null {
+  const p = record(project); const post = record(p.instagramPost); if (!post.mediaId) return null;
+  const j = record(job); const options = record(j.options); const hybrid = record(options.hybrid); const share = record(hybrid.broll).cardShare; const pkg = record(j.package);
+  const words = (record(p.transcript).words ?? []) as Array<{ text: string; start?: number; end?: number }>; const lines = Array.isArray(words) ? spokenLines(words) : [];
+  const last = words.length ? Number(words[words.length - 1].end) : 0; const seconds = Number(j.finalSeconds) || Number(record(p.media).duration) || null;
+  const talking = record(hybrid.talking);
+  return { mediaId: String(post.mediaId), postedAt: text(p.postedAt, 40), trial: post.trial === true, title: text(p.name, 120) ?? 'Reel',
+    mode: !job ? null : options.hybrid ? (options.cameraFace ? 'film' : talking.on === false && record(hybrid.broll).on === false ? 'stick' : 'ai') : options.miniature ? null : 'film',
+    seconds: seconds ? Math.round(seconds) : null, language: spokenIn(words.map((word) => word.text).join(' ')), opening: lines.length ? opensAs(lines[0]) : null, ending: lines.length ? endingOf(lines) ?? null : null, list: lines.length ? countedPoints(lines) >= 2 : null,
+    wordsPerSecond: words.length > 20 && last > 5 ? Math.round(words.length / last * 100) / 100 : null, pictureShare: !options.hybrid || options.cameraFace || typeof share !== 'number' ? null : share < 0.4 ? 'few' : share < 0.65 ? 'half' : 'many',
+    captionLength: typeof pkg.caption === 'string' && pkg.caption ? pkg.caption.replace(/#[^\s#]+/gu, '').trim().length : null };
+}
+export const spokenLanguages = (reels: ReelFacts[]) => { const out: Record<string, number> = {}; for (const { language } of reels) if (language) out[language] = (out[language] ?? 0) + 1; return out; };
+
+/** The mentor's address: a fixed one from the environment (a staging copy), else whoever owns the week. */
+export function mentorAddress(env: { MENTOR_URL?: string; CUSTOMERS_URL?: string }, ownerFile: () => string): string {
+  const clean = (url: string) => url.replace(/\/$/, ''); if (env.MENTOR_URL) return clean(env.MENTOR_URL);
+  let owner = ''; try { owner = String((JSON.parse(ownerFile()) as { weekly?: string }).weekly ?? ''); } catch { /* no file: the old Mentor */ }
+  return owner === 'growth' ? clean(env.CUSTOMERS_URL || 'http://127.0.0.1:3095') : 'http://127.0.0.1:3093';
 }

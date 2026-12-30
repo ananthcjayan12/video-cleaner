@@ -81,7 +81,7 @@ export function renderTrip(job: Pick<AutoJob, 'stages'>, id: AutoStageId): AutoS
   const pending = (stage: AutoStageId) => { const item = job.stages.find((s) => s.id === stage); return Boolean(item && item.state !== 'done' && item.state !== 'skipped'); };
   return id === 'captions' && pending('compose') ? ['captions', 'compose'] : [id];
 }
-export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' | 'chatgpt'; broll: boolean; captions: boolean; review: boolean; thumbnail?: boolean; postCaption?: boolean;
+export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' | 'chatgpt'; broll: boolean; captions: boolean; review: boolean; thumbnail?: boolean; postCaption?: boolean; /** asked by a creative brief for this one reel */ captionSize?: 'short' | 'long';
   /** Where the render steps run: 'auto' (any free computer), 'hub' or a render computer's id; unset = the owner's default. */
   renderOn?: string;
   /** Hybrid AI reel (2026-12-02): a narration without camera footage; the director mixes AI face, B-roll and stick scenes. */

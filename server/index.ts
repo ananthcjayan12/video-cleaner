@@ -47,7 +47,7 @@ import { startNodeAgent, type TaskHandler } from './node-agent.js';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { constants as fsConstants, promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs, readFileSync } from 'node:fs';
 import { loadEditorMedia, importEditorMedia, resolveEditorMedia, type EditorMediaKind } from './editor-media.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -148,8 +148,8 @@ import { guideContent, originalGuidePdf, publishReelGuide, publishedGuide, readO
 import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedbackNote } from './reel-feedback.js';
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
-import { accountPaused, growthProfile, setAccountPause, type AccountPauses } from './growth-profile.js';
-import { answerBrief, applyBrief, briefConcept, checkScript, readBrief, testMissed, type BriefCheck, type ReelMode } from './creative-brief.js';
+import { accountPaused, growthProfile, mentorAddress, reelFacts, setAccountPause, spokenLanguages, type AccountPauses } from './growth-profile.js';
+import { answerBrief, applyBrief, briefConcept, captionNote, checkCaption, checkScript, pacedSpeed, readBrief, testMissed, type BriefCheck, type ReelMode } from './creative-brief.js';
 import { RequestLedger, requestIdFrom } from './mentor-requests.js';
 import { editedTime, AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage, captionsReady } from './auto-reel.js';
 import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, englishOnly, extractCandidateFrames, FRAME_COUNT, framePaths, hasMalayalam, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
@@ -304,6 +304,8 @@ const isAdmin = (res: express.Response) => userOf(res)?.role === 'admin';
 const CONNECT_RETURNS = new Set(['/api/postpilot/paired', '/api/instagram/connected', '/api/youtube/connected']);
 // The Reels Mentor app on this server writes planned scripts here (POST /api/mentor/*): checked by its token, not the login.
 let mentorToken = ''; void ensureMentorToken(CONFIG_DIR).then((token) => { mentorToken = token; }, () => undefined);
+// A staging or test copy of Customers says so on every call; the live app never acts for it, even with a valid key.
+app.use((req, res, next) => (req.get('x-srshti-env') === 'staging' && process.env.PRACTIREEL_ENV !== 'staging' ? void res.status(403).json({ error: 'This is the live PractiReel. A staging copy may not use it.' }) : next()));
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/mentor/') && mentorTokenMatches(mentorToken, req.get('x-mentor-token'))) return next();
   if (req.path === '/login' || req.path === '/api/login' || PUBLIC_FILES.test(req.path) || req.path.startsWith('/api/node/')) return next();
@@ -4352,7 +4354,7 @@ async function makeReelPackage(project: Project, job: AutoJob, notes?: string) {
   try {
     const smalls = await extractCandidateFrames(settings.ffmpegBin, path.join(dir, 'video.mp4'), edited.duration, thumbDir(project));
     const choice = stepText(settings, 'package');
-    const english = await englishAccount(project); const field = packWriterNotes(await projectPack(project));
+    const english = await englishAccount(project); const field = [packWriterNotes(await projectPack(project)), captionNote(job.options.captionSize)].filter(Boolean).join('\n\n') || undefined;
     const text = await writeCaptionText(english, notes, (asked) => generateStructuredText({ choice, config: settings, workDir: project.workDir, prompt: buildPackagePrompt(edited.words.map((word) => word.text).join(' '), smalls, asked, field, english), schema: PACKAGE_SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-package', images: smalls }), cleanPackage);
     Object.assign(job.package, text, { frames: smalls.map((_, n) => frameUrl(project, n)) });
     // Same talk as before (face + pictures redo): keep its post caption and cover text, only the frame is new.
@@ -5072,6 +5074,14 @@ app.get('/api/mentor/growth-profiles', route(async (req, res) => {
   // complete: false tells Customers that a clinic missing here was not removed
   res.json({ at: new Date().toISOString(), complete: !skipped.length, skipped, profiles: profiles.filter(Boolean) });
 }));
+/** What each published reel of a clinic was like (length, opening, ending, pace, language): facts only, no transcript. */
+app.post('/api/mentor/growth-reels', route(async (req, res) => {
+  const account = String(req.body?.account ?? ''); if (!(await loadWorkspaces()).workspaces.some((w) => w.id === account)) return void res.status(404).json({ error: `No PractiReel account "${account}".` });
+  await hydrateProjects();
+  const mine = [...projects.values()].filter((project) => projectWorkspaceId(project) === account && project.instagramPost?.status === 'published' && project.instagramPost.mediaId);
+  const reels = (await Promise.all(mine.map(async (project) => { try { return reelFacts(project, await readAutoJob(project)); } catch { return null; } }))).filter((reel) => reel !== null);
+  res.json({ at: new Date().toISOString(), reels, languages: spokenLanguages(reels) });
+}));
 /** Pause or start one clinic: nothing of it is made or posted while it is paused; its queue moves along. */
 app.post('/api/mentor/account-pause', route(async (req, res) => {
   const account = String(req.body?.account ?? ''); if (typeof req.body?.paused !== 'boolean') return void res.status(400).json({ error: 'Send { account, paused: true | false }.' });
@@ -5433,8 +5443,9 @@ app.post('/api/mentor/status', route(async (req, res) => {
   const records = await loadAutopilotRecords(); const scripts = new Map((await loadReadyMentorScripts()).map((item) => [item.id, item]));
   /** What Customers needs to follow a planned reel to its post: its test, the version of the finished video, and the post. */
   const trace = async (id: string, projectId?: string) => {
-    const record = records.get(id); const script = scripts.get(id); const brief = script?.mentor.brief ?? record?.brief; const checks = script?.briefChecks ?? record?.briefChecks ?? [];
+    const record = records.get(id); const script = scripts.get(id); const brief = script?.mentor.brief ?? record?.brief; const written = script?.briefChecks ?? record?.briefChecks ?? [];
     const project = projects.get(projectId ?? record?.projectId ?? ''); const post = project?.instagramPost; const job = project ? autoJobs.get(project.id) ?? await readAutoJob(project) : undefined;
+    const checks = brief ? [...written, ...checkCaption(brief, job?.state === 'completed' ? job.package?.caption : undefined)] : [];
     return { ...(brief ? { brief: { experimentId: brief.experimentId, variantId: brief.variantId, tests: brief.tests, checks, testMissed: testMissed(brief, checks) } } : {}),
       ...(project && job?.state === 'completed' && job.finishedAt ? { render: `${project.id}:${job.finishedAt}` } : {}),
       ...(post?.status === 'published' ? { post: { mediaId: post.mediaId, url: post.url } } : {}) };
@@ -5968,7 +5979,8 @@ setTimeout(() => { void autopilotTick(); setInterval(() => void autopilotTick(),
 // with the mentor's changes (a mentor script) or skips it. Checks live in stick-studio/mentor-checks/<id>.json.
 type StoredCheck = MentorCheck & { source?: ReelSource; mentorId?: string; rules?: string };
 const mentorChecksDir = () => path.join(studioDir(), 'mentor-checks');
-const mentorUrl = () => (process.env.MENTOR_URL || 'http://127.0.0.1:3093').replace(/\/$/, '');
+/** Who answers as the mentor: the old Mentor, or Customers once it runs the week (the same switch file both read). */
+const mentorUrl = () => mentorAddress(process.env, () => readFileSync(process.env.WEEKLY_OWNER_FILE || path.join(os.homedir(), '.config', 'customers-app', 'weekly-owner.json'), 'utf8'));
 const checkFile = (id: string) => path.join(mentorChecksDir(), `${id.replace(/[^\w-]/g, '')}.json`);
 /** Checks being read, judged or written right now (their stage changes in memory). */
 const liveChecks = new Map<string, StoredCheck>();
@@ -6280,7 +6292,8 @@ async function startNarration(ctx: StudioContext, body: NarrateBody, admin: bool
       const slug = (script.title || 'ai-voice').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'ai-voice';
       const m4a = path.join(work, `${slug}.m4a`);
       // Own voice: sped to the reel speed now (owner, 2026-12-03), so talking head, effects and timing are all built at it.
-      const reelSpeed = myVoice ? await defaultReelSpeed(ctx.workspace.id) : 1;
+      // a creative brief may ask for this one reel to be faster (server/creative-brief.ts)
+      const reelSpeed = myVoice ? pacedSpeed(await defaultReelSpeed(ctx.workspace.id), thenReel?.pace, REEL_SPEEDS) : 1;
       const tempoValue = (!script.duo?.length ? studio.speed : 1) * reelSpeed;
       const filters = [...(cloned || direct ? [FIRM_VOICE_FILTER] : []), ...(Math.abs(tempoValue - 1) > 0.005 ? [`atempo=${tempoValue.toFixed(3)}`] : [])];
       const tempo = filters.length ? ['-af', filters.join(',')] : [];
@@ -7349,7 +7362,7 @@ async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): P
   if (comment.trim()) await fs.writeFile(path.join(project.workDir, VIEWER_COMMENT_FILE), comment.trim());
   if (own.length) hybrid.own = own;
   const options: AutoOptions = {
-    targetDurationSec: undefined, imageProvider: 'chatgpt', broll: false, captions: true, review: false, thumbnail: false, postCaption: true,
+    targetDurationSec: undefined, imageProvider: 'chatgpt', broll: false, captions: true, review: false, thumbnail: false, postCaption: true, ...(req.body?.captionSize === 'short' || req.body?.captionSize === 'long' ? { captionSize: req.body.captionSize } : {}),
     renderOn: admin && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : 'hub', hybrid,
     guide: req.body?.guide === true ? true : req.body?.guide === false ? false : 'auto', // "Also make a PDF guide" (server/reel-guide.ts); "auto": when the talk promises one
     ...(admin && Number(req.body?.batchUntil) > Date.now() ? { batchUntil: Number(req.body.batchUntil) } : {}), // the night maker
