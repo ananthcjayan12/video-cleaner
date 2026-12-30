@@ -4,6 +4,8 @@
  * the mentor planned it, the first frame, and the viral reel it adapts.
  * Pure: no files, no Node APIs, so the phone app imports the same type and day helpers.
  */
+import type { CreativeBrief } from './creative-brief.js';
+
 export type MentorCard = {
   /** Planned posting day (YYYY-MM-DD) and the week the plan starts. */
   day: string; plan: string;
@@ -32,6 +34,8 @@ export type MentorCard = {
    * the phone read (never reworded, never the commenter's name). Shown as an Instagram-style reply card (viewerComment).
    */
   comment?: string;
+  /** What Customers asked of this reel, control by control, and the test it belongs to (creative-brief.ts). */
+  brief?: CreativeBrief;
 };
 
 type Reel = { film?: unknown; time?: unknown; topic?: unknown; format?: unknown; structure?: unknown; seconds?: unknown; trial?: unknown; series?: unknown; why?: unknown; metric?: unknown;

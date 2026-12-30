@@ -9,7 +9,7 @@ import type { InstagramPost, InstagramStats, YouTubePost, YouTubeQuota, YouTubeS
  */
 export type PlatformState = {
   status: InstagramPost['status']; scheduledFor?: string; url?: string; error?: string; postedAt?: string;
-  views?: number; likes?: number; comments?: number; shares?: number;
+  views?: number; likes?: number; comments?: number; shares?: number; reach?: number; saves?: number;
 };
 export type SocialReel = {
   id: string; name: string; coverUrl?: string;
@@ -64,6 +64,7 @@ export function socialDashboard(input: {
         postedAt: ig.status === 'published' ? media?.postedAt ?? project.postedAt ?? ig.updatedAt : undefined,
         views: metricNumber(metrics.views), likes: metricNumber(metrics.likes) ?? media?.likeCount ?? undefined,
         comments: metricNumber(metrics.comments) ?? media?.commentsCount ?? undefined, shares: metricNumber(metrics.shares),
+        reach: metricNumber(metrics.reach), saves: metricNumber(metrics.saved),
       };
     }
     const yt = project.youtubePost;

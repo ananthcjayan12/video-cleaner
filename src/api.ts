@@ -411,7 +411,7 @@ export type YouTubePost = { postId?: string; channelId: string; channelTitle: st
 /** The Google project's YouTube uploads for today (shared by every channel; resets at midnight Pacific = 1:30 PM India). */
 export type YouTubeQuota = { day: string; usedUnits: number; dailyUnits: number; uploadUnits: number; uploadsPerDay: number; uploadsLeft: number; resetsAt: string };
 export type YouTubeState = { channel: { channelId: string; title: string; handle?: string } | null; configured: boolean; post: YouTubePost | null; quota: YouTubeQuota | null; defaultTitle: string };
-export type PlatformState = { status: InstagramPost['status']; scheduledFor?: string; url?: string; error?: string; postedAt?: string; views?: number; likes?: number; comments?: number; shares?: number };
+export type PlatformState = { status: InstagramPost['status']; scheduledFor?: string; url?: string; error?: string; postedAt?: string; views?: number; likes?: number; comments?: number; shares?: number; reach?: number; saves?: number };
 export type SocialReel = { id: string; name: string; coverUrl?: string; instagram?: PlatformState & { trial?: InstagramTrial }; youtube?: PlatformState & { waitingForQuota?: boolean; privacy?: YouTubePrivacy; title?: string } };
 /** The Posts tab: one account's reels on Instagram and YouTube, with numbers. */
 export type SocialDashboard = {
@@ -560,7 +560,7 @@ export const api = {
   /** The same, plus shared reels still being written or that did not work (new design). */
   readyScriptsWithShares: () => request<{ scripts: Array<{ id: string; title: string; lines: string[]; myFace?: string; createdAt: string; account?: string; mentor?: MentorCard; pending?: { state: 'waiting' | 'reading' | 'writing' | 'failed'; stage?: string; error?: string; retryAt?: string; from: 'reel' | 'idea'; retryUrl: string; notes?: string } }> }>('/api/stick/ready-scripts?shares=1'),
   /** "Ask your mentor" about a reel link (server/mentor-check.ts): available = the mentor follows this account. */
-  mentorChecks: (account: string) => request<{ available: boolean; checks: MentorCheck[] }>(`/api/mentor-checks?as=${encodeURIComponent(account)}`),
+  mentorChecks: (account: string) => request<{ available: boolean; unavailable?: string; checks: MentorCheck[] }>(`/api/mentor-checks?as=${encodeURIComponent(account)}`),
   askMentor: (account: string, link: string, notes: string) => request<{ check: MentorCheck }>(`/api/mentor-checks?as=${encodeURIComponent(account)}`, { method: 'POST', body: JSON.stringify({ link, notes }) }),
   makeFromCheck: (account: string, id: string, note: string) => request<{ check: MentorCheck }>(`/api/mentor-checks/${encodeURIComponent(id)}/make?as=${encodeURIComponent(account)}`, { method: 'POST', body: JSON.stringify({ note }) }),
   skipCheck: (account: string, id: string) => request<{ check: MentorCheck }>(`/api/mentor-checks/${encodeURIComponent(id)}/skip?as=${encodeURIComponent(account)}`, { method: 'POST' }),

@@ -304,7 +304,11 @@ export function PostStatus({ posting }: { posting: Posting }) {
       let pill: React.ReactNode = null; let sub: React.ReactNode = undefined; let trail: React.ReactNode = undefined;
       if (post.status === 'published') {
         pill = <Pill status="posted" />;
-        sub = [stats?.views !== undefined && `${compact(stats.views)} views`, stats?.likes !== undefined && `${compact(stats.likes)} likes`, stats?.comments !== undefined && `${compact(stats.comments)} comments`].filter(Boolean).join(' · ')
+        sub = [
+          isIg && stats?.reach !== undefined && `${compact(stats.reach)} reached`,
+          isIg && stats?.shares !== undefined && `${compact(stats.shares)} shares`,
+          isIg && stats?.saves !== undefined && `${compact(stats.saves)} saves`,
+          stats?.views !== undefined && `${compact(stats.views)} views`, stats?.likes !== undefined && `${compact(stats.likes)} likes`, stats?.comments !== undefined && `${compact(stats.comments)} comments`].filter(Boolean).join(' · ')
           || (trial ? (trial === 'manual' ? 'Trial reel: share it to your followers from the Instagram app' : 'Trial reel: Instagram shares it if it does well') : undefined);
         if (post.url) trail = <a className="ui-btn quiet small" href={post.url} target="_blank" rel="noreferrer">Open</a>;
       } else if (post.status === 'scheduled') {

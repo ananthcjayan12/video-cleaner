@@ -67,11 +67,16 @@ export function PostsV2({ me, account, accountButton, onToast }: Props) {
     {reel.youtube && (!status || reel.youtube.status === status) && <YtGlyph />}
   </>;
   const numbers = (reel: SocialReel) => {
-    const views = (reel.instagram?.views ?? 0) + (reel.youtube?.views ?? 0);
-    const anyViews = reel.instagram?.views !== undefined || reel.youtube?.views !== undefined;
-    const likeCount = (reel.instagram?.likes ?? 0) + (reel.youtube?.likes ?? 0);
-    if (anyViews) return `${compact(views)} views`;
-    if (reel.instagram?.likes !== undefined || reel.youtube?.likes !== undefined) return `${compact(likeCount)} likes`;
+    const ig = reel.instagram;
+    const yt = reel.youtube;
+    if (filter === 'instagram' && ig?.reach !== undefined) return `${compact(ig.reach)} reached`;
+    const rows = filter === 'youtube' ? [yt] : filter === 'instagram' ? [ig] : [ig, yt];
+    for (const key of ['views', 'likes'] as const) {
+      if (rows.some((row) => row?.[key] !== undefined)) {
+        const total = rows.reduce((sum, row) => sum + (row?.[key] ?? 0), 0);
+        return `${compact(total)} ${key}`;
+      }
+    }
     return 'Numbers soon';
   };
 

@@ -17,7 +17,7 @@ const READY_HREF = (id: string) => `/?mode=stick-reel&ready=${encodeURIComponent
 const fromLine = (c: MentorCheck) => [c.reel?.creator ? `${c.reel.creator.replace(/^@/, '')}'s reel` : 'The reel', c.reel?.topic].filter(Boolean).join(' · ');
 
 export function useMentorChecks(account: string, onScriptsChanged: () => void) {
-  const [state, setState] = useState<{ available: boolean; checks: MentorCheck[] } | null>(null);
+  const [state, setState] = useState<{ available: boolean; unavailable?: string; checks: MentorCheck[] } | null>(null);
   const made = useRef<Set<string> | null>(null);
   const changed = useRef(onScriptsChanged); changed.current = onScriptsChanged;
   const load = useCallback(async () => {
@@ -62,6 +62,7 @@ export function MentorAsk({ account, limit, onScriptsChanged, onToast }: { accou
   const [link, setLink] = useState(''); const [notes, setNotes] = useState(''); const [withNote, setWithNote] = useState(false);
   const [sending, setSending] = useState(false); const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  if (state?.unavailable) return <p role="status" style={{ fontSize: 13, opacity: 0.7 }}>{state.unavailable}</p>;
   if (!state?.available) return null;
 
   async function ask(linkText = link, noteText = notes, retryOf?: string) {

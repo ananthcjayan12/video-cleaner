@@ -52,11 +52,14 @@ test('the Posts tab joins each reel with its Instagram and YouTube numbers, and 
   const out = socialDashboard({
     workspace: { instagram: 'clinic', youtube: { channelId: 'UCclinic1234567890', title: 'Smile Craft' } }, projects: [project, draft], covers: new Map([['r1', '/cover.jpg']]),
     instagramStats: { account: { id: '1' }, days: [{ day: '2026-12-10', followers: 1284, metrics: { views: { value: 900 } } }, { day: '2026-12-03', followers: 1238, metrics: { views: 700 } }],
-      media: [{ id: 'ig1', postedAt: '2026-12-08T10:01:00Z', likeCount: 3, commentsCount: 1, metrics: { views: 8400, likes: 412 } }] },
+      media: [{ id: 'ig1', postedAt: '2026-12-08T10:01:00Z', likeCount: 3, commentsCount: 1, metrics: { views: 8400, likes: 412, reach: { value: 5610 }, shares: 37, saved: 0 } }] },
     youtubeStats: { channel: { id: 'UCclinic1234567890', title: 'Smile Craft', subscribers: 312, subscribersWeekAgo: 303, fetchedAt: null }, days: [], videos: { vid123: { views: 2100, likes: 63, comments: 9, fetchedAt: '' } } },
     quota: null,
   });
   assert.equal(out.reels.length, 1);
+  const ig = out.reels[0].instagram;
+  assert.deepEqual([ig?.reach, ig?.shares, ig?.saves], [5610, 37, 0]);
+  assert.equal(out.reels[0].youtube?.reach, undefined);
   assert.deepEqual([out.reels[0].instagram?.views, out.reels[0].instagram?.likes, out.reels[0].instagram?.comments, out.reels[0].instagram?.postedAt], [8400, 412, 1, '2026-12-08T10:01:00Z']);
   assert.deepEqual([out.reels[0].youtube?.views, out.reels[0].youtube?.likes], [2100, 63]);
   assert.deepEqual([out.instagram?.followers, out.instagram?.followersWeekAgo, out.youtube?.subscribers, out.youtube?.subscribersWeekAgo], [1284, 1238, 312, 303]);
