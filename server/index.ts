@@ -3187,7 +3187,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     if (talking.length && !job.stopRequested) {
       await askThumb(); reelLine.release(project.id); // its place goes to the next reel while it waits
       make.detail = "Waiting: tonight's faces are made together"; void persistAutoJob(project, job);
-      faceLook = await reelFaceLook(project, switches.talking.look, settings, (line) => { make.detail = line; }); // before its turn: the GPU never waits for a photo
+      faceLook = await reelFaceLook(project, switches.talking.look, settings, (line) => { make.detail = line; }).catch(() => undefined); // before its turn: the GPU never waits for a photo (failed: its own step tries again)
       await faceBatch.join(project.id, project.name, job.options.batchUntil - FACE_LEAD_MS, async () => { make.detail = 'Making the AI face'; await renderFaces(talking, (line) => { make.detail = line; }); }, reelAborts.get(project.id)?.signal);
       make.detail = undefined;
     }
