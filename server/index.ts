@@ -4881,7 +4881,8 @@ async function scriptVoice(account: string, except?: string): Promise<ScriptVoic
   const pace = await fs.readFile(path.join(brandDir(account), 'voice.json'), 'utf8').then((text) => Number(JSON.parse(text)?.wordsPerSecond) || undefined).catch(() => undefined);
   return { speaker: speaker.trim() || undefined, recent: recentVoiceLines(scripts.map((item) => item.lines)), ...(pace ? { wordsPerSecond: pace } : {}) };
 }
-async function writeMentorReady(ctx: StudioContext, options: { concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string; media?: ReadyScript['media']; proofMissing?: string;
+import {reviewedDraft} from './reviewed-draft.js';
+async function writeMentorReady(ctx: StudioContext, options: { reviewed?: ReturnType<typeof reviewedDraft>; concept: string; seconds?: number; feedback?: string; previous?: ReturnType<typeof scriptFromBody>; sourceText?: string; card: MentorCard; replaces?: string; media?: ReadyScript['media']; proofMissing?: string;
   /** Written again in place (owner, 2026-12-15): the same id, so it keeps its slot, queue place and autopilot record. */
   keepId?: string; mayWrite?: () => Promise<boolean>; correction?: string; briefAccepted?: boolean }) {
   const settings = await resolvedSettings(); const studio = await loadStudioSettings(ctx.account);
@@ -4908,8 +4909,11 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   const range = lengthRange(seconds, options.concept, speakerRate(studio.scriptLanguage, voice));
   const check = (draft: StickScript) => runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel, file: pendingUsage, task: 'script-check' }, () => checkScriptPromise({ script: draft, seconds, plannedVisual: visual, settings: studio, accountRules: rules, range, ...(doctorVoice ? { labels: { series: options.card?.series } } : {}), textConfig: settings, choice, workDir }))
     .catch((error) => { console.error('[mentor] promise check failed:', error instanceof Error ? error.message : error); return null; });
-  const checked = await writeCheckedScript({ write, check, seconds, language: studio.scriptLanguage, planned: plannedNumbers(options.concept), range, feedback: options.feedback, previous: options.previous && !options.previous.duo ? options.previous : undefined });
+  const reviewed=options.reviewed;
+  if(reviewed && doctorVoice && JSON.stringify(dropLeadingLabels(reviewed.script.lines,options.card.series))!==JSON.stringify(reviewed.script.lines))throw Error('Remove speaker labels before approval.');
+  const checked = reviewed ? {script:reviewed.script,verdict:await check(reviewed.script),log:[]} : await writeCheckedScript({ write, check, seconds, language: studio.scriptLanguage, planned: plannedNumbers(options.concept), range, feedback: options.feedback, previous: options.previous && !options.previous.duo ? options.previous : undefined });
   const verdict = checked.verdict;
+  if(reviewed&&!verdict)throw Error('The reviewed script could not be checked. No script released.');
   // Last resort: a label still in front of a line after the rewrites ("Patient says: '…'") is cut off.
   const script = doctorVoice ? { ...checked.script, lines: dropLeadingLabels(checked.script.lines, options.card?.series) } : checked.script;
   for (const line of checked.log) console.log(`[mentor] "${script.title}": ${line}`);
@@ -4920,7 +4924,8 @@ async function writeMentorReady(ctx: StudioContext, options: { concept: string; 
   if (options.mayWrite && !await options.mayWrite()) { await fs.rm(pendingUsage, { force: true }); return null; } // made meanwhile: the new script is not used
   if (options.replaces && options.replaces !== options.keepId) await fs.rm(path.join(readyScriptsDir(), `${options.replaces}.json`), { force: true });
   const ready: ReadyScript = { id: options.keepId ?? `mentor-${randomUUID().slice(0, 12)}`, title: script.title, lines: script.lines, ...(myFace ? { myFace } : {}), account: ctx.workspace.id, createdAt: new Date().toISOString(), mentor: options.card,
-    rulesVersion: ruleList.version, ...(visual ? { notes: visual } : {}), ...(promiseWarning ? { promiseWarning } : {}), ...(clarityWarning ? { clarityWarning } : {}), ...(verdict?.notes ? { checkNotes: verdict.notes } : {}),
+    rulesVersion: ruleList.version, ...(visual ? { notes: visual } : {}),
+    ...(reviewed ? {askFirst:true,doctor:reviewed.presenter==='both'?undefined:reviewed.presenter,notes:['Presenter: '+reviewed.presenter,reviewed.voice,visual].filter(Boolean).join('\n')} : {}), ...(promiseWarning ? { promiseWarning } : {}), ...(clarityWarning ? { clarityWarning } : {}), ...(verdict?.notes ? { checkNotes: verdict.notes } : {}),
     ...(options.card.brief ? { briefChecks: checkScript(options.card.brief, script, speakerRate(studio.scriptLanguage, voice)) } : {}), ...(options.briefAccepted ? { briefAccepted: true } : {}),
     ...(options.media?.length ? { media: options.media } : {}), ...(options.proofMissing ? { proofMissing: options.proofMissing } : {}),
     ...(options.correction ? { askFirst: true, correction: { note: options.correction, at: new Date().toISOString() } } : {}) };
@@ -4941,6 +4946,9 @@ const mentorScriptRoute = async (req: express.Request, res: express.Response) =>
   let asked: ReturnType<typeof readBrief>;
   try { asked = readBrief(req.body?.brief); } catch (error) { return void res.status(400).json({ error: error instanceof Error ? error.message : 'The brief could not be read.' }); }
   const mode = reelMode(mentorCard(req.body?.reel ?? {}, req.body?.day, req.body?.plan));
+  let reviewed;
+  try { reviewed=reviewedDraft(accountId,req.body?.reviewedDraft,asked?.controls.hook,mode==='film'); }
+  catch {return void res.status(400).json({error:'Invalid reviewed draft. Check the opening, presenter and script.'});}
   const answer = asked ? answerBrief(asked, mode, { doctor: await doctorAccount(accountId) }) : undefined;
   // It cannot be made as asked: nothing is written until someone decides (a rule for doctors is never waved through).
   if (answer?.hold && (req.body?.acceptBrief !== true || answer.conflicts.length)) return void res.status(409).json({ error: `Not written: ${answer.hold}.`, brief: answer });
@@ -4973,7 +4981,7 @@ const mentorScriptRoute = async (req: express.Request, res: express.Response) =>
   // (half price where the account pays per call; a call not done in time runs the normal way).
   const now_ = new Date(); const nightUntil = req.body?.night === true && isNight(now_) ? nightBatchUntil(new Date(now_.getTime() + 2 * 86400_000), now_) : 0;
   const ready = await runWithUsage(nightUntil ? { batchUntil: nightUntil } : {}, () => writeMentorReady(ctx, {
-    media: mediaKept, proofMissing: proofMissing || (req.body?.keepMedia === true ? old?.proofMissing : undefined) || undefined,
+    reviewed, media: mediaKept, proofMissing: proofMissing || (req.body?.keepMedia === true ? old?.proofMissing : undefined) || undefined,
     concept: [mentorConcept(reel) + proofLine, brief ? briefConcept(brief) : ''].filter(Boolean).join('\n'), seconds: brief?.controls.seconds ?? (Number(reel.seconds) || undefined), briefAccepted: Boolean(answer?.hold) || old?.briefAccepted, previous: scriptFromBody(req.body?.previous),
     feedback: typeof req.body?.feedback === 'string' ? req.body.feedback.slice(0, 1500) : undefined,
     replaces, keepId: inPlace || remake ? replaces : undefined,
@@ -5020,7 +5028,7 @@ app.post('/api/mentor/brief-check', route(async (req, res) => {
   const account = String(req.body?.account ?? ''); if (!(await loadWorkspaces()).workspaces.some((w) => w.id === account)) return void res.status(404).json({ error: `No PractiReel account "${account}".` });
   try {
     const brief = readBrief(req.body?.brief); if (!brief) return void res.status(400).json({ error: 'Send a brief.' });
-    res.json({ brief: answerBrief(brief, reelMode({ film: req.body?.film === true, format: typeof req.body?.format === 'string' ? req.body.format : undefined }), { doctor: await doctorAccount(account) }) });
+    res.json({ reviewedDraftVersion:account==="roots-co-dentistry"?1:undefined, brief: answerBrief(brief, reelMode({ film: req.body?.film === true, format: typeof req.body?.format === 'string' ? req.body.format : undefined }), { doctor: await doctorAccount(account) }) });
   } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : String(error) }); }
 }));
 /** The slot fields a script keeps when it is written again (where the queue moved it, or where the owner put it). */
