@@ -121,7 +121,7 @@ import { clipSections, clipSectionsPrompt, keepEveryClip, reorderWords } from '.
 import { loadBrandOutro, makeBrandOutro } from './brand-outro.js';
 import { brandFile, brandStatus, CARICATURE_CLIPS, caricatureDir, caricatureKeyframePrompt, caricatureReferencePrompt, defaultFlowAccount, flowPrompt, flowUpload, loadClinic, logoColours, markInterruptedJob, plateAccent, portraitPoses, portraitPrompt, removeFile, STICK_FACE_EXPRESSIONS, stickFacePrompt, sampleCoverText, saveDetails, saveUpload, setupDir, startBrandJob, themeFromColour, writeMascotLibrary, type UploadKind as BrandUploadKind } from './brand-setup.js';
 import { brandDir } from './brand-theme.js';
-import { accountHashtags } from './account-hashtags.js';
+import { accountHashtags, fitCaption, keywordNote, postRules } from './account-hashtags.js';
 import { isolateReelVoice, restorePlainVoice } from './voice-isolation.js';
 import { appendOutroAt, extendSpeakerVideo, patchReelEnd, rebuildRawVoice, truncateWav, voiceEndAt } from './reel-ending.js';
 import { COVER_SECONDS, allowedCoverStyle, clinicCoverStyle, coverFile, coverRequest, isCoverStyle, isFaceStyle, pickCoverFace, planCoverText, portraitRequest, randomPortrait, type CoverStyle } from './reel-cover.js';
@@ -2730,7 +2730,8 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
       const cover = await reelCoverFile(project);
       const coverMediaId = post.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
       Object.assign(post, { videoMediaId, coverMediaId }); await setInstagramPost(project, { ...post });
-      const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(await accountHashtags(projectWorkspaceId(project), job.package?.hashtags)), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null, aiGenerated: ai };
+      const tags = hashtagLine(await accountHashtags(projectWorkspaceId(project), job.package?.hashtags));
+      const input: PostInput = { title: reelTitle(project.name), caption: fitCaption(job.package?.caption ?? '', tags), hashtags: tags, mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null, aiGenerated: ai };
       // Always a draft first, then scheduled or published once: a lost answer can never make two posts. A trial reel or
       // an AI-labelled reel is only scheduled or published once PostPilot has kept the choice.
       const first: PostInput = { ...input, action: 'draft', scheduledFor: undefined };
@@ -2760,7 +2761,8 @@ app.post('/api/projects/:id/instagram/cancel', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const current = await refreshInstagramPost(project);
   if (!current?.postId || current.status !== 'scheduled') return void res.status(409).json({ error: 'There is no scheduled post to cancel.' });
   const client = await postPilot(); const job = await readAutoJob(project);
-  await client.updatePost(current.postId, { title: reelTitle(project.name), caption: (job?.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(await accountHashtags(projectWorkspaceId(project), job?.package?.hashtags)), mediaId: current.videoMediaId!, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['instagram'], instagramAccount: current.account, action: 'draft', instagramTrial: current.trial ?? null });
+  const tags = hashtagLine(await accountHashtags(projectWorkspaceId(project), job?.package?.hashtags));
+  await client.updatePost(current.postId, { title: reelTitle(project.name), caption: fitCaption(job?.package?.caption ?? '', tags), hashtags: tags, mediaId: current.videoMediaId!, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['instagram'], instagramAccount: current.account, action: 'draft', instagramTrial: current.trial ?? null });
   await setInstagramPost(project, { ...current, status: 'cancelled', scheduledFor: undefined, updatedAt: new Date().toISOString() });
   res.json({ post: project.instagramPost });
 }));
@@ -4319,11 +4321,15 @@ const thumbDir = (project: Project) => path.join(project.workDir, 'auto', 'thumb
 const frameUrl = (project: Project, n: number) => `/api/projects/${project.id}/auto/frames/${n}?v=${Date.now()}`;
 /** The caption writer's answer. An English account: asked once more if Malayalam came back, then checked (owner, 2026-12-25). */
 async function writeCaptionText<T extends { caption: string; hashtags: string[] }>(project: Project, english: boolean, notes: string | undefined, ask: (notes?: string) => Promise<unknown>, clean: (raw: unknown) => T): Promise<T> {
-  // The account's own hashtags go on every caption (brands/<id>/hashtags.json; owner, 2026-12-31).
-  const tagged = async (text: T) => ({ ...text, hashtags: await accountHashtags(projectWorkspaceId(project), text.hashtags) });
-  let text = clean(await ask(notes));
+  // The account's own description rules (brands/<id>/hashtags.json; owner, 2026-12-31): its hashtags first, up to
+  // Instagram's limit, and its search phrases worked into a long description; caption + tags within 2,200 characters.
+  const account = projectWorkspaceId(project); const rules = await postRules(account);
+  const seo = keywordNote(rules, rules.keywords.length ? await loadClinic(account) : {}, project.id);
+  const asked = [notes, seo].filter(Boolean).join('\n\n') || undefined;
+  const tagged = async (text: T) => { const hashtags = await accountHashtags(account, text.hashtags); return { ...text, hashtags, caption: fitCaption(text.caption, hashtagLine(hashtags)) }; };
+  let text = clean(await ask(asked));
   if (!english || /malayalam|[\u0D00-\u0D7F]/i.test(notes ?? '')) return tagged(text); // the owner's own request wins
-  if (hasMalayalam(text)) text = clean(await ask([notes, 'Your last answer had Malayalam in it. Write everything in English only.'].filter(Boolean).join('\n')));
+  if (hasMalayalam(text)) text = clean(await ask([asked, 'Your last answer had Malayalam in it. Write everything in English only.'].filter(Boolean).join('\n')));
   return tagged(englishOnly(text));
 }
 type StageRunner = <T>(id: AutoStageId, work: (note: (detail: string) => void) => Promise<T>, restore?: () => Promise<T>) => Promise<T | undefined>;
