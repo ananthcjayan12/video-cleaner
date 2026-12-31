@@ -121,6 +121,7 @@ import { clipSections, clipSectionsPrompt, keepEveryClip, reorderWords } from '.
 import { loadBrandOutro, makeBrandOutro } from './brand-outro.js';
 import { brandFile, brandStatus, CARICATURE_CLIPS, caricatureDir, caricatureKeyframePrompt, caricatureReferencePrompt, defaultFlowAccount, flowPrompt, flowUpload, loadClinic, logoColours, markInterruptedJob, plateAccent, portraitPoses, portraitPrompt, removeFile, STICK_FACE_EXPRESSIONS, stickFacePrompt, sampleCoverText, saveDetails, saveUpload, setupDir, startBrandJob, themeFromColour, writeMascotLibrary, type UploadKind as BrandUploadKind } from './brand-setup.js';
 import { brandDir } from './brand-theme.js';
+import { accountHashtags } from './account-hashtags.js';
 import { isolateReelVoice, restorePlainVoice } from './voice-isolation.js';
 import { appendOutroAt, extendSpeakerVideo, patchReelEnd, rebuildRawVoice, truncateWav, voiceEndAt } from './reel-ending.js';
 import { COVER_SECONDS, allowedCoverStyle, clinicCoverStyle, coverFile, coverRequest, isCoverStyle, isFaceStyle, pickCoverFace, planCoverText, portraitRequest, randomPortrait, type CoverStyle } from './reel-cover.js';
@@ -2729,7 +2730,7 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
       const cover = await reelCoverFile(project);
       const coverMediaId = post.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
       Object.assign(post, { videoMediaId, coverMediaId }); await setInstagramPost(project, { ...post });
-      const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job.package?.hashtags), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null, aiGenerated: ai };
+      const input: PostInput = { title: reelTitle(project.name), caption: (job.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(await accountHashtags(projectWorkspaceId(project), job.package?.hashtags)), mediaId: videoMediaId, thumbnailMediaId: coverMediaId ?? null, platforms: ['instagram'], instagramAccount: account, action: now ? 'draft' : 'schedule', scheduledFor, instagramTrial: trial ?? null, aiGenerated: ai };
       // Always a draft first, then scheduled or published once: a lost answer can never make two posts. A trial reel or
       // an AI-labelled reel is only scheduled or published once PostPilot has kept the choice.
       const first: PostInput = { ...input, action: 'draft', scheduledFor: undefined };
@@ -2759,7 +2760,7 @@ app.post('/api/projects/:id/instagram/cancel', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const current = await refreshInstagramPost(project);
   if (!current?.postId || current.status !== 'scheduled') return void res.status(409).json({ error: 'There is no scheduled post to cancel.' });
   const client = await postPilot(); const job = await readAutoJob(project);
-  await client.updatePost(current.postId, { title: reelTitle(project.name), caption: (job?.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(job?.package?.hashtags), mediaId: current.videoMediaId!, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['instagram'], instagramAccount: current.account, action: 'draft', instagramTrial: current.trial ?? null });
+  await client.updatePost(current.postId, { title: reelTitle(project.name), caption: (job?.package?.caption ?? '').slice(0, 5000), hashtags: hashtagLine(await accountHashtags(projectWorkspaceId(project), job?.package?.hashtags)), mediaId: current.videoMediaId!, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['instagram'], instagramAccount: current.account, action: 'draft', instagramTrial: current.trial ?? null });
   await setInstagramPost(project, { ...current, status: 'cancelled', scheduledFor: undefined, updatedAt: new Date().toISOString() });
   res.json({ post: project.instagramPost });
 }));
@@ -2835,7 +2836,8 @@ app.post('/api/projects/:id/youtube', route(async (req, res) => {
   youtubeUploads.add(project.id); await setYouTubePost(project, post); res.status(202).json({ channel, post });
   void (async () => {
     try {
-      const input = (mediaId: string): YouTubePostInput => ({ title: post.title, caption: youtubeDescription(job.package?.caption, job.package?.hashtags), hashtags: '', mediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: channel.channelId, youtubeFormat: 'short', videoMetadata, youtubePrivacy: post.privacy, action: now ? 'draft' : 'schedule', scheduledFor });
+      const tags = await accountHashtags(projectWorkspaceId(project), job.package?.hashtags);
+      const input = (mediaId: string): YouTubePostInput => ({ title: post.title, caption: youtubeDescription(job.package?.caption, tags), hashtags: '', mediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: channel.channelId, youtubeFormat: 'short', videoMetadata, youtubePrivacy: post.privacy, action: now ? 'draft' : 'schedule', scheduledFor });
       // The video already sent for Instagram is used again (the same PostPilot workspace); a fresh upload if it is gone.
       let mediaId = post.videoMediaId ?? project.instagramPost?.videoMediaId ?? await client.uploadFile(job.outputPath!);
       // A new Short is saved as a draft first (safe to repeat), then scheduled once.
@@ -2863,7 +2865,7 @@ app.post('/api/projects/:id/youtube/cancel', route(async (req, res) => {
   if (!current?.postId || current.status !== 'scheduled' || !current.videoMediaId) return void res.status(409).json({ error: 'There is no scheduled Short to cancel.' });
   const job = await readAutoJob(project); const client = await postPilot();
   const media = job?.outputPath ? await probe(job.outputPath).catch(() => null) : null;
-  await client.updatePost(current.postId, { title: current.title, caption: youtubeDescription(job?.package?.caption, job?.package?.hashtags), hashtags: '', mediaId: current.videoMediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: current.channelId, youtubeFormat: 'short', videoMetadata: { width: media?.width ?? 1080, height: media?.height ?? 1920, duration: Math.ceil(media?.duration || 60) }, youtubePrivacy: current.privacy, action: 'draft' });
+  await client.updatePost(current.postId, { title: current.title, caption: youtubeDescription(job?.package?.caption, await accountHashtags(projectWorkspaceId(project), job?.package?.hashtags)), hashtags: '', mediaId: current.videoMediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: current.channelId, youtubeFormat: 'short', videoMetadata: { width: media?.width ?? 1080, height: media?.height ?? 1920, duration: Math.ceil(media?.duration || 60) }, youtubePrivacy: current.privacy, action: 'draft' });
   await setYouTubePost(project, { ...current, status: 'cancelled', scheduledFor: undefined, waitingForQuota: undefined, updatedAt: new Date().toISOString() });
   res.json({ post: project.youtubePost });
 }));
@@ -4316,11 +4318,13 @@ async function runAutoReel(project: Project, job: AutoJob) {
 const thumbDir = (project: Project) => path.join(project.workDir, 'auto', 'thumb');
 const frameUrl = (project: Project, n: number) => `/api/projects/${project.id}/auto/frames/${n}?v=${Date.now()}`;
 /** The caption writer's answer. An English account: asked once more if Malayalam came back, then checked (owner, 2026-12-25). */
-async function writeCaptionText<T extends { caption: string; hashtags: string[] }>(english: boolean, notes: string | undefined, ask: (notes?: string) => Promise<unknown>, clean: (raw: unknown) => T): Promise<T> {
+async function writeCaptionText<T extends { caption: string; hashtags: string[] }>(project: Project, english: boolean, notes: string | undefined, ask: (notes?: string) => Promise<unknown>, clean: (raw: unknown) => T): Promise<T> {
+  // The account's own hashtags go on every caption (brands/<id>/hashtags.json; owner, 2026-12-31).
+  const tagged = async (text: T) => ({ ...text, hashtags: await accountHashtags(projectWorkspaceId(project), text.hashtags) });
   let text = clean(await ask(notes));
-  if (!english || /malayalam|[\u0D00-\u0D7F]/i.test(notes ?? '')) return text; // the owner's own request wins
+  if (!english || /malayalam|[\u0D00-\u0D7F]/i.test(notes ?? '')) return tagged(text); // the owner's own request wins
   if (hasMalayalam(text)) text = clean(await ask([notes, 'Your last answer had Malayalam in it. Write everything in English only.'].filter(Boolean).join('\n')));
-  return englishOnly(text);
+  return tagged(englishOnly(text));
 }
 type StageRunner = <T>(id: AutoStageId, work: (note: (detail: string) => void) => Promise<T>, restore?: () => Promise<T>) => Promise<T | undefined>;
 const miniatureDir = (project: Project) => path.join(project.workDir, 'mini');
@@ -4374,7 +4378,7 @@ async function makeMiniaturePackage(project: Project, job: AutoJob, notes?: stri
   try {
     const settings = await resolvedSettings(); const english = await englishAccount(project); const field = packWriterNotes(await projectPack(project)); const lines = parseMiniScript(job.options.miniature!.script);
     const schema = { type: 'object', additionalProperties: false, required: ['caption', 'hashtags'], properties: { caption: { type: 'string' }, hashtags: { type: 'array', maxItems: 12, items: { type: 'string' } } } };
-    const text = await writeCaptionText(english, notes, (asked) => generateStructuredText({ choice: stepText(settings, 'package'), config: settings, workDir: project.workDir, outputName: 'mini-caption', schema, prompt: miniatureCaptionPrompt({ title: project.name, lines, cast, doctors: account.doctors, notes: asked, field }) }),
+    const text = await writeCaptionText(project, english, notes, (asked) => generateStructuredText({ choice: stepText(settings, 'package'), config: settings, workDir: project.workDir, outputName: 'mini-caption', schema, prompt: miniatureCaptionPrompt({ title: project.name, lines, cast, doctors: account.doctors, notes: asked, field }) }),
       (raw) => { const value = raw as { caption?: string; hashtags?: string[] }; return { caption: String(value.caption ?? '').trim(), hashtags: (value.hashtags ?? []).map((tag) => `#${String(tag).replace(/^#+/, '').replace(/\s+/g, '')}`).filter((tag) => tag.length > 1).slice(0, 12) }; });
     if (job.keepPackageText?.caption) { Object.assign(text, { caption: job.keepPackageText.caption, hashtags: job.keepPackageText.hashtags }); job.keepPackageText = undefined; }
     await fs.mkdir(exportsDir(project), { recursive: true }); const cover = path.join(exportsDir(project), 'stick-cover.jpg'); await fs.copyFile(path.join(miniatureDir(project), 'cover.jpg'), cover);
@@ -4395,7 +4399,7 @@ async function makeReelPackage(project: Project, job: AutoJob, notes?: string) {
     const smalls = await extractCandidateFrames(settings.ffmpegBin, path.join(dir, 'video.mp4'), edited.duration, thumbDir(project));
     const choice = stepText(settings, 'package');
     const english = await englishAccount(project); const field = [packWriterNotes(await projectPack(project)), captionNote(job.options.captionSize)].filter(Boolean).join('\n\n') || undefined;
-    const text = await writeCaptionText(english, notes, (asked) => generateStructuredText({ choice, config: settings, workDir: project.workDir, prompt: buildPackagePrompt(edited.words.map((word) => word.text).join(' '), smalls, asked, field, english), schema: PACKAGE_SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-package', images: smalls }), cleanPackage);
+    const text = await writeCaptionText(project, english, notes, (asked) => generateStructuredText({ choice, config: settings, workDir: project.workDir, prompt: buildPackagePrompt(edited.words.map((word) => word.text).join(' '), smalls, asked, field, english), schema: PACKAGE_SCHEMA as unknown as Record<string, unknown>, outputName: 'reel-package', images: smalls }), cleanPackage);
     Object.assign(job.package, text, { frames: smalls.map((_, n) => frameUrl(project, n)) });
     // Same talk as before (face + pictures redo): keep its post caption and cover text, only the frame is new.
     if (job.keepPackageText?.caption) { Object.assign(job.package, job.keepPackageText); job.keepPackageText = undefined; }
@@ -6586,7 +6590,7 @@ async function makeStickCaption(project: Project, notes?: string) {
       const script = stickScriptText(draft);
       const settings = await resolvedSettings();
       const english = !duo && await englishAccount(project); const field = packWriterNotes(await projectPack(project));
-      const text = await writeCaptionText(english, notes, (asked) => generateStructuredText({ choice: stepText(settings, 'stick-caption'), config: settings, workDir: project.workDir, outputName: 'stick-caption',
+      const text = await writeCaptionText(project, english, notes, (asked) => generateStructuredText({ choice: stepText(settings, 'stick-caption'), config: settings, workDir: project.workDir, outputName: 'stick-caption',
         prompt: buildStickCaptionPrompt(script, duo, asked, field, english), schema: STICK_CAPTION_SCHEMA as unknown as Record<string, unknown> }), cleanStickCaption);
       Object.assign(job, text, { credits: await stickRenderCredits(project) || undefined, state: 'ready', error: undefined });
     } catch (error) {
