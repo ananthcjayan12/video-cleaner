@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { accountPaused, growthProfile, mentorAddress, reelFacts, setAccountPause, spokenIn, spokenLanguages, spokenLines } from './growth-profile.js';
-import { answerBrief, applyBrief, checkCaption, checkScript, countedPoints, endingOf, opensAs, pacedSpeed, readBrief, testMissed } from './creative-brief.js';
+import { answerBrief, applyBrief, briefWithoutFilming, checkCaption, checkScript, countedPoints, endingOf, opensAs, pacedSpeed, readBrief, testMissed } from './creative-brief.js';
 import { RequestLedger, requestIdFrom } from './mentor-requests.js';
 import { autoReelRequest } from './mentor-autopilot.js';
 import { hybridSwitchesFrom } from './hybrid-reel.js';
@@ -107,4 +107,11 @@ test('questions to the mentor go to whoever runs the week', () => {
 });
 test('a test run cannot reach the live apps or the internet', async () => {
   for (const url of ['http://127.0.0.1:3001/', 'http://127.0.0.1:3093/', 'http://localhost:3095/', 'https://practireels.srshti.co.in/']) await assert.rejects(fetch(url), (error: Error) => /Test stopped/.test(String((error as Error & { cause?: Error }).cause?.message ?? error.message)));
+});
+
+test('a filmed brief made with the AI face: filming directions and the test go, the words and the review stay', () => {
+  const filmed = readBrief({ version: 1, director: { version: 1, revision: 2, review: true, template: 'doctor' }, experimentId: 'e1', variantId: 'e1:b', tests: 'format', personChecks: true, controls: { format: 'film', hook: 'ഒരു ചോദ്യം?', delivery: 'Calm', shotList: ['Chair'], openingVisual: 'speaker', firstVisual: 'A toy', brollCues: ['Mirror'], seconds: 35 } })!;
+  assert.match(answerBrief(filmed, 'ai').hold!, /not possible|cannot do/);
+  const ai = briefWithoutFilming(filmed); assert.equal(answerBrief(ai, 'ai').hold, undefined); assert.equal(ai.tests, undefined); assert.equal(ai.experimentId, undefined);
+  assert.equal(ai.director?.review, true); assert.deepEqual(ai.controls, { hook: 'ഒരു ചോദ്യം?', firstVisual: 'A toy', seconds: 35, brollCues: ['Mirror'] }); assert.equal(filmed.controls.format, 'film', 'the filmed brief is kept for "Film it myself instead"');
 });

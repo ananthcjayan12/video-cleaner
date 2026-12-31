@@ -152,7 +152,7 @@ import { FEEDBACK_STEPS, feedbackFile, loadFeedbackPlan, planFeedback, withFeedb
 import { cleanDirectorText, directorImages, directorVideos, directorNotesPrompt, hasDirectorNotes, loadDirectorNotes, saveDirectorNotes, storeDirectorPictures, transcribeVoiceNote, MAX_DIRECTOR_PICTURES, type DirectorNotes } from './director-notes.js';
 import { appendChunk, completedUploadPath, createUpload, readUpload, type UploadKind } from './uploads.js';
 import { accountPaused, growthProfile, mentorAddress, reelFacts, setAccountPause, spokenLanguages, type AccountPauses } from './growth-profile.js';
-import { answerBrief, applyBrief, briefConcept, captionNote, checkCaption, checkScript, pacedSpeed, readBrief, testMissed, type BriefCheck, type ReelMode } from './creative-brief.js';
+import { answerBrief, applyBrief, briefConcept, briefWithoutFilming, captionNote, checkCaption, checkScript, pacedSpeed, readBrief, testMissed, type BriefCheck, type CreativeBrief, type ReelMode } from './creative-brief.js';
 import { RequestLedger, requestIdFrom } from './mentor-requests.js';
 import { editedTime, AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage, captionsReady } from './auto-reel.js';
 import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, englishOnly, extractCandidateFrames, FRAME_COUNT, framePaths, hasMalayalam, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
@@ -4516,7 +4516,7 @@ type ReadyScript = { id: string; title: string; lines: string[]; myFace?: string
    *  only once she approves the script ("Approve & make the reel"). */
   askFirst?: boolean;
   /** How it was before "Make it with my AI face" (owner, 2026-12-20): "Film it myself instead" puts it back until she approves. */
-  switchedToAi?: { format?: string; myFace?: string; askFirst?: boolean } };
+  switchedToAi?: { format?: string; myFace?: string; askFirst?: boolean; brief?: CreativeBrief; doctor?: string } };
 async function readyScripts(res: express.Response) {
   await hydrateProjects(); const user = userOf(res); const names = await fs.readdir(readyScriptsDir()).catch(() => [] as string[]);
   const all = (await Promise.all(names.filter((name) => /^[\w-]{1,64}\.json$/.test(name)).map((name) => fs.readFile(path.join(readyScriptsDir(), name), 'utf8').then((text) => JSON.parse(text) as ReadyScript, () => null))))
@@ -5737,16 +5737,25 @@ async function clarityRepair(scripts: Awaited<ReturnType<typeof loadReadyMentorS
  * "Make it with my AI face" (owner, 2026-12-19): a reel she was going to film becomes an AI face + cloned voice reel of
  * her account. It then waits for her: she checks the script and "Approve & make the reel" starts it (askFirst: never
  * made by itself).
+ * Customers sends adaptBrief and the doctor for a reel nobody filmed in time (owner, 2026-12-31): the brief loses its
+ * filming directions, that doctor's own face and voice are used, and an OK the script already had stays. The finished
+ * reel still waits for the review.
  */
 app.post('/api/mentor-queue/:id/ai', route(async (req, res) => {
   const own = await ownMentorScript(res, routeParam(req.params.id)); if (!own) return;
   const { id, item, record } = own; const account = item.account ?? PERSONAL_WORKSPACE.id;
   const ctx = await shareStudio(account, 'admin'); const studio = ctx ? await loadStudioSettings(ctx.account) : null;
-  if (!studio?.faceLook || !studio.cloneVoiceId) return void res.status(400).json({ error: 'This account has no AI face and cloned voice yet.' });
+  const adapt = req.body?.adaptBrief === true && Boolean(item.mentor.brief?.director?.review); const doctors = adapt && req.body?.doctor ? await clinicDoctors(account) : [];
+  const doctor = doctors.find((one) => one.id === req.body?.doctor);
+  if (doctors.length && !doctor) return void res.status(400).json({ error: 'This account has no such doctor.' });
+  const speaks = studio ? studioAs(studio, doctor) : null;
+  if (!speaks?.faceLook || !speaks.cloneVoiceId) return void res.status(400).json({ error: `${doctor?.name ?? 'This account'} has no AI face and cloned voice yet.` });
   if (rewriteWait(item.rewriting, null, new Date())) return void res.status(400).json({ error: 'Its script is being written. Try again in a minute.' });
   const format = `AI face + her own cloned voice (chosen instead of filming)${item.mentor.format ? `; was: ${item.mentor.format.replace(/real[- ]?camera|phone (video|camera)|own (phone|camera)|filmed|films?/gi, '').trim()}` : ''}`;
-  await writeMentorScript({ ...item, myFace: account, askFirst: true, mentor: { ...item.mentor, film: false, format },
-    switchedToAi: item.switchedToAi ?? { format: item.mentor.format, myFace: item.myFace, askFirst: item.askFirst } });
+  const brief = adapt ? briefWithoutFilming(item.mentor.brief!) : item.mentor.brief;
+  await writeMentorScript({ ...item, myFace: account, askFirst: adapt ? item.askFirst : true, ...(doctor ? { doctor: doctor.id } : {}), mentor: { ...item.mentor, film: false, format, ...(brief ? { brief } : {}) },
+    ...(adapt ? { briefChecks: checkScript(brief!, { lines: item.lines }) } : {}),
+    switchedToAi: item.switchedToAi ?? { format: item.mentor.format, myFace: item.myFace, askFirst: item.askFirst, ...(adapt ? { brief: item.mentor.brief, doctor: item.doctor } : {}) } });
   if (record?.state === 'filming') await fs.rm(path.join(autopilotDir(), `${id}.json`), { force: true });
   console.log(`[ai] ${id}: "${item.title}" switched from filming to the AI face`);
   res.json({ ok: true, url: `/?mode=stick-reel&ready=${encodeURIComponent(id)}` });
@@ -5760,8 +5769,8 @@ app.post('/api/mentor-queue/:id/film', route(async (req, res) => {
   const { id, item } = own; const before = item.switchedToAi;
   if (!before) return void res.status(400).json({ error: 'This reel was not switched to your AI face.' });
   const { switchedToAi: _was, myFace: _face, askFirst: _ask, ...rest } = item;
-  await writeMentorScript({ ...rest, ...(before.myFace ? { myFace: before.myFace } : {}), ...(before.askFirst ? { askFirst: true } : {}),
-    mentor: { ...item.mentor, film: true, format: before.format } });
+  await writeMentorScript({ ...rest, ...(before.myFace ? { myFace: before.myFace } : {}), ...(before.askFirst ? { askFirst: true } : {}), ...(before.brief ? { doctor: before.doctor } : {}),
+    mentor: { ...item.mentor, film: true, format: before.format, ...(before.brief ? { brief: before.brief } : {}) } });
   console.log(`[film-back] ${id}: "${item.title}" switched back from the AI face to filming`);
   void autopilotTick(); res.json({ ok: true });
 }));

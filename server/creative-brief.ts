@@ -117,6 +117,16 @@ export function opensAs(line: string): 'question' | 'statement' {
   return /(ണോ|യോ|ടോ|ല്ലേ|എന്തുകൊണ്ട്|എന്താണ്|എങ്ങനെ|എപ്പോൾ|ഏതാണ്)[\s"'.!]*$/u.test(first) ? 'question' : 'statement';
 }
 
+/**
+ * The brief of a reel that was to be filmed and is made with the AI face after all (owner, 2026-12-31): what only a
+ * person with a camera can do is left out, and it is no longer a reel of its test. The review before posting stays.
+ */
+export function briefWithoutFilming(brief: CreativeBrief): CreativeBrief {
+  const { experimentId: _x, variantId: _v, tests: _t, personChecks: _p, controls, ...rest } = brief;
+  const { format: _f, ...left } = controls;
+  return { ...rest, controls: Object.fromEntries(Object.entries(left).filter(([control, value]) => support(control as keyof BriefControls, value, 'ai').support !== 'unsupported')) as BriefControls };
+}
+
 /** Instructions for the script writer. */
 export function briefConcept(brief: CreativeBrief): string {
   const c = brief.controls;
