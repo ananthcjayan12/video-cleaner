@@ -61,7 +61,7 @@ test('inspiration reels are retold from a clinic point of view (solo and duo), n
   const { buildDuoPrompt } = await import('./stick-duo.js');
   const clinic = normalizeStudioSettings({});
   const source = 'REFERENCE REEL: 3 ways to get more Google reviews for your shop';
-  assert.match(buildScriptPrompt({ concept: '', settings: clinic, sourceText: source }), /CLINIC ANGLE/);
+  assert.match(buildScriptPrompt({ concept: '', settings: clinic, jithu: true, sourceText: source }), /CLINIC ANGLE/);
   assert.match(buildDuoPrompt({ concept: '', seconds: 40, settings: clinic, sourceText: source }), /CLINIC ANGLE/);
   assert.doesNotMatch(buildDuoPrompt({ concept: 'braces myths', seconds: 40, settings: clinic }), /CLINIC ANGLE/);
   assert.doesNotMatch(buildScriptPrompt({ concept: '', settings: { ...clinic, niche: 'business-ai' }, sourceText: source }), /CLINIC ANGLE/);

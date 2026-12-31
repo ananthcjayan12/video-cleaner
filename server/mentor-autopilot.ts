@@ -32,7 +32,7 @@ export type AutopilotRecord = {
   /** The reel choices the phone sent when it was approved: the reel is made with these, not the automatic ones. */
   reelRequest?: Record<string, unknown>;
   /** Its creative brief and how the approved script kept to it (creative-brief.ts). */
-  brief?: CreativeBrief; briefChecks?: BriefCheck[];
+  approvedExport?: string; brief?: CreativeBrief; briefChecks?: BriefCheck[];
   /** Times the autopilot tried to start an approved reel and it did not start (it gives up after APPROVED_TRIES). */
   tries?: number;
   error?: string; updatedAt: string;

@@ -19,6 +19,11 @@ import type { KeepRange, Word } from './project-store.js';
 export type AutoStageId = 'audio' | 'transcribe' | 'clean' | 'review' | 'montage' | 'guide' | 'hybrid-plan' | 'hybrid-make' | 'cutaway-plan' | 'broll-plan' | 'broll-images' | 'edit' | 'cutaways' | 'motion' | 'captions' | 'compose' | 'package';
 export type AutoStage = { id: AutoStageId; label: string; state: 'pending' | 'running' | 'done' | 'skipped' | 'failed'; detail?: string; seconds?: number };
 export type AutoJob = {
+  directorBrief?: import('./creative-brief.js').CreativeBrief;
+  trace?: import('./creative-director.js').Trace;
+  audit?: import('./creative-director.js').Audit;
+  inspectionError?:string;
+  captionTreatment?:string;
   state: 'running' | 'review' | 'completed' | 'failed' | 'stopped'; stages: AutoStage[]; startedAt: number; finishedAt?: number;
   /** The reel's own PDF guide (download address), when it made one (server/reel-guide.ts). */
   guideUrl?: string;

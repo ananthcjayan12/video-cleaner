@@ -1,3 +1,4 @@
+import {parseDirector, templates, type Director} from './creative-director.js';
 /**
  * The creative brief of one planned reel (owner's handoff, 2026-12-30): what Customers asks for, control by control, and
  * what PractiReel can really do with each one. A test only counts when the reel was made the way it was asked, so an
@@ -25,7 +26,7 @@ export type BriefControls = {
   /** The text posted under the reel. */
   postCaption?: 'short' | 'long';
 };
-export type CreativeBrief = { version: 1; experimentId?: string; variantId?: string; /** The ONE control this reel tests. */ tests?: keyof BriefControls; /** A person looks at the script or reel and says whether the test was kept (for what no machine can check). */ personChecks?: boolean; controls: BriefControls; metric?: string };
+export type CreativeBrief = { version: 1; director?: Director; experimentId?: string; variantId?: string; /** The ONE control this reel tests. */ tests?: keyof BriefControls; /** A person looks at the script or reel and says whether the test was kept (for what no machine can check). */ personChecks?: boolean; controls: BriefControls; metric?: string };
 
 /** setting: the renderer does exactly this. checked: asked of the writer, then checked in the result.
  *  direction: passed on as an instruction, not checked. unsupported: PractiReel cannot do it for this kind of reel. */
@@ -61,7 +62,7 @@ export function readBrief(input: unknown): CreativeBrief | null {
   const controls = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as BriefControls;
   const tests = pick(raw.tests, CONTROLS);
   if (tests && controls[tests] === undefined) throw new Error(`The brief tests ${CONTROL_LABEL[tests]} but does not say what it should be.`);
-  return { version: 1, ...(key(raw.experimentId) ? { experimentId: key(raw.experimentId) } : {}), ...(key(raw.variantId) ? { variantId: key(raw.variantId) } : {}), ...(tests ? { tests } : {}), ...(raw.personChecks === true ? { personChecks: true } : {}), controls, ...(oneLine(raw.metric, 80) ? { metric: oneLine(raw.metric, 80) } : {}) };
+  return { version: 1, ...(raw.director?{director:parseDirector(raw.director)}:{}), ...(key(raw.experimentId) ? { experimentId: key(raw.experimentId) } : {}), ...(key(raw.variantId) ? { variantId: key(raw.variantId) } : {}), ...(tests ? { tests } : {}), ...(raw.personChecks === true ? { personChecks: true } : {}), controls, ...(oneLine(raw.metric, 80) ? { metric: oneLine(raw.metric, 80) } : {}) };
 }
 
 /** What this kind of reel can do with one control. */
@@ -74,7 +75,7 @@ function support(control: keyof BriefControls, value: unknown, mode: ReelMode): 
       if (mode === 'stick') return value === 'visual' ? { support: 'setting', how: 'A stick reel has no speaker on screen' } : { support: 'unsupported', how: 'A stick reel has no speaker on screen' };
       return value === 'visual' ? { support: 'setting', how: 'An AI reel always opens on a picture; the face never comes before 3 seconds' } : { support: 'unsupported', how: 'The AI face is never shown in the first 3 seconds (owner rule)' };
     case 'pictureShare': return mode === 'ai' ? { support: 'setting', how: 'Share of pictures shown as cards' } : { support: 'unsupported', how: mode === 'film' ? 'Set for the account, not for one reel' : 'Stick reels have no picture cards' };
-    case 'captionStyle': return { support: 'unsupported', how: 'Captions follow the account’s look' };
+    case 'captionStyle': if(mode==='ai' && (value==='plain'||value==='keywords')) return {support:'setting',how:'Highlight keywords or keep a plain caption layer'}; return { support: 'unsupported', how: 'Captions follow the account’s look' };
     case 'pacing':
       if (mode !== 'ai') return { support: 'unsupported', how: mode === 'film' ? 'A filmed reel keeps the account’s speed' : 'A stick reel keeps the studio’s speed' };
       return value === 'slow' ? { support: 'unsupported', how: 'Reels are not made slower than the account’s own speed' } : { support: 'setting', how: value === 'fast' ? `The voice is about ${Math.round(FASTER * 100)}% faster than this account’s usual` : 'The account’s own speed' };
@@ -99,6 +100,7 @@ export function answerBrief(brief: CreativeBrief, mode: ReelMode, options: { doc
   }
   const s = brief.controls.seconds; if (s !== undefined && (s < 15 || s > 90)) conflicts.push(`the length is ${s} seconds; reels here are 15 to 90`);
   const { opening, hook } = brief.controls;
+  if (brief.director && !hook) conflicts.push('Write the spoken opening before production.');
   if (opening && hook && opensAs(hook) !== opening) conflicts.push(`the first line is a ${opensAs(hook)}, but the brief asks for a ${opening}`);
   const tested = brief.tests && controls.find((item) => item.control === brief.tests);
   const hold = conflicts.length ? conflicts[0]
@@ -118,7 +120,7 @@ export function opensAs(line: string): 'question' | 'statement' {
 /** Instructions for the script writer. */
 export function briefConcept(brief: CreativeBrief): string {
   const c = brief.controls;
-  return [c.opening && `LINE 1 MUST BE ${c.opening === 'question' ? 'A QUESTION the viewer would ask' : 'A DIRECT STATEMENT, not a question'}. ${brief.tests === 'opening' ? 'This is what the reel tests: keep it in every rewrite.' : ''}`.trim(),
+  return [brief.director && templates[brief.director.template], c.opening && `LINE 1 MUST BE ${c.opening === 'question' ? 'A QUESTION the viewer would ask' : 'A DIRECT STATEMENT, not a question'}. ${brief.tests === 'opening' ? 'This is what the reel tests: keep it in every rewrite.' : ''}`.trim(),
     c.structure && { story: 'BUILD: tell it as one short story of an ordinary situation (no real patient, no claimed result), then the answer.', list: 'BUILD: a counted list. Say each point’s number (one, two, three, in the reel’s language).', answer: 'BUILD: give the answer in the first two lines, then explain why. No story and no counted list.' }[c.structure],
     c.ending && `LAST LINE: ${{ question: 'ask the viewer one easy question they can answer in a comment', save: 'ask them to save the reel for later', send: 'ask them to send it to someone who needs it', follow: 'ask them to follow for more' }[c.ending]}. Nothing else is asked for.`,
     c.delivery && `Delivery: ${c.delivery}`, c.brollCues && `Pictures planned: ${c.brollCues.join('; ')}`, c.closing && `Ending: ${c.closing}`].filter(Boolean).join('\n');

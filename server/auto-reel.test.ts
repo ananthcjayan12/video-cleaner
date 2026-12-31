@@ -70,7 +70,7 @@ test('hybrid director rules: face count, length, not at the start, no two faces 
   const sw = hybridSwitchesFrom({ talking: { count: 2, minSec: 1.5, maxSec: 2.6, notBeforeSec: 3 }, stick: { on: true, maxScenes: 1 } });
   const good = timeHybridBeats([
     { startWordId: 'w0', kind: 'stick' }, { startWordId: 'w3', kind: 'broll', mode: 'blur', prompt: 'a phone' },
-    { startWordId: 'w6', kind: 'talking' }, { startWordId: 'w8', kind: 'stick' }, { startWordId: 'w13', kind: 'broll', mode: 'card', prompt: 'a desk' },
+    { startWordId: 'w6', kind: 'talking', mode: 'split', prompt: 'a phone' }, { startWordId: 'w8', kind: 'stick' }, { startWordId: 'w13', kind: 'broll', mode: 'card', prompt: 'a desk' },
     { startWordId: 'w16', kind: 'broll', mode: 'full', prompt: 'a clinic' }, { startWordId: 'w19', kind: 'talking' }, { startWordId: 'w21', kind: 'broll', mode: 'full', prompt: 'calls' },
     { startWordId: 'w24', kind: 'broll', mode: 'blur', prompt: 'x' }, { startWordId: 'w28', kind: 'broll', mode: 'full', prompt: 'y' }, { startWordId: 'w32', kind: 'broll', mode: 'card', prompt: 'z' },
     { startWordId: 'w36', kind: 'broll', mode: 'full', prompt: 'end' },
@@ -151,7 +151,7 @@ test('photo-first face + voice reels (Pooja): no stick hook, open on a photo, st
   const none = hybridSwitchesFrom({ talking: { count: 2, minSec: 2, maxSec: 3.2, notBeforeSec: 3 }, stick: { hook: false, maxScenes: 0 } });
   assert.equal(none.stick.on, false); assert.equal(none.stick.hook, false);
   const photoOpen = timeHybridBeats([
-    { startWordId: 'w0', kind: 'broll', mode: 'full', prompt: 'a glass of well water' }, { startWordId: 'w3', kind: 'talking' }, { startWordId: 'w6', kind: 'broll', mode: 'full', prompt: 'teeth' },
+    { startWordId: 'w0', kind: 'broll', mode: 'full', prompt: 'a glass of well water' }, { startWordId: 'w3', kind: 'talking', mode: 'split', prompt: 'a glass' }, { startWordId: 'w6', kind: 'broll', mode: 'full', prompt: 'teeth' },
     { startWordId: 'w9', kind: 'talking' }, { startWordId: 'w12', kind: 'broll', mode: 'card', prompt: 'end' },
   ], words, 15, none);
   assert.deepEqual(photoOpen.errors, []);

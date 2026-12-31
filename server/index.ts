@@ -1,3 +1,4 @@
+import { fingerprint, inspectExport, notes as briefNotes, overlayTimeline, renderKey, stylePhrases } from './creative-director.js';
 import { stoppable } from './child-stop.js'; // first: ties the programs a reel starts to its Stop button
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
@@ -2682,6 +2683,22 @@ async function aiLabelDefault(project: Project, job?: AutoJob | null) {
   const stick = await fs.access(path.join(project.workDir, 'stick-draft.json')).then(() => true, () => false);
   return Boolean(job?.options.miniature) || reelMadeWithAi(job?.options, stick);
 }
+async function inspectDirected(project:Project,job:AutoJob) {
+  if(!job.outputPath || !job.directorBrief) return;
+  try {
+    const settings=await resolvedSettings();
+    job.audit=await inspectExport(job.outputPath,path.join(project.workDir,'auto'),job.directorBrief,
+      job.trace??{beats:[],captions:false,corrections:[]},job.package?.caption,settings.ffprobeBin,settings.ffmpegBin);
+    job.inspectionError=undefined;
+  } catch {
+    job.audit=undefined; job.inspectionError='Could not verify the export. Check audio, video and render again.';
+  }
+}
+async function currentExport(project:Project,job:AutoJob) {
+  if(!job.outputPath || job.state!=='completed' || !job.finishedAt || !job.audit || clipRuns.has(project.id) || job.speeding) return null;
+  if(await fingerprint(job.outputPath)!==job.audit.hash) return null;
+  return renderKey(project.id,job.finishedAt,job.audit);
+}
 async function sendToInstagram(project: Project, options: { now: boolean; scheduledFor?: string; trial?: InstagramTrial; ai?: boolean; admin: boolean }) {
   const workspace = await workspaceFor(projectWorkspaceId(project));
   if (!workspace.instagram) throw refuse(options.admin ? `Set the Instagram handle for ${workspace.name} in Accounts first.` : 'Your Instagram account is not linked yet. Ask us to link it.');
@@ -2694,6 +2711,10 @@ async function sendToInstagram(project: Project, options: { now: boolean; schedu
   if (job?.state !== 'completed' || !job.outputPath) throw refuse('The reel is not finished yet.');
   if (clipRuns.has(project.id)) throw refuse('Your edit is still being saved. Post it in a minute or two.');
   if (!await finishedReelHere(project, job.outputPath)) throw refuse('The finished video file is missing. Make the reel again.');
+  const directed=await autopilotRecordFor(project.id);
+  if(directed?.brief?.director || job.directorBrief?.director) {
+    if(!directed?.approvedExport || directed.account!==projectWorkspaceId(project) || await currentExport(project,job)!==directed.approvedExport) throw refuse('Approve this exact export in Customers first.');
+  }
   const ai = options.ai ?? previous?.ai ?? await aiLabelDefault(project, job);
   const account = workspace.instagram; const reuse = previous?.postId && previous.account === account && (['draft', 'scheduled', 'cancelled'].includes(previous.status) || (previous.status === 'failed' && previous.again)) ? previous : undefined;
   const post: InstagramPost = { ...(reuse ?? {}), account, status: 'uploading', scheduledFor, trial, ai, error: undefined, again: undefined, url: undefined, updatedAt: new Date().toISOString() };
@@ -2931,9 +2952,14 @@ function startAutoRun(project: Project, job: AutoJob, context: Awaited<ReturnTyp
     return restored;
   };
   const watchdog = watchForStall(project, job);
-  void runWithUsage({ ...context, ...(job.options.batchUntil ? { batchUntil: job.options.batchUntil } : {}) }, () => stoppable(abort.signal, () => workLane('reel', async () => { await bringBackReelMedia(project); return runAutoReel(project, job); }, { rank: job.startedAt || Date.now(), label: project.name })))
+  void runWithUsage({ ...context, ...(job.options.batchUntil ? { batchUntil: job.options.batchUntil } : {}) }, () => stoppable(abort.signal, () => workLane('reel', async () => { await bringBackReelMedia(project);
+    const record=await autopilotRecordFor(project.id);
+    if(record?.brief?.director && record.account===projectWorkspaceId(project)) job.directorBrief=record.brief;
+    if(job.directorBrief) {job.audit=undefined;job.inspectionError=undefined;}
+    return runAutoReel(project, job); }, { rank: job.startedAt || Date.now(), label: project.name })))
     .then(async () => {
       if (job.stopRequested && await putBack('Stopped')) return;
+      if(!job.stopRequested && job.directorBrief) await inspectDirected(project,job);
       job.state = job.stopRequested ? 'stopped' : 'completed'; if (job.stopRequested) job.error = 'Stopped';
       if (job.state === 'completed' && job.editing) { job.editing = undefined; await trimReelEditBackup(project); }
     })
@@ -3121,7 +3147,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     else if (archived || pictures.length) note(`${pictures.length} picture${pictures.length === 1 ? '' : 's'} already made for this reel fit its lines${archived ? ` (${archived} from the last plan)` : ''}`);
     note('The director is choosing face, pictures and stick scenes…');
     plan = await planHybridReel({ textConfig: settings, choice: stepText(settings, 'hybrid-plan'), workDir: dir, words, duration, switches: planned, artDirection: pack.artDirection, field: pack.label, onLine: note,
-      notes: directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined, ready: libraryForDirector(pictures, words, project.transcript!.words) || undefined });
+      notes: [briefNotes(job.directorBrief),directorNotesPrompt(await loadDirectorNotes(project.workDir))].filter(Boolean).join('\n') || undefined, ready: libraryForDirector(pictures, words, project.transcript!.words) || undefined });
     const reused = reuseLibraryPictures(plan.segments, words, pictures, project.transcript!.words);
     if (fresh) { job.freshPictures = undefined; void persistAutoJob(project, job); }
     await saveHybridPlan(dir, plan);
@@ -3807,6 +3833,10 @@ async function composeReel(project: Project, job: AutoJob, options: { python: st
     broll = [...broll, ...cutaways.map(({ id, start, end, video, image, transition }) => ({ id, start, end, ...(video ? { video } : { image }), transition }))].sort((a, b) => a.start - b.start);
   }
   const hybrid = job.options.hybrid ? await hybridVisuals(project) : undefined;
+  if(job.directorBrief) job.trace={
+    beats: hybrid?.length?hybrid:overlayTimeline(broll,duration,cutaways.map(x=>x.id)),
+    captions:options.captioned,captionStyle:job.captionTreatment,corrections:job.trace?.corrections||[]
+  };
   // The doctor's name strip (2026-12-19). Two doctors in the account: the one in this reel, and none while that is not known (an upload nobody was picked for).
   const doctors = workspaceId ? await clinicDoctors(workspaceId) : [];
   const nameStrip = doctors.length ? (await readDoctor(project.workDir, doctors))?.nameStrip : workspaceId ? (await loadClinic(workspaceId)).nameStrip : undefined;
@@ -4244,19 +4274,28 @@ async function runAutoReel(project: Project, job: AutoJob) {
   const captionFile = path.join(dir, 'captions-glass.txt'); // timed list of caption images (see renderCaptionLayer)
   const drawCaptions = async (note: (detail: string) => void) => {
     const editedWords = JSON.parse(await fs.readFile(path.join(dir, 'edited-words.json'), 'utf8')).words as CaptionWordIn[];
-    const phrases = buildCaptionPhrases(editedWords, duration);
+    const phrases = stylePhrases(buildCaptionPhrases(editedWords, duration),job.directorBrief?.controls.captionStyle);
+    job.captionTreatment=job.directorBrief?.controls.captionStyle;
     await renderCaptionLayer({ look: packLook(pack), phrases, duration, outputPath: captionFile, chromeBin: await detectChromeBin(), workDir: dir, onProgress: (f) => note(`${Math.round(f * 100)}%`) });
     note(`${phrases.length} phrases`); return true;
   };
   // Done before: the list is used as it is. A cleaned reel brought back from R2 has the list but not its images (they
   // are not kept in R2), so they are drawn again rather than making the reel without captions.
   const captioned = await stage('captions', drawCaptions, async () => {
+    if (job.directorBrief?.controls.captionStyle && job.captionTreatment!==job.directorBrief.controls.captionStyle) return drawCaptions(()=>undefined);
     if (await captionsReady(captionFile)) return true;
     if (!(await fs.stat(captionFile).then(() => true, () => false))) return undefined;
     return drawCaptions(() => undefined);
   });
   await stage('compose', async (note) => {
-    await composeReel(project, job, { python, ffmpegBin: settings.ffmpegBin!, scenes: brollScenesIn(plan), duration, captioned: Boolean(captioned), note });
+    let withCaptions=Boolean(captioned);
+    if(job.directorBrief?.controls.captionStyle && job.options.captions && (!withCaptions || !(await captionsReady(captionFile)))) {
+      if(job.trace?.corrections.includes('caption layer')) throw new Error('Caption repair exhausted. Check the reel.');
+      job.trace={beats:[],captions:false,corrections:['caption layer']};
+      withCaptions=await drawCaptions(note);
+      if(!await captionsReady(captionFile)) throw new Error('Caption assets unavailable after repair.');
+    }
+    await composeReel(project, job, { python, ffmpegBin: settings.ffmpegBin!, scenes: brollScenesIn(plan), duration, captioned: withCaptions, note });
   });
   // The reel is done; a failed thumbnail/caption must not throw it away (it can be remade from the reel screen).
   await stage('package', async (note) => {
@@ -5242,6 +5281,14 @@ async function autopilotFollow(record: AutopilotRecord) {
     }
     if (job?.state !== 'completed') { if (age > 12 * 3600_000) await fail('It took too long.'); return; }
     if (clipRuns.has(project.id)) return; // a clip edit is being saved: it goes out once that is done
+    if(record.brief?.director && !job.audit && !job.inspectionError) {
+      job.directorBrief=record.brief;
+      await inspectDirected(project,job); await persistAutoJob(project,job);
+    }
+    if(record.brief?.director && (!record.approvedExport || record.approvedExport!==await currentExport(project,job))) {
+      await saveAutopilot({...record,state:'held',kept:true,early:undefined,approvedExport:undefined,error:job.inspectionError});
+      return;
+    }
     const needsLook = reelNeedsLook(await loadHybridPlan(path.join(project.workDir, 'auto')));
     if (record.previous && needsLook) return fail(needsLook.short);
     const slotAt = postMoment(record);
@@ -5445,9 +5492,18 @@ app.post('/api/mentor/status', route(async (req, res) => {
   const trace = async (id: string, projectId?: string) => {
     const record = records.get(id); const script = scripts.get(id); const brief = script?.mentor.brief ?? record?.brief; const written = script?.briefChecks ?? record?.briefChecks ?? [];
     const project = projects.get(projectId ?? record?.projectId ?? ''); const post = project?.instagramPost; const job = project ? autoJobs.get(project.id) ?? await readAutoJob(project) : undefined;
+    if(project && record?.brief?.director && record.account===account && projectWorkspaceId(project)===account &&
+      job?.state==='completed' && job.outputPath && !post?.mediaId && !job.speeding && !clipRuns.has(project.id)) {
+      const st=await fs.stat(job.outputPath).catch(()=>null);
+      if(st && (job.audit ? job.audit.mtime!==st.mtimeMs || job.audit.bytes!==st.size : !job.inspectionError)) {
+        job.directorBrief=record.brief;
+        await inspectDirected(project,job);await persistAutoJob(project,job);
+      }
+    }
+    const audit=job?.state==='completed'?job.audit:undefined;
     const checks = brief ? [...written, ...checkCaption(brief, job?.state === 'completed' ? job.package?.caption : undefined)] : [];
-    return { ...(brief ? { brief: { experimentId: brief.experimentId, variantId: brief.variantId, tests: brief.tests, checks, testMissed: testMissed(brief, checks) } } : {}),
-      ...(project && job?.state === 'completed' && job.finishedAt ? { render: `${project.id}:${job.finishedAt}` } : {}),
+    return { ...(brief ? { brief: { experimentId: brief.experimentId, variantId: brief.variantId, tests: brief.tests, checks, ...(audit?{audit}:{}), inspectionError:job?.inspectionError, testMissed: brief.director ? (audit?.testMissed ?? !!brief.tests) : testMissed(brief, checks) } } : {}),
+      ...(project && job?.state === 'completed' && job.finishedAt ? { render: renderKey(project.id,job.finishedAt,audit) } : {}),
       ...(post?.status === 'published' ? { post: { mediaId: post.mediaId, url: post.url } } : {}) };
   };
   res.json({ at: new Date().toISOString(), autopost: await postingOn(account), items: await Promise.all(week.items.map(async (item) => ({ ...await trace(item.id, item.projectId), id: item.id, title: item.title, stage: item.stage, day: item.day, time: item.time,
@@ -5532,7 +5588,8 @@ app.post('/api/mentor-queue/:id/filmed', studioRoute(async (req, res, ctx) => {
   const now = new Date(); const planned = postMoment(item.mentor);
   const slot = planned && planned.getTime() > now.getTime() + 15 * 60_000 ? { day: item.mentor.day, time: item.mentor.time ?? DEFAULT_POST_TIME } : indiaSlot(nextSlot(now, await postingTimes(account)));
   const old = await loadAutopilot(id);
-  await saveAutopilot({ id, account, title: item.title, ...slot, state: 'held', projectId: project.id, film: true, ...(item.mentor.trial ? { trial: true } : {}), ...(old?.alerts ? { alerts: old.alerts } : {}), startedAt: now.toISOString(), updatedAt: '' });
+  await saveAutopilot({ id, account, title: item.title, ...slot, state: 'held', projectId: project.id, film: true,
+    ...(item.mentor.brief?{brief:item.mentor.brief,briefChecks:item.briefChecks,kept:item.mentor.brief.director?.review}:{}), ...(item.mentor.trial ? { trial: true } : {}), ...(old?.alerts ? { alerts: old.alerts } : {}), startedAt: now.toISOString(), updatedAt: '' });
   await fs.rm(scriptFile(id), { force: true });
   console.log(`[film] ${id} (${account}): her video is reel ${project.id}, for ${slot.day} ${slot.time}`);
   res.json({ ok: true, ...slot });
@@ -5764,7 +5821,18 @@ app.post('/api/mentor-queue/:id/keep', route(async (req, res) => {
   const keep = req.body?.keep === true; const at = postMoment(record);
   // Back in the queue with its time already gone: the next slot, not straight out.
   const slot = !keep && (!at || at.getTime() <= Date.now()) ? indiaSlot(nextSlot(new Date(), await postingTimes(record.account))) : {};
-  await saveAutopilot({ ...record, ...slot, kept: keep || undefined });
+  let approval=record.approvedExport;
+  if(record.brief?.director) {
+    approval=undefined;
+    if(!keep) {
+      const project=record.projectId?projects.get(record.projectId):undefined;
+      const job=project && (autoJobs.get(project.id)??await readAutoJob(project));
+      const key=project && job && projectWorkspaceId(project)===record.account?await currentExport(project,job):null;
+      if(!key || key!==req.body?.render) return void res.status(409).json({error:'Recheck this finished export in Customers before release.'});
+      approval=key;
+    }
+  }
+  await saveAutopilot({ ...record, ...slot, kept: keep || undefined, approvedExport:approval });
   if (!keep) void autopilotTick();
   res.json({ ok: true, kept: keep });
 }));
