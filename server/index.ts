@@ -1,4 +1,5 @@
 import { fingerprint, inspectExport, notes as briefNotes, overlayTimeline, renderKey, stylePhrases } from './creative-director.js';
+import { playableKey, reviewAnswer } from './review-video.js';
 import { stoppable } from './child-stop.js'; // first: ties the programs a reel starts to its Stop button
 import { makeHybridPictures } from './hybrid-pictures.js';
 import { listThumb, thumbWidth } from './list-thumb.js';
@@ -5502,7 +5503,8 @@ app.post('/api/mentor/status', route(async (req, res) => {
     }
     const audit=job?.state==='completed'?job.audit:undefined;
     const checks = brief ? [...written, ...checkCaption(brief, job?.state === 'completed' ? job.package?.caption : undefined)] : [];
-    return { ...(brief ? { brief: { experimentId: brief.experimentId, variantId: brief.variantId, tests: brief.tests, checks, ...(audit?{audit}:{}), inspectionError:job?.inspectionError, testMissed: brief.director ? (audit?.testMissed ?? !!brief.tests) : testMissed(brief, checks) } } : {}),
+    const cover = project ? (await reelStatus(project).catch(() => null))?.coverUrl : undefined;
+    return { ...(project ? { projectId: project.id } : {}), ...(cover ? { cover } : {}), ...(brief ? { brief: { experimentId: brief.experimentId, variantId: brief.variantId, tests: brief.tests, checks, ...(audit?{audit}:{}), inspectionError:job?.inspectionError, testMissed: brief.director ? (audit?.testMissed ?? !!brief.tests) : testMissed(brief, checks) } } : {}),
       ...(project && job?.state === 'completed' && job.finishedAt ? { render: renderKey(project.id,job.finishedAt,audit) } : {}),
       ...(post?.status === 'published' ? { post: { mediaId: post.mediaId, url: post.url } } : {}) };
   };
@@ -5510,6 +5512,18 @@ app.post('/api/mentor/status', route(async (req, res) => {
     ...(item.problem ? { problem: item.problem } : {}), ...(item.held ? { held: item.held } : {}), ...(item.film ? { film: true } : {}), ...(item.trial ? { trial: true } : {}),
     ...(item.approved ? { approved: true } : {}), ...(item.movedFrom ? { movedFrom: item.movedFrom } : {}), ...(item.missed ? { missed: true } : {}) }))),
     dropped: [...(await loadAutopilotRecords()).values()].filter((r) => r.account === account && r.dropped).map((r) => r.id) });
+}));
+/** The finished video for the review in Customers: one exact export of one clinic, in pieces so the player can jump. */
+app.get('/api/mentor/review-video', route(async (req, res) => {
+  const account = String(req.query.account ?? ''); const id = mentorId(String(req.query.id ?? '')); const record = id ? await loadAutopilot(id) : undefined;
+  await hydrateProjects(); const project = record?.projectId ? projects.get(record.projectId) : undefined;
+  if (!record || record.account !== account || !project || projectWorkspaceId(project) !== account) return void res.status(404).json({ error: 'This clinic has no such video.' });
+  const job = autoJobs.get(project.id) ?? await readAutoJob(project);
+  const stat = job?.outputPath && path.dirname(job.outputPath) === exportsDir(project) ? await fs.stat(job.outputPath).catch(() => null) : null;
+  const answer = reviewAnswer(String(req.query.render ?? ''), clipRuns.has(project.id) ? null : playableKey(project.id, job, stat));
+  if (answer.status !== 200) return void res.status(answer.status).json({ error: answer.error });
+  res.setHeader('Cache-Control', 'private, no-cache');
+  res.sendFile(job!.outputPath!);
 }));
 async function mentorWeek(account: string, owner: boolean) {
   await hydrateProjects();

@@ -35,6 +35,7 @@ import ModelPicker, { textProviderConfigured } from './ModelPicker';
 import { suggestedStage, workflowFacts, workflowSteps, type WorkflowStage } from './workflow';
 import './settings.css';
 import { cached, cacheLogin, remember } from './phone/v2/cache';
+import { backToCustomers, isReelLink } from './customers-link';
 
 type SceneDraft = { title: string; imagePrompt: string; videoPrompt: string; sourceStart: string; sourceEnd: string; enabled: boolean };
 type ParallelFailure<T> = { item: T; error: string };
@@ -104,6 +105,10 @@ function App() {
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches);
   useEffect(() => { const query = window.matchMedia('(min-width: 900px)'); const on = () => setWide(query.matches); query.addEventListener('change', on); return () => query.removeEventListener('change', on); }, []);
   const phoneForced = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('phone') === '1';
+  // A link to one reel opens that reel on every screen (the console has no page for it), and stays in the reel app after.
+  const [reelLink, setReelLink] = useState(() => typeof window !== 'undefined' && isReelLink(window.location.hash));
+  useEffect(() => { const on = () => { if (isReelLink(window.location.hash)) setReelLink(true); }; window.addEventListener('hashchange', on); return () => window.removeEventListener('hashchange', on); }, []);
+  const customers = typeof window !== 'undefined' ? backToCustomers(window.location.search) : null;
   // The owner can switch between the console and the reel app on any screen (?view=console / ?view=phone); the choice is remembered.
   const [ownerView] = useState<'console' | 'phone' | ''>(() => { try { const v = new URLSearchParams(window.location.search).get('view'); if (v === 'console' || v === 'phone') window.localStorage.setItem('practireel:view', v); const saved = window.localStorage.getItem('practireel:view'); return saved === 'console' || saved === 'phone' ? saved : ''; } catch { return ''; } });
   // Only the simple flow is shown. The old step-by-step editor opens with ?advanced=1 (or ?advanced=0 to hide it again).
@@ -734,9 +739,9 @@ function App() {
 
   // Everyone gets the PractiReel phone app; the owner's old step-by-step editor opens with ?advanced=1.
   // The owner on a computer gets the console; phones (and ?phone=1 links from the console) get the phone app.
-  const showConsole = me?.role === 'admin' && !phoneForced && (ownerView ? ownerView === 'console' : wide);
+  const showConsole = me?.role === 'admin' && !phoneForced && !reelLink && (ownerView ? ownerView === 'console' : wide);
   if ((me?.role === 'admin' || me?.workspace?.stickReels) && new URLSearchParams(window.location.search).get('mode') === 'stick-reel') return <StickReel />;
-  if (!advanced || isMember) return showConsole ? <Console me={me} /> : <PhoneApp key={me?.username ?? ''} me={me} onMe={setMe} />;
+  if (!advanced || isMember || (reelLink && customers)) return showConsole ? <Console me={me} /> : <>{customers && me?.role === 'admin' && <a className="customers-back" href={customers.href}>‹ {customers.label}</a>}<PhoneApp key={me?.username ?? ''} me={me} onMe={setMe} /></>;
   return (
     <main className="shell">
       <header className="topbar">

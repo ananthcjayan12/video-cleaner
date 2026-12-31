@@ -332,3 +332,7 @@ textarea:focus { border-color:#71717a; }
 }
 .settingsSection { grid-column: 1 / -1; display: grid; gap: 4px; margin-top: 8px; padding-top: 12px; border-top: 1px solid #27272a; }
 .settingsSection small { color: #9aa3b2; }
+
+/* Opened from Customers: the way back to the same review (src/customers-link.ts). */
+.customers-back{position:sticky;top:0;z-index:60;display:flex;align-items:center;justify-content:center;min-height:48px;padding:env(safe-area-inset-top) 16px 0;background:#0b6b64;color:#fff;font:600 15px/1.3 system-ui,sans-serif;text-decoration:none}
+.customers-back:focus-visible{outline:3px solid #fff;outline-offset:-5px}

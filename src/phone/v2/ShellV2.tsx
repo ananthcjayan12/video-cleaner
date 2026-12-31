@@ -15,6 +15,7 @@ import type { WeekItem } from '../../../server/mentor-week';
 import { cached, remember } from './cache';
 import { AccountButton, accountOf, Brand, Loading, credits, errorText, planInfo, useReelList, type PlanInfo, type ReadyScript, isWriting, scriptsNeeding } from './shared';
 import { MiniatureSheet, type MiniatureInfo } from './MiniatureV2';
+import { askedAccount } from '../../customers-link';
 
 /**
  * The v2 app frame (redesign 2026-12, Phase 1): tab bar Home · Reels · ⊕ Make · Posts · Me, the Make sheet and the
@@ -63,7 +64,8 @@ export function ShellV2({ me, route: asked, planAccount, reelId, version, ideas,
   useEffect(() => { if (!stick || !writing) return; const timer = window.setInterval(() => void loadScripts(), 15_000); return () => window.clearInterval(timer); }, [stick, writing, loadScripts]);
 
   // Which account Home, Reels, Posts and Me show. Owners pick it (kept on this phone); the first face + voice account with a plan by default.
-  const [chosen, setChosen] = useState(() => { try { return window.localStorage.getItem('pr-account') ?? ''; } catch { return ''; } });
+  // Customers opens a clinic's reel to film with ?account=<id>&film=<script id>: that clinic is shown, on this visit only.
+  const [chosen, setChosen] = useState(() => { const asked = askedAccount(window.location.search); if (asked) return asked; try { return window.localStorage.getItem('pr-account') ?? ''; } catch { return ''; } });
   const known = (id: string) => Boolean(me?.workspaces?.some((w) => w.id === id));
   // Default: the owner's own face + voice account (same name as the login), else the first one with a plan.
   const fallback = faces?.find((f) => f.id === me?.username && known(f.id))?.id ?? faces?.find((f) => plans?.[f.id] && known(f.id))?.id ?? faces?.find((f) => known(f.id))?.id ?? 'personal';
