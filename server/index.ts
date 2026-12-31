@@ -33,6 +33,7 @@ import { filmAlert, filmAlertText, filmOverdue, filmsIt, quietHours, sortWeek, t
 import { accountFacePack, BUSINESS_AI_STYLE, checkScriptPromise, CLARITY_HOLD_LINES, dropLeadingLabels, lengthRange, plannedNumbers, speakerRate, recentVoiceLines, writeCheckedScript, type ScriptVoice, isJithuStudio, type ScriptReelKind, DEFAULT_SCRIPT_ENGINE, loadStudioSettings, type StudioAccount, STUDIO_VOICES, speaksWithEleven, narrateScript, narrationJobs, newNarrationJob, previewVoice, saveStudioSettings, SPEAKER, writeStickScript, type NarrationJob, type StickScript } from './stick-narration.js';
 import { loadCodexBatches, readCodexUsage, summarizeCodexUsage } from './codex-usage.js';
 import { DEFAULT_TALKING_HEAD_PROMPT, findModalBin, generateTalkingHead, listTalkingHeadLooks, looksDir, moodLook, newTalkingHeadJob, renderTalkingSlices, resolveTalkingHeadLook, talkingHeadJobs } from './talking-head.js';
+import { FaceBatch, FACE_LEAD_MS, facesAhead } from './face-batch.js';
 import { configureModalPool, ModalPool, type ModalAccountRecord } from './modal-accounts.js';
 import { convertToClone, FIRM_VOICE_FILTER } from './voice-clone.js';
 import { sharedMediaRoutes } from './shared-media.js';
@@ -3047,6 +3048,7 @@ function busyWork() {
   let steps = 0;
   for (const job of autoJobs.values()) if (job.state === 'running' && job.stages.some((item) => item.state === 'running' && item.id !== 'review')) steps += 1;
   const cpu = governor.snapshot(); const exports = [...exportJobs.values()].filter((job) => job.state === 'running').length;
+  if (faceBatch.busy()) steps += 1; // the night's faces, rendered between two reel steps
   const posting = instagramUploads.size + youtubeUploads.size; // an update never cuts off a reel being sent
   return { steps, heavy: cpu.running.length + cpu.waiting.length, exports, renders: renderPool.busyCount(), posting, total: steps + cpu.running.length + cpu.waiting.length + exports + renderPool.busyCount() + posting };
 }
@@ -3168,18 +3170,38 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     const count = (kind: string) => plan!.segments.filter((seg) => seg.kind === kind).length;
     note(`${plan.segments.length} beats · ${count('talking')} face · ${count('broll')} pictures${reused ? ` (${reused} reused)` : ''} · ${count('stick')} stick${switches.own?.length ? ` · ${count('own')} your own` : ''}`);
   }, async () => { plan = await loadHybridPlan(dir); });
+  // 0. The pose thumbnail (owner, 2026-12-06: made automatically with the pictures): Ananthu's and Jithu's face+voice reels.
+  // Before the faces: their face photo follows its pose.
+  let thumbAsked = false;
+  const askThumb = async () => {
+    if (thumbAsked) return; thumbAsked = true;
+    if (await ownThumbReel(project) && !await cameraCoverReel(project) && !(await loadStickThumb(project))?.url) void withTask('stick-thumb', () => writeStickThumb(project)).catch((error) => console.error(`[thumb] ${project.id}:`, error));
+  };
+  let faceLook: string | undefined;
+  const renderFaces = async (talking: HybridSegment[], say: (line: string) => void) => renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: (faceLook = faceLook ?? await reelFaceLook(project, switches.talking.look, settings, say)), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
+    slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end, mood: seg.mood })), size: switches.talking.size, onLine: say, signal: reelAborts.get(project.id)?.signal });
+  // Made overnight: its faces are rendered together with those of the night's other reels, on one GPU start (face-batch.ts).
+  const make = job.stages.find((item) => item.id === 'hybrid-make');
+  if (!talk && job.options.batchUntil && make?.state === 'pending') {
+    plan = plan ?? await loadHybridPlan(dir); const talking = plan?.remake?.length ? [] : plan?.segments.filter((seg) => seg.kind === 'talking') ?? [];
+    if (talking.length && !job.stopRequested) {
+      await askThumb(); reelLine.release(project.id); // its place goes to the next reel while it waits
+      make.detail = "Waiting: tonight's faces are made together"; void persistAutoJob(project, job);
+      faceLook = await reelFaceLook(project, switches.talking.look, settings, (line) => { make.detail = line; }); // before its turn: the GPU never waits for a photo
+      await faceBatch.join(project.id, project.name, job.options.batchUntil - FACE_LEAD_MS, async () => { make.detail = 'Making the AI face'; await renderFaces(talking, (line) => { make.detail = line; }); }, reelAborts.get(project.id)?.signal);
+      make.detail = undefined;
+    }
+  }
   await stage('hybrid-make', async (note) => {
     plan = plan ?? await loadHybridPlan(dir); if (!plan) throw new Error('No director plan.');
     const p = plan; const lines: string[] = []; const say = (line: string) => { lines.push(line); note(lines.slice(-3).join(' · ')); };
-    // 0. The pose thumbnail (owner, 2026-12-06: made automatically with the pictures): Ananthu's and Jithu's face+voice reels.
-    if (await ownThumbReel(project) && !await cameraCoverReel(project) && !(await loadStickThumb(project))?.url) void withTask('stick-thumb', () => writeStickThumb(project)).catch((error) => console.error(`[thumb] ${project.id}:`, error));
+    await askThumb();
     // 1. The AI face, slice after slice on one warm Modal GPU (runs while the pictures are made).
     // "Change pictures": only the beats she changed are made (a face or picture that failed before is not tried again on its own).
     const only = p.remake?.length ? new Set(p.remake) : null; const mine = (seg: HybridSegment) => !only || only.has(seg.id);
-    const talking = p.segments.filter((seg) => seg.kind === 'talking' && mine(seg)); let faceLook: string | undefined;
+    const talking = p.segments.filter((seg) => seg.kind === 'talking' && mine(seg));
     const faces = talking.length && talk ? cutCameraFaces(talk.video, talking, path.join(dir, 'hybrid-talking'), settings.ffmpegBin!).then((n) => say(`${n}/${talking.length} face moments from your video`))
-      : talking.length ? (async () => renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: (faceLook = await reelFaceLook(project, switches.talking.look, settings, say)), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
-      slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end, mood: seg.mood })), size: switches.talking.size, onLine: say }))()
+      : talking.length ? renderFaces(talking, say) // those made in the night's batch are kept
       .then((made) => { for (const clip of made) { const seg = p.segments.find((item) => item.id === clip.id); if (seg) seg.file = clip.file; } say(`${made.filter((clip) => clip.file).length}/${talking.length} face clips`); }) : Promise.resolve();
     // 2. B-roll pictures: Codex image gen first (full/split one by one in high resolution, card/blur 4 to a sheet), ChatGPT only as backup.
     const pictures = (async () => { if (p.segments.some((seg) => (seg.kind === 'broll' || seg.mode === 'split') && seg.prompt)) {
@@ -5944,6 +5966,8 @@ async function filmToAi(scripts: Awaited<ReturnType<typeof loadReadyMentorScript
 }
 
 let autopilotRunning = false;
+/** The AI faces of a night's reels, on one GPU start (server/face-batch.ts). */
+const faceBatch = new FaceBatch({ pause: () => waitWhileDraining(() => false), log: (line) => console.log(`[night] ${line}`) });
 // ---- Overnight making (server/mentor-autopilot.ts isNight, owner 2026-12-15): 10 pm-6 am India time the next day's
 // mentor reels are made a few at a time (Claude on the Batch API, faces on one warm GPU) and wait "held" for their slot.
 /** A reel made overnight that failed: it waits in "Needs you" quietly; the 7 am summary says so. */
@@ -5976,8 +6000,14 @@ async function nightBlocked(scripts: Awaited<ReturnType<typeof loadReadyMentorSc
 async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
   const now = new Date(); if (!isNight(now)) return;
   await nightBlocked(scripts, records, now).catch((error) => console.error('[night] blocked check:', error));
-  const free = NIGHT_PARALLEL - [...records.values()].filter((r) => r.night && r.state === 'making').length;
-  if (free <= 0) return;
+  // Reels waiting for the night's face batch take no place: the next ones get their voice and plan meanwhile.
+  let making = 0; let ahead = 0;
+  for (const record of records.values()) {
+    if (!record.night || record.state !== 'making') continue;
+    const id = record.projectId ?? (await reelForRecord(record))?.id; if (id && faceBatch.waiting(id)) continue;
+    making += 1; if (!(id && faceBatch.has(id)) && facesAhead(id ? autoJobs.get(id) : null)) ahead += 1;
+  }
+  const free = Math.max(0, NIGHT_PARALLEL - making);
   const picks: Array<{ at: Date; title: string; start: () => Promise<unknown> }> = [];
   for (const item of scripts) {
     const account = item.account ?? PERSONAL_WORKSPACE.id; const at = postMoment(item.mentor);
@@ -5994,6 +6024,7 @@ async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScri
     if (await reelForRecord(record)) continue; // the tick follows it
     picks.push({ at, title: record.title, start: () => startApprovedReel(record, 'autopilot', nightBatchUntil(at, now)).catch((error) => approvedBack(record, error instanceof Error ? error.message : String(error))) });
   }
+  faceBatch.update(ahead + picks.length);
   for (const pick of picks.sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, free)) await pick.start();
 }
 /** 7 am India time: one notification per account about the reels made overnight for today. */
