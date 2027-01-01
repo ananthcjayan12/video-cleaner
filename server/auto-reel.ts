@@ -106,7 +106,9 @@ export type AutoOptions = { targetDurationSec?: number; imageProvider: 'gemini' 
   /** A "Miniature story" (server/miniature.ts): the conversation script; the reel is made from it alone, without a recording. */
   miniature?: { script: string };
   /** Made overnight (owner, 2026-12-15): until this moment (ms) its Claude API calls go through the Batch API at half price. */
-  batchUntil?: number };
+  batchUntil?: number;
+  /** Made together with other reels: its AI faces share their GPU start, which opens at the latest at this moment (face-batch.ts). */
+  facesBy?: number };
 export type ThumbnailBadge = { icon: string; label?: string };
 export type ReelPackage = {
   state: 'running' | 'ready' | 'failed'; error?: string;

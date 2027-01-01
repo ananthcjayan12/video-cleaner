@@ -3182,13 +3182,14 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end, mood: seg.mood })), size: switches.talking.size, onLine: say, signal: reelAborts.get(project.id)?.signal });
   // Made overnight: its faces are rendered together with those of the night's other reels, on one GPU start (face-batch.ts).
   const make = job.stages.find((item) => item.id === 'hybrid-make');
-  if (!talk && job.options.batchUntil && make?.state === 'pending') {
+  const facesBy = job.options.facesBy ?? (job.options.batchUntil ? job.options.batchUntil - FACE_LEAD_MS : 0);
+  if (!talk && facesBy && make?.state === 'pending') {
     plan = plan ?? await loadHybridPlan(dir); const talking = plan?.remake?.length ? [] : plan?.segments.filter((seg) => seg.kind === 'talking') ?? [];
     if (talking.length && !job.stopRequested) {
       await askThumb(); reelLine.release(project.id); // its place goes to the next reel while it waits
       make.detail = "Waiting: tonight's faces are made together"; void persistAutoJob(project, job);
       faceLook = await reelFaceLook(project, switches.talking.look, settings, (line) => { make.detail = line; }).catch(() => undefined); // before its turn: the GPU never waits for a photo (failed: its own step tries again)
-      await faceBatch.join(project.id, project.name, job.options.batchUntil - FACE_LEAD_MS, async () => { make.detail = 'Making the AI face'; await renderFaces(talking, (line) => { make.detail = line; }); }, reelAborts.get(project.id)?.signal);
+      await faceBatch.join(project.id, project.name, facesBy, async () => { make.detail = 'Making the AI face'; await renderFaces(talking, (line) => { make.detail = line; }); }, reelAborts.get(project.id)?.signal);
       make.detail = undefined;
     }
   }
@@ -5245,14 +5246,14 @@ async function startApprovedReel(record: AutopilotRecord, by: 'autopilot' | 'per
     return job.id;
   });
 }
-async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record: AutopilotRecord, batchUntil?: number) {
+async function autopilotMake(item: ReadyScript & { mentor: MentorCard }, record: AutopilotRecord, batchUntil?: number, facesBy?: number) {
   const account = item.account ?? PERSONAL_WORKSPACE.id;
   try {
     const ctx = await shareStudio(account, 'admin'); if (!ctx) throw new Error(`No PractiReel account "${account}".`);
     const studio = await loadStudioSettings(ctx.account); const settings = await resolvedSettings();
     const job = await runWithUsage({ profile: effectiveProfile(ctx.workspace), apiTextModel: settings.apiTextModel },
       () => startNarration(ctx, { script: { title: item.title, lines: item.lines }, myVoice: true,
-        then: { ...(isStickSkit(item.mentor) ? stickSkitRequest(item.title) : applyBrief(autoReelRequest(item.title, studio.hybridStyle === 'photo'), item.mentor.brief, 'ai')), media: (item.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), ...(batchUntil ? { batchUntil } : {}) } }, true, item));
+        then: { ...(isStickSkit(item.mentor) ? stickSkitRequest(item.title) : applyBrief(autoReelRequest(item.title, studio.hybridStyle === 'photo'), item.mentor.brief, 'ai')), media: (item.media ?? []).map(({ uploadId, note }) => ({ uploadId, note })), ...(batchUntil ? { batchUntil } : {}), ...(facesBy ? { facesBy } : {}) } }, true, item));
     await saveAutopilot({ ...record, state: 'making', startedAt: new Date().toISOString(), narrationId: job.id, rulesVersion: item.rulesVersion ?? 0, rewriting: undefined, ...(item.mentor.brief ? { brief: item.mentor.brief, briefChecks: item.briefChecks } : {}) });
     console.log(`[autopilot] ${item.id} (${account}): ${record.night ? 'making overnight' : 'making'} "${item.title}"`);
   } catch (error) {
@@ -5997,9 +5998,12 @@ async function nightBlocked(scripts: Awaited<ReturnType<typeof loadReadyMentorSc
       body: lines.join('; ').slice(0, 180), url: '/?mode=stick-reel', tag: `night-blocked-${account}` }, true);
   }
 }
+/** Reels the owner wants made now, together (2027-01-01: "make them all at once so less modal consumption"): their ids in
+ *  stick-studio/make-together.json { ids }. Made at any hour, without the slow Batch API, their faces on one GPU start. */
+const loadTogether = () => fs.readFile(path.join(studioDir(), 'make-together.json'), 'utf8').then((text) => new Set<string>(JSON.parse(text).ids ?? []), () => new Set<string>());
 async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
-  const now = new Date(); if (!isNight(now)) return;
-  await nightBlocked(scripts, records, now).catch((error) => console.error('[night] blocked check:', error));
+  const now = new Date(); const together = await loadTogether(); const night = isNight(now); if (!night && !together.size) return;
+  if (night) await nightBlocked(scripts, records, now).catch((error) => console.error('[night] blocked check:', error));
   // Reels waiting for the night's face batch take no place: the next ones get their voice and plan meanwhile.
   let making = 0; let ahead = 0;
   for (const record of records.values()) {
@@ -6011,11 +6015,12 @@ async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScri
   const picks: Array<{ at: Date; title: string; start: () => Promise<unknown> }> = [];
   for (const item of scripts) {
     const account = item.account ?? PERSONAL_WORKSPACE.id; const at = postMoment(item.mentor);
-    if (!at || !nightCandidate(at, now) || records.has(item.id) || item.mentor.asked || filmsIt(item.mentor) || reelTitled(account, item.title)) continue;
+    const pressed = together.has(item.id);
+    if (!at || !(pressed ? at > now : nightCandidate(at, now)) || records.has(item.id) || item.mentor.asked || filmsIt(item.mentor) || reelTitled(account, item.title)) continue;
     // never by itself (as at its slot): a stick skit, missing proof, a script that does not keep its promise; or being rewritten
     if (item.askFirst || (!item.myFace && !isStickSkit(item.mentor)) || item.proofMissing || item.promiseWarning || item.clarityWarning || briefHold(item) || rewriteWait(item.rewriting, at, now)) continue;
     const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
-    picks.push({ at, title: item.title, start: () => autopilotMake(item, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, night: true, updatedAt: '' }, nightBatchUntil(at, now)) });
+    picks.push({ at, title: item.title, start: () => autopilotMake(item, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, night: true, updatedAt: '' }, pressed ? undefined : nightBatchUntil(at, now), pressed ? now.getTime() : undefined) });
   }
   for (const record of records.values()) { // approved by a person, reel not started yet
     const at = postMoment(record);
@@ -7506,6 +7511,7 @@ async function startHybridReel(ctx: StudioContext, body: any, admin: boolean): P
     renderOn: admin && typeof req.body?.renderOn === 'string' && req.body.renderOn !== 'default' ? req.body.renderOn.slice(0, 40) : 'hub', hybrid,
     guide: req.body?.guide === true ? true : req.body?.guide === false ? false : 'auto', // "Also make a PDF guide" (server/reel-guide.ts); "auto": when the talk promises one
     ...(admin && Number(req.body?.batchUntil) > Date.now() ? { batchUntil: Number(req.body.batchUntil) } : {}), // the night maker
+    ...(admin && Number(req.body?.facesBy) > 0 ? { facesBy: Number(req.body.facesBy) } : {}), // made together, at any hour
   };
   const job = newAutoJob(options); job.profile = context.profile;
   if (voice.reelSpeed) job.builtSpeed = voice.reelSpeed; // voice already at reel speed: no speed-up at the end
