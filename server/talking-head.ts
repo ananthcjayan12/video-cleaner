@@ -357,6 +357,8 @@ export async function renderTalkingSlices(options: {
   ffmpegBin: string; lookPath: string; narration: string; outDir: string;
   slices: Array<{ id: string; start: number; end: number; mood?: string }>;
   prompt?: string; audioScale?: number; size?: FaceSize; signal?: AbortSignal; onLine?: (line: string) => void;
+  /** Collects the finishing work on our own CPU (film grain), so the caller's next face need not wait for it. Left out: all is done on return. */
+  finishing?: Promise<unknown>[];
 }) {
   await fs.mkdir(options.outDir, { recursive: true });
   const prompt = options.prompt ?? await lookPrompt(options.lookPath);
@@ -366,9 +368,15 @@ export async function renderTalkingSlices(options: {
   // One after another on one warm GPU (owner, 2026-12-15): in parallel each clip started its own Modal machine and
   // loaded the model again (about 7 GPU-minutes a clip, mostly start-up). Now the first clip starts the machine and the
   // rest reuse it (modal-accounts.ts WARM_MS). A reel's faces take a few minutes longer; the GPU bill is far smaller.
+  const finishing: Promise<unknown>[] = options.finishing ?? [];
   const one = async (slice: (typeof options.slices)[number]) => {
     const outPath = path.join(options.outDir, `${slice.id}.mp4`);
     if (await fs.stat(outPath).then((stat) => stat.size > 20_000, () => false)) return { ...slice, file: outPath }; // made before a restart
+    // The grain runs on our own CPU, next to the following clip: waiting for it here left the GPU idle until Modal shut it
+    // down, 8 times in one batch (2027-01-01). The plain clip becomes the finished one only when its grain is done.
+    const plain = path.join(options.outDir, `${slice.id}.plain.mp4`);
+    const finish = () => { finishing.push(addGrain(options.ffmpegBin, plain, motion.grain!).catch((error) => console.error(`[talking head] ${slice.id} kept without grain:`, error instanceof Error ? error.message : error)).then(() => fs.rename(plain, outPath)).catch((error) => console.error(`[talking head] ${slice.id} not finished, it is made again:`, error instanceof Error ? error.message : error))); };
+    if (motion.grain && await fs.stat(plain).then((stat) => stat.size > 20_000, () => false)) { finish(); return { ...slice, file: outPath }; } // the app restarted before its grain
     const audio = path.join(options.outDir, `${slice.id}.wav`);
     const win = await cutFaceWindow(options.ffmpegBin, options.narration, total, slice, audio);
     const full = path.join(options.outDir, `${slice.id}.window.mp4`);
@@ -381,9 +389,9 @@ export async function renderTalkingSlices(options: {
         onWait: (account, ms) => options.onLine?.(`${slice.id}: Modal is busy on ${account.name}, trying again in ${Math.round(ms / 1000)} s`),
         onSwitch: (from, to) => options.onLine?.(`${slice.id}: ${from.name} hit a limit, moved to ${to.name}`),
       });
-      await cutFaceMoment(options.ffmpegBin, full, win.pre, slice.end - slice.start, outPath);
+      await cutFaceMoment(options.ffmpegBin, full, win.pre, slice.end - slice.start, motion.grain ? plain : outPath);
       await fs.rm(full, { force: true });
-      if (motion.grain) await addGrain(options.ffmpegBin, outPath, motion.grain).catch((error) => console.error(`[talking head] ${slice.id} kept without grain:`, error instanceof Error ? error.message : error));
+      if (motion.grain) finish();
       return { ...slice, file: outPath };
     } catch (error) {
       options.onLine?.(`${slice.id} failed: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
@@ -397,6 +405,7 @@ export async function renderTalkingSlices(options: {
     if (options.signal?.aborted) { results.push({ ...slice, file: undefined }); continue; }
     results.push(await one(slice));
   }
+  if (!options.finishing) await Promise.all(finishing);
   return results;
 }
 

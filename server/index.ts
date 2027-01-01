@@ -3178,7 +3178,7 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
     if (await ownThumbReel(project) && !await cameraCoverReel(project) && !(await loadStickThumb(project))?.url) void withTask('stick-thumb', () => writeStickThumb(project)).catch((error) => console.error(`[thumb] ${project.id}:`, error));
   };
   let faceLook: string | undefined;
-  const renderFaces = async (talking: HybridSegment[], say: (line: string) => void) => renderTalkingSlices({ ffmpegBin: settings.ffmpegBin!, lookPath: (faceLook = faceLook ?? await reelFaceLook(project, switches.talking.look, settings, say)), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
+  const renderFaces = async (talking: HybridSegment[], say: (line: string) => void, finishing?: Promise<unknown>[]) => renderTalkingSlices({ finishing, ffmpegBin: settings.ffmpegBin!, lookPath: (faceLook = faceLook ?? await reelFaceLook(project, switches.talking.look, settings, say)), narration: project.sourcePath, outDir: path.join(dir, 'hybrid-talking'),
     slices: talking.map((seg) => ({ id: seg.id, start: seg.start, end: seg.end, mood: seg.mood })), size: switches.talking.size, onLine: say, signal: reelAborts.get(project.id)?.signal });
   // Made overnight: its faces are rendered together with those of the night's other reels, on one GPU start (face-batch.ts).
   const make = job.stages.find((item) => item.id === 'hybrid-make');
@@ -3189,7 +3189,9 @@ async function hybridStages(project: Project, job: AutoJob, stage: AutoStageRunn
       await askThumb(); reelLine.release(project.id); // its place goes to the next reel while it waits
       make.detail = "Waiting: tonight's faces are made together"; void persistAutoJob(project, job);
       faceLook = await reelFaceLook(project, switches.talking.look, settings, (line) => { make.detail = line; }).catch(() => undefined); // before its turn: the GPU never waits for a photo (failed: its own step tries again)
-      await faceBatch.join(project.id, project.name, facesBy, async () => { make.detail = 'Making the AI face'; await renderFaces(talking, (line) => { make.detail = line; }); }, reelAborts.get(project.id)?.signal);
+      const finishing: Promise<unknown>[] = []; // our own CPU work on the clips: the next reel's faces do not wait for it
+      await faceBatch.join(project.id, project.name, facesBy, async () => { make.detail = 'Making the AI face'; await renderFaces(talking, (line) => { make.detail = line; }, finishing); }, reelAborts.get(project.id)?.signal);
+      await Promise.allSettled(finishing);
       make.detail = undefined;
     }
   }
