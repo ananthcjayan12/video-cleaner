@@ -6000,6 +6000,7 @@ async function nightBlocked(scripts: Awaited<ReturnType<typeof loadReadyMentorSc
 }
 /** Reels the owner wants made now, together (2027-01-01: "make them all at once so less modal consumption"): their ids in
  *  stick-studio/make-together.json { ids }. Made at any hour, without the slow Batch API, their faces on one GPU start. */
+const TOGETHER_WAIT_MS = 2 * 3600_000; // their faces start when all are there, at the latest this long after the first
 const loadTogether = () => fs.readFile(path.join(studioDir(), 'make-together.json'), 'utf8').then((text) => new Set<string>(JSON.parse(text).ids ?? []), () => new Set<string>());
 async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScripts>>, records: Map<string, AutopilotRecord>) {
   const now = new Date(); const together = await loadTogether(); const night = isNight(now); if (!night && !together.size) return;
@@ -6009,7 +6010,9 @@ async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScri
   for (const record of records.values()) {
     if (!record.night || record.state !== 'making') continue;
     const id = record.projectId ?? (await reelForRecord(record))?.id; if (id && faceBatch.waiting(id)) continue;
-    making += 1; if (!(id && faceBatch.has(id)) && facesAhead(id ? autoJobs.get(id) : null)) ahead += 1;
+    const job = id ? autoJobs.get(id) : null; const coming = !(id && faceBatch.has(id)) && facesAhead(job); if (coming) ahead += 1;
+    // one whose faces are done takes no place here either (reelLine holds those back): the GPU must not wait for its pictures
+    if (coming || !job?.options.hybrid?.talking?.on) making += 1;
   }
   const free = Math.max(0, NIGHT_PARALLEL - making);
   const picks: Array<{ at: Date; title: string; start: () => Promise<unknown> }> = [];
@@ -6020,7 +6023,7 @@ async function nightMaker(scripts: Awaited<ReturnType<typeof loadReadyMentorScri
     // never by itself (as at its slot): a stick skit, missing proof, a script that does not keep its promise; or being rewritten
     if (item.askFirst || (!item.myFace && !isStickSkit(item.mentor)) || item.proofMissing || item.promiseWarning || item.clarityWarning || briefHold(item) || rewriteWait(item.rewriting, at, now)) continue;
     const time = /^\d{2}:\d{2}$/.test(item.mentor.time ?? '') ? item.mentor.time! : DEFAULT_POST_TIME;
-    picks.push({ at, title: item.title, start: () => autopilotMake(item, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, night: true, updatedAt: '' }, pressed ? undefined : nightBatchUntil(at, now), pressed ? now.getTime() : undefined) });
+    picks.push({ at, title: item.title, start: () => autopilotMake(item, { id: item.id, account, title: item.title, day: item.mentor.day, time, state: 'notified', early: true, night: true, updatedAt: '' }, pressed ? undefined : nightBatchUntil(at, now), pressed ? now.getTime() + TOGETHER_WAIT_MS : undefined) });
   }
   for (const record of records.values()) { // approved by a person, reel not started yet
     const at = postMoment(record);

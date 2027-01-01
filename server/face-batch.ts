@@ -18,7 +18,7 @@ export const FACE_SILENCE_MS = 15 * 60_000;
 export const FACE_LEAD_MS = 2.5 * 3600_000;
 
 export class FaceBatch {
-  private queue: Waiter[] = []; private current?: Waiter; private coming = 0; private toldAt: number; private running = false; private timer?: NodeJS.Timeout;
+  private queue: Waiter[] = []; private current?: Waiter; private coming = 1; /* after a start: the night maker says first what is coming */ private toldAt: number; private running = false; private timer?: NodeJS.Timeout;
   constructor(private options: { now?: () => number; /** waits while the app is about to be updated */ pause?: () => Promise<void>; log?: (line: string) => void; checkMs?: number } = {}) { this.toldAt = this.now(); }
   private now() { return this.options.now?.() ?? Date.now(); }
 

@@ -42,3 +42,6 @@ test('which reels are still on their way to their faces', () => {
   assert.equal(facesAhead(null), true); assert.equal(facesAhead(job('running', 'pending')), true); assert.equal(facesAhead(job('running', 'done')), false); assert.equal(facesAhead(job('failed', 'pending')), false); assert.equal(facesAhead(job('running', 'pending', false)), false);
   assert.equal(facesAhead({ state: 'running', options: {}, stages: [] }), false);
 });
+test('after an app restart it waits for the night maker to say what is coming', async () => {
+  const { w, batch, work } = world(); const a = batch.join('a', 'A', LATE, work('a')); await sleep(30); assert.deepEqual(w.order, []); batch.update(0); await a; assert.deepEqual(w.order, ['a']);
+});
