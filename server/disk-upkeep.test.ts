@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { sweepClaudeVersions, sweepCodexPictures, sweepTemp } from './disk-upkeep.js';
+import { sweepClaudeVersions, sweepCodexPictures, sweepReelScratch, sweepSamplePictures, sweepTemp } from './disk-upkeep.js';
 import { captionsReady } from './auto-reel.js';
 
 const HOUR = 3_600_000; const DAY = 24 * HOUR;
@@ -58,4 +58,24 @@ test('a caption list is ready only when its images are there (a reel back from R
   assert.equal(await captionsReady(list), false);
   await fs.mkdir(path.dirname(image), { recursive: true }); await fs.writeFile(image, 'x');
   assert.equal(await captionsReady(list), true);
+});
+
+test('a finished reel loses only its drawing leftovers, and only when they are old and nobody is editing it', async () => {
+  const reel = await fs.mkdtemp(path.join(os.tmpdir(), 'disk-reel-'));
+  const scratch = ['auto/captions-glass-frames/s.png', 'auto/motion-layer-frames/m.png', 'broll/codex-work/seg-1-png/seg-1.png', 'mini/broll/codex-work/a/a.png'];
+  const kept = ['exports/reel.mp4', 'auto/video.mp4', 'auto/hybrid-broll/seg-1.png', 'auto/captions-glass.txt', 'broll/scene-1.png', 'auto/thumb/cover.jpg', 'project.json'];
+  const age = async (ms: number) => { for (const rel of [...scratch, ...kept]) await put(path.join(reel, rel), ms); for (const dir of ['broll/codex-work', 'mini/broll/codex-work']) { const when = new Date(Date.now() - ms); await fs.utimes(path.join(reel, dir), when, when); } };
+  await age(HOUR); assert.equal(await sweepReelScratch(reel, { idle: () => true }), 0); // just made
+  await age(DAY); assert.equal(await sweepReelScratch(reel, { idle: () => false }), 0); // being edited
+  for (const rel of scratch) assert.equal(await exists(path.join(reel, rel)), true, rel);
+  assert.equal(await sweepReelScratch(reel, { idle: () => true }), 400);
+  for (const rel of scratch) assert.equal(await exists(path.join(reel, rel)), false, rel);
+  for (const rel of kept) assert.equal(await exists(path.join(reel, rel)), true, rel);
+});
+
+test('sample pictures: only the old Codex scratch copies go', async () => {
+  const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'disk-samples-')); const work = path.join(configDir, 'clip-scenes/work/broll/codex-work');
+  await put(path.join(configDir, 'clip-scenes/A1.png'), 9 * DAY); await put(path.join(work, 'A1-png/A1.png'), 9 * DAY); await put(path.join(work, 'A2-png/A2.png'), HOUR);
+  assert.equal(await sweepSamplePictures({ home: configDir, tmp: configDir, uid: 1, processStart: Date.now(), configDir }), 100);
+  assert.deepEqual([await exists(path.join(configDir, 'clip-scenes/A1.png')), await exists(path.join(work, 'A1-png')), await exists(path.join(work, 'A2-png/A2.png'))], [true, false, true]);
 });

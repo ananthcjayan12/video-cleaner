@@ -7,7 +7,7 @@ import { checkTimeline, clipLength, isUntouched, joinArgs, layoutClips, mergeRun
 import { checkAdds, checkKeep, checkPictures, checkTexts, splitMoment, type EditAdd, cutPlayRanges, cutWords, flagsToIndexRanges, cutPieces, keepSpans, keptFlags, remapMoment, remapTime, spansSeconds, type CutPiece } from './reel-edit.js';
 import { LONG_CLIP, askGemini, prepareOwnMedia } from './own-media-prep.js';
 import { cleanupStep, getFile, hasObject, linkFor, loadR2, nightlyBackup, putFile, reelMediaToKeep, removeReelMedia, UNPOSTED_DAYS, NOTICE_DAYS, LOW_FREE_BYTES, TARGET_FREE_BYTES, ALERT_FREE_BYTES } from './media-store.js';
-import { freeBytes, sweepLeftovers } from './disk-upkeep.js';
+import { freeBytes, sweepLeftovers, sweepReelScratch } from './disk-upkeep.js';
 import { PACK_NAMES, SCENES, addClip, asOwnMedia, checkPrompt, cleanCheck, faceCountWithClips, filmNext, loadIndex, packsFor, pickCandidates, recordUses, referenceFile, referencePrompt, removeClip, sampleFile, samplePrompt, saveIndex, sceneByCode, type Scene } from './clip-library.js';
 import { needsYou, reelBucket, reelPage, REEL_GROUPS, type ListedReel, type ReelGroup } from './reel-list.js';
 import { PLAN_GROUPS, planTopicsPage, planVideoTypes, type PlanGroup } from './plan-topics.js';
@@ -9148,8 +9148,18 @@ async function mediaUpkeep() {
   // The R2 key is the switch: without it nothing is deleted or backed up (the laptop's own app on 3001 never cleans up).
   if (!r2) { if (!noR2Said) { noR2Said = true; console.log('[media] no R2 key (~/.video-cleaner/r2.json): no cleanup and no backup on this server'); } return; }
   // Folders nothing else cleans (Codex's picture copies, temp bundles, old Claude Code versions): first, no R2 needed.
-  await sweepLeftovers({ home: os.homedir(), tmp: os.tmpdir(), uid: process.getuid?.() ?? 0, processStart: SERVER_STARTED, log: (line) => console.log(`[media] ${line}`) });
+  await sweepLeftovers({ configDir: CONFIG_DIR, home: os.homedir(), tmp: os.tmpdir(), uid: process.getuid?.() ?? 0, processStart: SERVER_STARTED, log: (line) => console.log(`[media] ${line}`) });
   const projectsRoot = path.dirname(uploads);
+  // Finished reels, booked and kept ones too: the frames they were drawn from (drawn again when a reel is edited).
+  let scratch = 0; let scratched = 0;
+  for (const project of [...projects.values()]) {
+    const saved = autoJobs.get(project.id) ?? await readAutoJob(project).catch(() => null);
+    const idle = () => (autoJobs.get(project.id) ?? saved)?.state === 'completed' && !effectsRuns.has(project.id) && !instagramUploads.has(project.id) && !youtubeUploads.has(project.id) && !justFetched(project.id);
+    if (!idle()) continue;
+    const freed = await sweepReelScratch(project.workDir, { idle }).catch((error) => { console.error(`[media] ${project.id} leftovers:`, error instanceof Error ? error.message : error); return 0; });
+    if (freed) { scratch += freed; scratched += 1; }
+  }
+  if (scratched) console.log(`[media] drawing leftovers of ${scratched} finished reels: ${Math.round(scratch / 1048576)} MB freed`);
   let free = await freeBytes(projectsRoot).catch(() => Infinity);
   let pressure = free < LOW_FREE_BYTES;
   const slotted = new Set([...(await loadAutopilotRecords()).values()].filter((r) => r.projectId && SLOT_STATES.has(r.state) && !r.missedAt).map((r) => r.projectId!));

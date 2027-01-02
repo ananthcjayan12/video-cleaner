@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { SCRATCH_DIR } from './media-store.js';
 
 /**
  * Disk upkeep outside the reel folders (owner 2026-12-23: "find the main cause of storage filling every day").
@@ -9,14 +10,19 @@ import path from 'node:path';
  *   - Claude Code keeps every version it updates to (~/.local/share/claude/versions, ~330 MB each, 8 kept = 2.6 GB).
  *   - Remotion leaves a 50 MB bundle in the temp folder each time the stick reel code is bundled, test runs leave
  *     node-sync-* folders, and Claude Code sessions leave their scratch folders in /tmp/claude-<uid>/.
+ *   - Every finished reel keeps the frames it was drawn from and Codex's scratch copies of its pictures, ~90 MB a reel,
+ *     until the whole reel is cleaned: 5 GB on 2027-01-02 (owner: "make sure that this kind of files are removed
+ *     automatically everyday"). An edit draws the frames again (captionsReady, renderMotionLayer).
  * Each is cleaned by age, so anything in use is left alone.
  */
 
 const HOUR = 3_600_000; const DAY = 24 * HOUR;
 export const CODEX_PICTURE_DAYS = 2; export const TMP_DAYS = 1; export const CLAUDE_SCRATCH_DAYS = 3; export const CLAUDE_VERSIONS_KEPT = 2;
+/** A finished reel's drawing leftovers stay this long after their last change, for a quick fix right after it is made. */
+export const REEL_SCRATCH_HOURS = 12;
 
 export type SweepOptions = {
-  home: string; tmp: string; uid: number;
+  home: string; tmp: string; uid: number; /** the app's settings folder (filming sample pictures) */ configDir?: string;
   /** when this server started: Remotion bundles made before it belong to an earlier run and are never read again */
   processStart: number; now?: number; log?: (line: string) => void;
   /** the Claude Code versions some running program uses (from /proc), kept */ running?: Set<string>;
@@ -55,6 +61,34 @@ export async function sweepCodexPictures(options: SweepOptions) {
   return freed;
 }
 
+/** Codex's scratch copies of the filming sample pictures (clip-library.ts); the pictures themselves are in clip-scenes/. */
+export async function sweepSamplePictures(options: SweepOptions) {
+  if (!options.configDir) return 0;
+  const now = options.now ?? Date.now(); let freed = 0; const dir = path.join(options.configDir, 'clip-scenes', 'work', 'broll', 'codex-work');
+  for (const name of await fs.readdir(dir).catch(() => [] as string[])) freed += await removeIfOlder(path.join(dir, name), TMP_DAYS * DAY, now);
+  return freed;
+}
+
+/**
+ * The drawing leftovers of one finished reel (SCRATCH_DIR: caption and motion frames, unfinished-render pieces, Codex
+ * scratch). Videos, pictures, voice and settings stay. `idle` is asked again right before each folder goes, so a reel
+ * someone starts to edit meanwhile keeps its frames.
+ */
+export async function sweepReelScratch(workDir: string, options: { idle: () => boolean; now?: number; maxAgeMs?: number }) {
+  const now = options.now ?? Date.now(); const maxAge = options.maxAgeMs ?? REEL_SCRATCH_HOURS * HOUR; let freed = 0;
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      if (!SCRATCH_DIR.test(entry.name)) { await walk(full); continue; }
+      const { size, newest } = await sizeAndNewest(full);
+      if (now - newest < maxAge || !options.idle()) continue;
+      await fs.rm(full, { recursive: true, force: true }); freed += size;
+    }
+  };
+  await walk(workDir); return freed;
+}
+
 /** Temp folders the app and its tests leave behind. The caption bundle (video-cleaner-caption-bundle) is in use and stays. */
 export async function sweepTemp(options: SweepOptions) {
   const now = options.now ?? Date.now(); let freed = 0;
@@ -64,7 +98,7 @@ export async function sweepTemp(options: SweepOptions) {
       // the stick reel bundle this server made is kept for as long as it runs (stick-reel.ts caches it)
       const stat = await fs.stat(full).catch(() => null);
       if (stat && stat.mtimeMs < options.processStart - HOUR) freed += await removeIfOlder(full, HOUR, now);
-    } else if (/^(node-sync-|remotion-v\d[\d.]*-assets|vc-pdf-|guide-pages-|chrome-page-|duo-|vc-talking-head-|reel-clean-|reel-keep-)/.test(name)) {
+    } else if (/^(node-sync-|remotion-v\d[\d.]*-assets|vc-pdf-|guide-pages-|chrome-page-|duo-|vc-talking-head-|reel-clean-|reel-keep-|reelr-)/.test(name)) {
       freed += await removeIfOlder(full, TMP_DAYS * DAY, now);
     }
   }
@@ -111,13 +145,14 @@ export async function runningClaudeVersions(home: string) {
 /** All of the above; returns the bytes freed and logs one line when anything went. */
 export async function sweepLeftovers(options: SweepOptions) {
   const log = options.log ?? (() => undefined);
-  const parts = { codex: 0, temp: 0, claude: 0 };
+  const parts = { codex: 0, temp: 0, claude: 0, samples: 0 };
   parts.codex = await sweepCodexPictures(options).catch((error) => { log(`Codex pictures: ${error instanceof Error ? error.message : error}`); return 0; });
   parts.temp = await sweepTemp(options).catch((error) => { log(`temp folders: ${error instanceof Error ? error.message : error}`); return 0; });
+  parts.samples = await sweepSamplePictures(options).catch((error) => { log(`sample pictures: ${error instanceof Error ? error.message : error}`); return 0; });
   const running = options.running ?? await runningClaudeVersions(options.home);
   parts.claude = await sweepClaudeVersions({ ...options, running }).catch((error) => { log(`Claude versions: ${error instanceof Error ? error.message : error}`); return 0; });
-  const total = parts.codex + parts.temp + parts.claude; const mb = (n: number) => Math.round(n / 1048576);
-  if (total > 0) log(`leftovers: ${mb(total)} MB freed (Codex pictures ${mb(parts.codex)} MB, temp folders ${mb(parts.temp)} MB, old Claude versions ${mb(parts.claude)} MB)`);
+  const total = parts.codex + parts.temp + parts.claude + parts.samples; const mb = (n: number) => Math.round(n / 1048576);
+  if (total > 0) log(`leftovers: ${mb(total)} MB freed (Codex pictures ${mb(parts.codex)} MB, temp folders ${mb(parts.temp)} MB, old Claude versions ${mb(parts.claude)} MB, sample pictures ${mb(parts.samples)} MB)`);
   return total;
 }
 
