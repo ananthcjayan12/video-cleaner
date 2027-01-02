@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
-import { sharedMediaRoutes, sharedPassword } from './shared-media.js';
+import { openLinks, sharedMediaRoutes, sharedPassword } from './shared-media.js';
 
 test('shared video: only with the password, only the listed file, guesses are limited', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pr-watch-')); const file = path.join(dir, 'guide.mp4'); await fs.writeFile(file, '0123456789');
@@ -32,7 +32,12 @@ test('shared video: only with the password, only the listed file, guesses are li
   assert.match(part.headers.get('cache-control')!, /private/); assert.match(part.headers.get('content-type')!, /video\/mp4/);
   assert.match((await get('/guide/video?download=1', { cookie })).headers.get('content-disposition')!, /attachment; filename="guide.mp4"/);
 
-  await save('new-one', 's2'); assert.equal((await get('/guide/video', { cookie })).status, 302, 'a new password ends old sessions');
+  const [link] = await openLinks(); const open = (url: string) => get(url.replace('/watch', '')); const inside = await open(link.path); assert.equal(inside.status, 303, 'the open link needs no password');
+  assert.equal(inside.headers.get('location'), '/watch/guide'); assert.equal((await get('/guide/video', { cookie: inside.headers.get('set-cookie')!.split(';')[0] })).status, 200);
+  assert.equal((await open(`${link.path.slice(0, -2)}__`)).headers.get('set-cookie'), null, 'a wrong key opens nothing');
+
+  await save('new-one', 's2'); assert.equal((await open(link.path)).headers.get('set-cookie'), null, 'a new secret ends old open links');
+  assert.equal((await get('/guide/video', { cookie })).status, 302, 'a new password ends old sessions');
   const tries = await Promise.all([...Array(14)].map(() => enter('guess', '2.2.2.2'))); assert.equal(tries.filter((r) => r.status === 429).length, 4);
   assert.equal((await enter('new-one', '2.2.2.2')).status, 429); assert.equal((await enter('new-one', '3.3.3.3')).status, 303);
 });

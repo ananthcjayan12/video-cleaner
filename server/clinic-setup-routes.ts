@@ -12,11 +12,14 @@ import { loadClinic, setupDir } from './brand-setup.js';
 import { brandDir, loadBrandTheme } from './brand-theme.js';
 import { nichePack } from './niche-packs.js';
 import { cleanDoctors } from './clinic-doctors.js';
-import { clinicPersonaId, cleanPoses } from './clinic-thumbs.js';
+import { clinicPersona, clinicPersonaId, cleanPoses } from './clinic-thumbs.js';
 import * as kit from './clinic-setup.js';
+import * as onboard from './clinic-onboard.js';
+import { openPassword } from './member-passwords.js';
+import { openLinks } from './shared-media.js';
 import { looksDir } from './talking-head.js';
 import { ELEVEN_TTS_MODEL, saveStudioSettings } from './stick-narration.js';
-import { personaPoseDir, preparePose, type ThumbPersona } from './stick-thumbnail.js';
+import { composeStickThumbnail, nextThumbLook, personaLooks, personaPoseDir, preparePose, type JithuPose, type StickThumbText, type ThumbPersona } from './stick-thumbnail.js';
 import { addMember, createWorkspace, loadWorkspaces, saveWorkspaces, updateWorkspace } from './workspaces.js';
 
 const exec = promisify(execFile);
@@ -26,6 +29,10 @@ export type SetupDeps = {
   uploads: { create: (input: { name: unknown; size: unknown }) => Promise<unknown>; append: (id: string, offset: number, req: express.Request) => Promise<unknown>; video: (id: string) => Promise<string>; seconds: (file: string) => Promise<number> };
   /** One structured answer from the AI (images must sit in workDir). */
   ask: (options: { workDir: string; prompt: string; schema: Record<string, unknown>; images?: string[]; name: string }) => Promise<unknown>;
+  /** A doctor's recording as short written requests. */
+  voiceNote: (options: { file: string; workDir: string; prompt: string }) => Promise<string>;
+  /** Headline, photo and icons for one sample thumbnail. */
+  thumbText: (options: { persona: ThumbPersona; poses: JithuPose[]; title: string; idea: string; notes?: string; recent: string[]; workDir: string }) => Promise<StickThumbText>;
   /** Write one planned reel's script into "Script to check"; it waits for approval. Returns its id. */
   writeScript: (options: { workspaceId: string; doctor: string; day: string; time: string; title: string; idea: string }) => Promise<string>;
   /** Which of these scripts still wait, are approved, or are gone. */
@@ -68,7 +75,9 @@ export function clinicSetupRoutes(app: express.Express, deps: SetupDeps) {
   const view = async (setup: kit.ClinicSetup) => {
     const { research: _research, ...clinic } = setup.clinic; const ids = setup.topics.flatMap((topic) => (topic.readyId ? [topic.readyId] : []));
     const states = setup.workspaceId && ids.length ? await deps.scripts(setup.workspaceId, ids) : {};
-    return { ...setup, clinic: { ...clinic, logo: Boolean(await logoOf(setup)) }, busy: running.has(setup.key), writing: writing.has(setup.key), missing: kit.missingDetails(setup), problems: setup.stage === 'kit' ? kit.kitProblems(setup) : [],
+    // A change cut off by a restart is not "being made" for ever.
+    const revisions = setup.revisions?.map((item) => (item.state === 'now' && !running.has(setup.key) ? { ...item, state: 'failed' as const, error: 'It was interrupted.' } : item));
+    return { ...setup, ...(revisions ? { revisions } : {}), clinic: { ...clinic, logo: Boolean(await logoOf(setup)) }, busy: running.has(setup.key), writing: writing.has(setup.key), missing: kit.missingDetails(setup), problems: setup.stage === 'kit' ? kit.kitProblems(setup) : [],
       topics: setup.topics.map((topic) => ({ ...topic, state: topic.readyId ? states[topic.readyId] ?? 'gone' : topic.error ? 'failed' : 'planned' })),
       // the strip's colours as the reels draw it (the account's theme: bar = ribbon, icon and role = glow), for the audits app's preview
       doctors: await (async () => { const theme = await loadBrandTheme(setup.workspaceId, nichePack(setup.clinic.niche as Parameters<typeof nichePack>[0])); const colours = { bar: theme.ribbon, accent: theme.glow };
@@ -80,7 +89,7 @@ export function clinicSetupRoutes(app: express.Express, deps: SetupDeps) {
   router.put('/:key', run(async (req) => {
     const key = kit.setupKey(req.params.key); const old = await kit.loadSetup(key); if (running.has(key)) throw bad('The kit is being made. Wait until it is ready.', 409);
     const now = new Date().toISOString();
-    const setup: kit.ClinicSetup = { key, stage: old?.stage ?? 'details', steps: old?.steps ?? kit.emptySteps(), topics: old?.topics ?? [], createdAt: old?.createdAt ?? now, updatedAt: now, ...(old?.workspaceId ? { workspaceId: old.workspaceId } : {}), ...(old?.login ? { login: old.login } : {}), ...(old?.endscreen ? { endscreen: old.endscreen } : {}),
+    const setup: kit.ClinicSetup = { key, stage: old?.stage ?? 'details', steps: old?.steps ?? kit.emptySteps(), topics: old?.topics ?? [], createdAt: old?.createdAt ?? now, updatedAt: now, ...(old?.workspaceId ? { workspaceId: old.workspaceId } : {}), ...(old?.login ? { login: old.login } : {}), ...(old?.endscreen ? { endscreen: old.endscreen } : {}), ...(old?.samples ? { samples: old.samples } : {}), ...(old?.version ? { version: old.version } : {}), ...(old?.revisions ? { revisions: old.revisions } : {}), ...(old?.doctorOk ? { doctorOk: old.doctorOk } : {}),
       clinic: kit.cleanClinic(req.body?.clinic, old?.clinic), doctors: req.body?.doctors === undefined ? old?.doctors ?? [] : kit.cleanSetupDoctors(req.body.doctors, old?.doctors) };
     // Another phone, address or doctor name: the end screen is drawn again.
     if (old && setup.steps.endscreen.state === 'done' && JSON.stringify([old.clinic, old.doctors.map((d) => [d.name, d.degrees, d.role])]) !== JSON.stringify([setup.clinic, setup.doctors.map((d) => [d.name, d.degrees, d.role])])) setup.steps.endscreen = { state: 'wait' };
@@ -178,7 +187,37 @@ export function clinicSetupRoutes(app: express.Express, deps: SetupDeps) {
     const card = step(setup, 'endscreen', async () => { await drawCard(setup, ffmpegBin, chromeBin); return 'From the clinic details'; });
     const topics = step(setup, 'topics', async () => { setup.topics = await planTopics(setup, 7); return `${setup.topics.length} planned from ${new Date(`${setup.clinic.firstDay}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}`; });
     await Promise.all([pictures, voices, card, topics]);
-    if (kit.STEPS.every((name) => setup.steps[name].state === 'done') && setup.stage === 'making') { setup.stage = 'kit'; await kit.saveSetup(setup); }
+    if (!kit.STEPS.every((name) => setup.steps[name].state === 'done')) return;
+    if (!setup.samples?.length && setup.stage === 'making') await makeSamples(setup, ffmpegBin, chromeBin).catch((error) => console.error(`[setup] ${setup.key}: no sample thumbnails:`, error));
+    if (setup.stage === 'making') { setup.stage = 'kit'; await kit.saveSetup(setup); }
+  }
+  const poseDirOf = (setup: kit.ClinicSetup, doctor: kit.SetupDoctor) => personaPoseDir({ id: clinicPersonaId(setup.workspaceId!, setup.doctors.length > 1 ? doctor : undefined) } as ThumbPersona);
+  const personaOf = (setup: kit.ClinicSetup, doctor: kit.SetupDoctor): ThumbPersona => {
+    const poses = (doctor.poses ?? []).filter((pose) => pose.keep).map(({ id, label }): JithuPose => ({ id, label, pose: '' }));
+    return { ...clinicPersona({ workspaceId: setup.workspaceId!, niche: setup.clinic.niche, clinic: setup.clinic, doctor: kit.kitDoctor(doctor, setup.clinic), poses }), id: clinicPersonaId(setup.workspaceId!, setup.doctors.length > 1 ? doctor : undefined) };
+  };
+  /** Draws a sample from its text; a new file name each time, so no phone shows the old picture. */
+  async function drawSample(setup: kit.ClinicSetup, sample: onboard.SetupSample, ffmpegBin: string, chromeBin: string) {
+    const doctor = setup.doctors.find((item) => item.id === sample.doctor)!; const dir = filesOf(setup); await fs.mkdir(dir, { recursive: true });
+    const name = `sample-${sample.id}-${Date.now().toString(36)}.jpg`; const big = path.join(dir, `big-${name}`);
+    try { await composeStickThumbnail({ chromeBin, ffmpegBin, text: sample.text, output: big, workDir: dir, poseDir: poseDirOf(setup, doctor), persona: personaOf(setup, doctor) }); await exec(ffmpegBin, ['-nostdin', '-v', 'error', '-y', '-i', big, '-vf', 'scale=540:-2', '-q:v', '3', path.join(dir, name)], { timeout: 60_000 }); } finally { await fs.rm(big, { force: true }); }
+    sample.file = name;
+  }
+  async function planSample(setup: kit.ClinicSetup, sample: onboard.SetupSample, notes?: string) {
+    const doctor = setup.doctors.find((item) => item.id === sample.doctor)!; const persona = personaOf(setup, doctor); const others = (setup.samples ?? []).filter((item) => item !== sample);
+    const workDir = path.join(filesOf(setup), `thumb-${sample.id}`); await fs.mkdir(workDir, { recursive: true });
+    // The request is about these words, so the writer has to see them.
+    const request = notes && sample.text?.lines?.length ? `The headline now is "${sample.text.lines.join(' / ')}" on photo "${sample.text.pose}". The doctor asked: ${notes}. Keep what they did not mention.` : notes;
+    const text = await deps.thumbText({ persona, poses: persona.poses, title: sample.title, idea: sample.idea, notes: request, recent: others.filter((item) => item.doctor === sample.doctor).map((item) => item.text.pose).reverse(), workDir });
+    const look = sample.text?.look ?? nextThumbLook(others.map((item) => item.text.look).reverse(), personaLooks(persona)); sample.text = { ...text, ...(look ? { look } : {}) };
+  }
+  /** Finished thumbnails of the first topics, so the doctor sees what their reels will look like. */
+  async function makeSamples(setup: kit.ClinicSetup, ffmpegBin: string, chromeBin: string) {
+    const samples: onboard.SetupSample[] = []; setup.samples = samples;
+    for (const [i, topic] of onboard.sampleTopics(setup.topics, setup.doctors.map((doctor) => doctor.id)).entries()) {
+      const sample = { id: `t${i + 1}`, doctor: topic.doctor, title: topic.title, idea: topic.idea, file: '' } as onboard.SetupSample;
+      try { await planSample(setup, sample); await drawSample(setup, sample, ffmpegBin, chromeBin); samples.push(sample); await kit.saveSetup(setup); } catch (error) { console.warn(`[setup] ${setup.key}: sample "${topic.title}" left out:`, error instanceof Error ? error.message : error); }
+    }
   }
   async function drawCard(setup: kit.ClinicSetup, ffmpegBin: string, chromeBin: string) {
     const logo = await logoOf(setup); await drawEndCard({ chromeBin, output: path.join(filesOf(setup), 'endscreen.png'), logo, colours: await cardColours(ffmpegBin, logo), clinic: setup.clinic, doctors: setup.doctors.map((doctor) => kit.kitDoctor(doctor, setup.clinic)) }); setup.endscreen = 'endscreen.png';
@@ -199,9 +238,61 @@ export function clinicSetupRoutes(app: express.Express, deps: SetupDeps) {
     }
     return { setup: await view(await kit.saveSetup(setup)) };
   }));
+  /** What the doctor asked for, by voice (the recording itself) or typed ({text}): written down, applied, and drawn again. */
+  router.post('/:key/change', express.raw({ type: ['audio/*', 'video/*', 'application/octet-stream'], limit: '15mb' }), run(async (req) => {
+    const setup = await need(req); if (running.has(setup.key)) throw bad('We are still working on your last change.', 409); if (setup.stage !== 'kit') throw bad('This setup can no longer be changed here.', 409);
+    const spoken = Buffer.isBuffer(req.body) && req.body.length ? req.body : null; const typed = spoken ? '' : String(req.body?.text ?? '').trim().slice(0, 2000); if (!spoken && !typed) throw bad('Record or write what should change.');
+    const revision: onboard.SetupRevision = { at: new Date().toISOString(), said: typed, did: [], cannot: [], state: 'now' };
+    setup.revisions = [...(setup.revisions ?? []), revision].slice(-30); delete setup.doctorOk;
+    const work = change(setup, revision, spoken).finally(() => running.delete(setup.key)); running.set(setup.key, work); await kit.saveSetup(setup); return { setup: await view(setup) };
+  }));
+  async function change(setup: kit.ClinicSetup, revision: onboard.SetupRevision, spoken: Buffer | null) {
+    const dir = path.join(kit.setupDirOf(setup.key), 'work', 'change'); const before = structuredClone(setup); const card = path.join(filesOf(setup), 'endscreen.png'); const cardBefore = path.join(dir, 'endscreen.png'); const hadCard = await exists(card);
+    try {
+      const { ffmpegBin, chromeBin } = await deps.tools(); if (!ffmpegBin || !chromeBin) throw new Error('FFmpeg or Chrome was not found.'); await fs.mkdir(dir, { recursive: true }); if (hadCard) await fs.copyFile(card, cardBefore);
+      if (spoken) { const file = path.join(dir, `note-${randomUUID().slice(0, 8)}`); await fs.writeFile(file, spoken); try { revision.said = (await deps.voiceNote({ file, workDir: dir, prompt: onboard.VOICE_NOTE_PROMPT })).slice(0, 2000); } finally { await fs.rm(file, { force: true }); } await kit.saveSetup(setup); }
+      const plan = onboard.applyEdits(setup, await deps.ask({ workDir: dir, prompt: onboard.changePrompt(setup, revision.said), schema: onboard.CHANGE_SCHEMA, name: 'setup-change' }));
+      // An end screen somebody designed by hand is never drawn over: the team changes it.
+      if (plan.card) { if (await exists(path.join(filesOf(setup), 'endscreen-owner-design.png'))) plan.cannot.push('Your end screen was designed by hand, so our team will update it.'); else { await drawCard(setup, ffmpegBin, chromeBin); setup.steps.endscreen = { state: 'done', note: 'From the clinic details' }; } }
+      const again = new Set(onboard.repickPoses(setup));
+      for (const { id, request } of plan.thumbnails) { const sample = setup.samples!.find((item) => item.id === id)!; await planSample(setup, sample, request); again.add(sample); }
+      for (const sample of again) await drawSample(setup, sample, ffmpegBin, chromeBin);
+      Object.assign(revision, { did: plan.did, cannot: plan.cannot, state: 'done', ...(plan.needsVideo ? { needsVideo: true } : {}) }); if (plan.did.length) setup.version = (setup.version ?? 1) + 1;
+    } catch (error) {
+      // Half a change is never shown: the details go back to what the doctor saw.
+      const why = error instanceof Error ? error.message : String(error); console.error(`[setup] ${setup.key} change: ${why}`); if (hadCard && await exists(cardBefore)) await fs.copyFile(cardBefore, card).catch(() => undefined);
+      Object.assign(setup, { clinic: before.clinic, doctors: before.doctors, samples: before.samples, steps: before.steps });
+      Object.assign(revision, { state: 'failed', error: why.slice(0, 300) });
+    }
+    await kit.saveSetup(setup); const used = new Set((setup.samples ?? []).map((sample) => sample.file));
+    for (const name of await fs.readdir(filesOf(setup)).catch(() => [] as string[])) if (/^sample-.*\.jpg$/.test(name) && !used.has(name)) await fs.rm(path.join(filesOf(setup), name), { force: true });
+  }
+  /** The doctor says everything is right: the kit goes into the account, in the background. */
+  router.post('/:key/confirm', run(async (req) => {
+    const setup = await need(req); if (running.has(setup.key)) throw bad('We are still working on your last change.', 409); if (setup.doctorOk) return { setup: await view(setup) };
+    if (setup.stage === 'details' || setup.stage === 'making') throw bad('This is not ready yet.', 409); const problems = setup.stage === 'kit' ? kit.kitProblems(setup) : []; if (problems.length) throw bad(problems.join(' '));
+    setup.doctorOk = new Date().toISOString(); await kit.saveSetup(setup);
+    if (setup.stage === 'kit') running.set(setup.key, approveKit(setup).then(() => undefined, (error) => console.error(`[setup] ${setup.key} approve:`, error)).finally(() => running.delete(setup.key)));
+    return { setup: await view(setup) };
+  }));
+  /** The doctor should look again (asked by the team). */
+  router.post('/:key/reopen', run(async (req) => { const setup = await need(req); if (running.has(setup.key)) throw bad('Wait until the kit is ready.', 409); delete setup.doctorOk; if (setup.stage === 'week' && !setup.login) setup.stage = 'kit'; return { setup: await view(await kit.saveSetup(setup)) }; }));
+  /** Everything for the last WhatsApp message: login (made if there is none), and the guide videos without their password. */
+  router.post('/:key/handover', run(async (req) => {
+    const key = kit.setupKey(req.params.key); await running.get(key); let setup = await need(req); if (setup.stage === 'details' || setup.stage === 'making') throw bad('Make the kit first.');
+    if (setup.stage === 'kit') { const work = approveKit(setup); running.set(key, work.then(() => undefined, () => undefined).finally(() => running.delete(key))); setup = await work; }
+    if (!setup.workspaceId) throw bad('This setup has no account.'); const data = await loadWorkspaces(); const members = data.members.filter((m) => m.workspaceId === setup.workspaceId); const member = members.find((m) => m.username === setup.login) ?? members[0];
+    const login = member ? { username: member.username, password: await openPassword(member.sealedPassword) ?? '' } : await makeLogin(setup);
+    if (setup.login !== login.username) { setup.login = login.username; await kit.saveSetup(setup); }
+    return { ...login, guides: await openLinks(), setup: await view(setup) };
+  }));
+
   /** The approved kit goes into the account: from now on its reels use it. */
   router.post('/:key/approve', run(async (req) => {
-    const setup = await need(req); if (running.has(setup.key)) throw bad('The kit is still being made.', 409); if (!setup.workspaceId) throw bad('Make the kit first.');
+    const setup = await need(req); if (running.has(setup.key)) throw bad('The kit is still being made.', 409); return { setup: await view(await approveKit(setup)) };
+  }));
+  async function approveKit(setup: kit.ClinicSetup) {
+    if (!setup.workspaceId) throw bad('Make the kit first.');
     const problems = kit.kitProblems(setup); if (problems.length) throw bad(problems.join(' '));
     const { ffmpegBin, chromeBin } = await deps.tools(); if (!ffmpegBin || !chromeBin) throw new Error('FFmpeg or Chrome was not found.'); const id = setup.workspaceId;
     if (setup.steps.endscreen.state !== 'done' || !setup.endscreen || !await exists(path.join(filesOf(setup), 'endscreen.png'))) { await drawCard(setup, ffmpegBin, chromeBin); setup.steps.endscreen = { state: 'done' }; }
@@ -214,8 +305,8 @@ export function clinicSetupRoutes(app: express.Express, deps: SetupDeps) {
     const own = path.join(filesOf(setup), 'logo.png'); if (await exists(own)) await fs.copyFile(own, path.join(setupDir(id), 'logo-setup.png'));
     await makeEndCard({ workspaceId: id, image: path.join(filesOf(setup), 'endscreen.png'), ffmpegBin });
     if (!setup.topics.length) { setup.topics = await planTopics(setup, 7); setup.steps.topics = { state: 'done' }; } if (setup.stage !== 'handover' && setup.stage !== 'writing') setup.stage = 'week';
-    console.log(`[setup] ${setup.key}: kit approved for ${id}`); return { setup: await view(await kit.saveSetup(setup)) };
-  }));
+    console.log(`[setup] ${setup.key}: kit approved for ${id}`); return kit.saveSetup(setup);
+  }
 
   router.put('/:key/topics', run(async (req) => {
     const setup = await need(req); const next = Array.isArray(req.body?.topics) ? req.body.topics : [];
@@ -244,16 +335,21 @@ export function clinicSetupRoutes(app: express.Express, deps: SetupDeps) {
   router.post('/:key/login', run(async (req) => {
     const setup = await need(req); if (!setup.workspaceId || !['week', 'writing', 'handover'].includes(setup.stage)) throw bad('Approve the kit first.');
     const data = await loadWorkspaces(); if (data.members.some((m) => m.workspaceId === setup.workspaceId)) throw bad('This account already has a login. See its password in the PractiReel owner console.', 409);
+    return { ...await makeLogin(setup), setup: await view(setup) };
+  }));
+  async function makeLogin(setup: kit.ClinicSetup) {
+    const data = await loadWorkspaces();
     const base = setup.clinic.clinicName.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '').slice(0, 24) || 'clinic'; const owner = (await deps.ownerUsername())?.toLowerCase(); let username = base; for (let n = 2; username.length < 3 || username === owner || data.members.some((m) => m.username === username); n += 1) username = `${base}${n}`;
     const pick = (set: string, n: number) => Array.from({ length: n }, () => set[randomInt(set.length)]).join(''); const letters = 'abcdefghjkmnpqrstuvwxyz'; const password = `${pick(letters, 5)}-${pick(letters, 5)}-${pick('23456789', 3)}`;
-    await addMember(data, { username, password, workspaceId: setup.workspaceId }, owner); await saveWorkspaces(data); setup.login = username; return { username, password, setup: await view(await kit.saveSetup(setup)) };
-  }));
+    await addMember(data, { username, password, workspaceId: setup.workspaceId! }, owner); await saveWorkspaces(data); setup.login = username; await kit.saveSetup(setup); return { username, password };
+  }
   router.get('/:key/file/:kind/:doctor/:name', (req, res) => { void (async () => {
     const setup = await need(req); const doctor = setup.doctors.find((d) => d.id === req.params.doctor); const name = String(req.params.name); let file: string | undefined;
     if (req.params.kind === 'face' && doctor?.faces?.some((f) => f.file === name)) file = path.join(looksDir(), name);
     else if (req.params.kind === 'pose' && setup.workspaceId && doctor?.poses?.some((p) => p.file === name)) file = path.join(personaPoseDir({ id: clinicPersonaId(setup.workspaceId, setup.doctors.length > 1 ? doctor : undefined) } as ThumbPersona), name);
     else if (req.params.kind === 'voice' && doctor?.voices && [doctor.voices.real, ...Object.values(doctor.voices.samples)].includes(name)) file = path.join(filesOf(setup), `voice-${doctor.id}`, name);
     else if (req.params.kind === 'clinic' && name === 'endscreen.png') file = path.join(filesOf(setup), name); else if (req.params.kind === 'clinic' && name === 'logo.png') file = await logoOf(setup);
+    else if (req.params.kind === 'sample' && setup.samples?.some((sample) => sample.file === name)) file = path.join(filesOf(setup), name);
     if (!file || !await exists(file)) return void res.status(404).json({ error: 'Not found.' });
     res.setHeader('Cache-Control', 'private, no-cache'); const { ffmpegBin } = await deps.tools(); const width = Math.min(720, Number(req.query.w) || 0);
     if (width && ffmpegBin && /\.png$/.test(file) && req.params.kind !== 'clinic') { const small = path.join(filesOf(setup), `small-${doctor!.id}-${name.replace(/\.png$/, '')}-${Math.round((await fs.stat(file)).mtimeMs)}-${width}.jpg`); if (!await exists(small)) { await fs.mkdir(filesOf(setup), { recursive: true }); await exec(ffmpegBin, ['-nostdin', '-v', 'error', '-y', '-i', file, '-vf', `scale=${width}:-2`, '-q:v', '4', small]); } file = small; }

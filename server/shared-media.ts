@@ -28,11 +28,15 @@ const itemOf = (media: SharedMedia | null, slug: string) => (media && Object.has
 const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
 const sign = (media: SharedMedia, value: string) => createHmac('sha256', media.secret).update(`watch.${value}`).digest('base64url');
 
+/** A link that opens one video without the password, for a doctor who was handed their account (owner, 2026-12-26). A new secret ends it. */
+export const openKey = (media: SharedMedia, slug: string) => sign(media, `open.${slug}`);
+export async function openLinks() { const media = await load(); return media ? Object.entries(media.items).map(([slug, item]) => ({ slug, title: item.title, note: item.note ?? '', path: `/watch/${slug}?k=${openKey(media, slug)}` })) : []; }
 export function issueWatch(media: SharedMedia, now = Date.now()) { const until = String(now + DAYS * 86400_000); return `${until}.${sign(media, until)}`; }
 export function verifyWatch(media: SharedMedia, token: string | undefined, now = Date.now()) {
   const [until, signature, extra] = String(token ?? '').split('.');
   return Boolean(until && signature && extra === undefined) && same(Buffer.from(signature), Buffer.from(sign(media, until))) && Number(until) > now;
 }
+const watchCookie = (media: SharedMedia) => `${SHARED_COOKIE}=${issueWatch(media)}; Path=/watch; HttpOnly; Secure; SameSite=Lax; Max-Age=${DAYS * 86400}`;
 async function passwordMatches(media: SharedMedia, password: string) {
   const expected = Buffer.from(media.hash, 'base64');
   const actual = await new Promise<Buffer>((resolve, reject) => scryptCb(password, Buffer.from(media.salt, 'base64'), expected.length, SCRYPT, (error, key) => (error ? reject(error) : resolve(key))));
@@ -72,6 +76,9 @@ export function sharedMediaRoutes(app: express.Express, expressLib: typeof expre
     })().catch((error) => { console.error('[watch]', error); if (!res.headersSent) res.status(500).type('text').send('Something went wrong. Please try again.'); });
   };
   app.get('/watch/:slug', handle((req, res, slug, media, item) => {
+    if (typeof req.query.k === 'string' && same(Buffer.from(req.query.k), Buffer.from(openKey(media, slug)))) {
+      res.setHeader('Set-Cookie', watchCookie(media)); return void headers(res).redirect(303, `/watch/${slug}`);
+    }
     headers(res).type('html').send(verifyWatch(media, readCookie(req.headers.cookie, SHARED_COOKIE)) ? watchPage(slug, item) : askPage(slug, item));
   }));
   app.post('/watch/:slug', expressLib.urlencoded({ extended: false, limit: '4kb' }), handle(async (req, res, slug, media, item) => {
@@ -80,7 +87,7 @@ export function sharedMediaRoutes(app: express.Express, expressLib: typeof expre
     limiter.fail(client); // counted before the check, so many guesses at once are limited too
     if (!await passwordMatches(media, String(req.body?.password ?? '').trim())) return void headers(res).status(401).type('html').send(askPage(slug, item, 'Wrong password. Please try again.'));
     limiter.clear(client);
-    res.setHeader('Set-Cookie', `${SHARED_COOKIE}=${issueWatch(media)}; Path=/watch; HttpOnly; Secure; SameSite=Lax; Max-Age=${DAYS * 86400}`);
+    res.setHeader('Set-Cookie', watchCookie(media));
     headers(res).redirect(303, `/watch/${slug}`);
   }));
   app.get('/watch/:slug/video', handle((req, res, slug, media, item) => {

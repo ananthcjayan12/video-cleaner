@@ -74,13 +74,13 @@ export function directorNotesPrompt(notes: DirectorNotes | null | undefined, pic
 }
 
 /** A spoken voice note → clear written directions (Gemini listens; the creator can still edit the text). */
-export async function transcribeVoiceNote(options: { file: string; ffmpegBin: string; geminiApiKey?: string; model: string; workDir: string }) {
+export async function transcribeVoiceNote(options: { file: string; ffmpegBin: string; geminiApiKey?: string; model: string; workDir: string; /** Another kind of note: what to write down. */ prompt?: string }) {
   if (!options.geminiApiKey) throw new Error('No Gemini API key is set, so voice notes cannot be written down. Type the note instead.');
   const mp3 = path.join(options.workDir, `voice-note-${Date.now().toString(36)}.mp3`);
   try {
     await exec(options.ffmpegBin, ['-hide_banner', '-v', 'error', '-y', '-i', options.file, '-t', '300', '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', mp3], { timeout: 120_000 });
     const bytes = await fs.readFile(mp3);
-    const prompt = [
+    const prompt = options.prompt ?? [
       'This is a voice note from a creator to the editor of their short Instagram reel. They may speak Malayalam, English or a mix.',
       'Write down what they ask for as clear, short directions in English, one per line (scene ideas, which picture or clip goes where, what to show on which words, what to avoid).',
       'Keep every exact phrase from the reel that they quote (in its own language and script), and keep names, numbers and app names exactly.',

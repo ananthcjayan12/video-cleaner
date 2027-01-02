@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ClinicDoctor, NameStrip } from './clinic-doctors.js';
+import type { SetupRevision, SetupSample } from './clinic-onboard.js';
 import type { JithuPose } from './stick-thumbnail.js';
 
 const exec = promisify(execFile);
@@ -27,7 +28,9 @@ export type SetupStep = typeof STEPS[number];
 export type StepState = { state: 'wait' | 'now' | 'done' | 'failed'; note?: string };
 export type SetupClinic = { clinicName: string; place: string; address: string; phone: string; hours: string; instagram: string; about: string; niche: string; reelsPerMonth: number; firstDay: string; postTime: string; logo?: string; research?: string };
 export type ClinicSetup = { key: string; stage: 'details' | 'making' | 'kit' | 'week' | 'writing' | 'handover'; clinic: SetupClinic; doctors: SetupDoctor[];
-  workspaceId?: string; steps: Record<SetupStep, StepState>; endscreen?: string; topics: SetupTopic[]; login?: string; createdAt: string; updatedAt: string };
+  workspaceId?: string; steps: Record<SetupStep, StepState>; endscreen?: string; topics: SetupTopic[]; login?: string;
+  /** Finished thumbnails for the doctor to check, what they asked to change, and when they confirmed (clinic-onboard.ts). */
+  samples?: SetupSample[]; version?: number; revisions?: SetupRevision[]; doctorOk?: string; createdAt: string; updatedAt: string };
 
 export const setupsDir = () => process.env.VIDEO_CLEANER_SETUPS_DIR || path.join(os.homedir(), '.video-cleaner', 'setups');
 export const setupKey = (value: unknown) => { const key = String(value ?? ''); if (!/^[A-Za-z0-9_-]{1,64}$/.test(key)) throw Object.assign(new Error('Unknown clinic.'), { status: 400 }); return key; };
