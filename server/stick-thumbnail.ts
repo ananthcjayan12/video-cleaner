@@ -111,6 +111,8 @@ export type ThumbPersona = {
   hi: 'blue' | 'block';
   /** Their Instagram page (the PDF guide's last page asks readers to follow it). */
   instagram?: string;
+  /** Their WhatsApp number: the PDF's last page gets the "free clinic check" button (owner, 2027-01-02: Jithu). */
+  whatsapp?: string;
   /** What the writer is told about the headline size (default: Jithu's huge 2-line, 2 to 4 words). */
   size?: string;
   /** How to write the small label above the headline (series "ERPNEXT · PART 2", or a topic tag). None: no label. */
@@ -422,7 +424,7 @@ export const ICON_RULE = [
 ].join('\n');
 
 const about = (duo: boolean) => `this Instagram Reel${duo ? ', a Malayalam comedy sketch where Jithu explains a marketing tip to a clinic owner and loud Vackachan (an old-school achayan) argues back' : ''}. Jithu is a young Malayali marketing consultant who helps clinic owners (doctors, dentists) get more patients`;
-export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_POSES, identity: IDENTITY, light: POSE_LIGHT, frame: JITHU_FRAME, about, scene: 'a dark, cinematic photo of Jithu in a clinic', rules: MANGLISH_RULES, instagram: 'https://www.instagram.com/clinic_growth_hacker',
+export const JITHU: ThumbPersona = { id: 'jithu', name: 'Jithu', poses: JITHU_POSES, identity: IDENTITY, light: POSE_LIGHT, frame: JITHU_FRAME, about, scene: 'a dark, cinematic photo of Jithu in a clinic', rules: MANGLISH_RULES, whatsapp: '919567804584', instagram: 'https://www.instagram.com/clinic_growth_hacker',
   // Ananthu's style (owner, 2026-12-09): the key word on a white block (rotating with tilt and yellow) and a small label.
   hi: 'block', size: 'a big 2-line headline of 3 to 6 words, with a small label above it', icons: true,
   badgeRule: [

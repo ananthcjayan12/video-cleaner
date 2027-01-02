@@ -168,8 +168,33 @@ function go(){document.querySelectorAll('.page').forEach(fit);var all=document.q
 all.forEach(function(p,i){var n=p.querySelector('.pn');if(n)n.textContent=String(i+1).padStart(2,'0')+' / '+String(all.length).padStart(2,'0')});document.documentElement.dataset.fitted='1'}
 (document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(go)})();`;
 
+const IG_GLYPH = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.3" cy="6.7" r="1.1" fill="#fff" stroke="none"/></svg>';
+const WA_GLYPH = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.08-.3-.15-1.26-.46-2.4-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.53.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.91-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.7.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2-1.42.25-.7.25-1.29.18-1.41-.07-.13-.27-.2-.57-.35M12.05 21.79h0a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.86 9.86 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.89-9.88a9.83 9.83 0 0 1 9.88 9.89c0 5.45-4.44 9.88-9.89 9.88m8.41-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.89c0 2.1.55 4.14 1.59 5.95L.06 24l6.3-1.65a11.88 11.88 0 0 0 5.69 1.45h0c6.55 0 11.89-5.34 11.89-11.89a11.82 11.82 0 0 0-3.48-8.42"/></svg>';
+/** The message a reader sends from the PDF: they fill it in, and we have their number (owner, 2027-01-02). */
+const WHATSAPP_TEXT = 'Hi Jithu, I read your PDF.\nClinic name: \nPlace: \nI want more patients for: ';
+/** "+91 95678 04584" → the wa.me link with the message ready; "" when there is no number. */
+export function whatsappLink(number?: string) {
+  const digits = (number ?? '').replace(/\D/g, '');
+  return /^\d{11,15}$/.test(digits) ? `https://wa.me/${digits}?text=${encodeURIComponent(WHATSAPP_TEXT)}` : '';
+}
+/** The last page with the WhatsApp button, as the owner approved it on 2027-01-02 (Jithu's PDFs). */
+export function whatsappEndPage(link: string, handle: string, note = '') {
+  return `<div class="page end wa-end" data-split="no" style="--bg:#111"><style>${WHATSAPP_CSS}</style><div class="in"><span class="chip">FREE CLINIC CHECK</span>
+    <div class="flow" style="font-size:${note ? 54 : 60}px"><h2>Want me to check your clinic for free?</h2><p>Send me your clinic name on WhatsApp. I will look at your Google page and Instagram and tell you 2 things to fix.</p></div>
+    <a class="wa" href="${esc(link)}">${WA_GLYPH}<span><b>Chat on WhatsApp</b><small>Tap here. The message is ready.</small></span></a>
+    <div class="stamp follow"><b class="av">${IG_GLYPH}</b><small><span class="fw">Follow on Instagram</span><strong>${esc(handle)}</strong>for more free guides like this</small></div>
+    ${note ? `<p class="note">${esc(note)}</p>` : ''}<div class="foot"><span></span><span class="pn"></span></div></div></div>`;
+}
+const WHATSAPP_CSS = `.wa-end .flow p{font-size:.34em}
+.wa{flex:none;display:flex;align-items:center;gap:16px;background:#25d366;color:#062b14;text-decoration:none;border:3px solid #fff;border-radius:24px;padding:18px 22px;margin-top:10px}
+.wa b{display:block;font:800 30px/1.1 G;letter-spacing:-.03em}.wa small{display:block;font:700 15px/1.3 G;margin-top:5px}
+.wa svg{flex:none;width:58px;height:58px;background:#128c4a;border-radius:18px;padding:11px}
+.wa-end .stamp.follow{box-shadow:none;border-width:0;padding:10px 16px;border-radius:18px;margin-top:14px}
+.wa-end .follow .av{width:44px;height:44px;border-radius:13px}.wa-end .follow .av svg{width:24px;height:24px}
+.wa-end .follow strong{font-size:18px}.wa-end .follow .fw{font-size:11px}.wa-end .note{margin-top:12px}`;
+
 /** The approved "carousel pop" design as a printable HTML document (540x675 px pages, 4:5, read on phones). */
-export function guideHtml(guide: ReelGuide, options: { author: string; fontsDir: string; instagram?: string }) {
+export function guideHtml(guide: ReelGuide, options: { author: string; fontsDir: string; instagram?: string; whatsapp?: string }) {
   const handle = instagramHandle(options.instagram) || options.author;
   const f = (name: string) => `url("file://${options.fontsDir}/${name}")`;
   const author = options.author;
@@ -205,7 +230,8 @@ export function guideHtml(guide: ReelGuide, options: { author: string; fontsDir:
       ${guide.prompt.text ? `<div class="lbl">THEN</div><div class="li num"><b>→</b><span>Copy the ready prompt that follows, paste it in, and do what it asks.</span></div>` : ''}
       ${ai.check?.length ? `<div class="lbl">CHECK IT WORKED</div>${ai.check.map((x) => `<div class="chk"><i></i><span>${esc(x)}</span></div>`).join('')}` : ''}</div>${foot(author)}</div></div>` : '';
   const sections = guide.sections.map((s, i) => sectionPage(s, SECTION_COLOURS[i % SECTION_COLOURS.length], author)).join('');
-  const end = `<div class="page end" data-split="no" style="--bg:#111"><div class="in"><span class="chip">THAT'S IT</span>
+  const wa = whatsappLink(options.whatsapp);
+  const end = wa ? whatsappEndPage(wa, handle, guide.note) : `<div class="page end" data-split="no" style="--bg:#111"><div class="in"><span class="chip">THAT'S IT</span>
     <div class="flow" style="font-size:44px"><h2>${esc(guide.endTitle || `Made by ${author}`)}</h2>${guide.endText ? `<p>${esc(guide.endText)}</p>` : ''}</div>
     <div class="stamp follow"><b class="av"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.3" cy="6.7" r="1.1" fill="#fff" stroke="none"/></svg></b><small><span class="fw">Follow on Instagram</span><strong>${esc(handle)}</strong>for more free guides, prompts and templates like this one</small></div>
     ${guide.note ? `<p class="note">${esc(guide.note)}</p>` : ''}<div class="foot"><span></span><span class="pn"></span></div></div></div>`;
@@ -309,10 +335,10 @@ function run(bin: string, args: string[], timeoutMs: number) {
 }
 
 /** The guide (content.json) → guide.html + guide.pdf in <workDir>/guide. */
-export async function printReelGuide(guide: ReelGuide, options: { workDir: string; author: string; chromeBin: string; fontsDir?: string; instagram?: string }) {
+export async function printReelGuide(guide: ReelGuide, options: { workDir: string; author: string; chromeBin: string; fontsDir?: string; instagram?: string; whatsapp?: string }) {
   const dir = guideDir(options.workDir); await fs.mkdir(dir, { recursive: true });
   const html = path.join(dir, 'guide.html'); const pdf = guidePdf(options.workDir); const part = `${pdf}.part.pdf`;
-  await fs.writeFile(html, guideHtml(guide, { author: options.author, fontsDir: options.fontsDir ?? FONTS_DIR, instagram: options.instagram }));
+  await fs.writeFile(html, guideHtml(guide, { author: options.author, fontsDir: options.fontsDir ?? FONTS_DIR, instagram: options.instagram, whatsapp: options.whatsapp }));
   await fs.rm(part, { force: true });
   // DevTools print, not `--print-to-pdf` (hangs since Chrome 158). Waits for FIT_SCRIPT's split-and-number pass.
   await printHtmlToPdf(options.chromeBin, html, part, { readyWhen: "document.documentElement.dataset.fitted === '1'", readyTimeoutMs: 15_000, timeoutMs: 120_000 });
@@ -336,7 +362,7 @@ export function promisesFreebie(text: string) {
 }
 
 /** source: the text of the creator's own PDF, to lay out in this design instead of writing one from the talk. */
-export async function makeReelGuide(options: { textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; chromeBin: string; talk: string; title: string; author: string; directorNotes?: string; keyword?: string; english?: boolean; instagram?: string; source?: string }) {
+export async function makeReelGuide(options: { textConfig: TextModelConfig; choice: TextModelChoice; workDir: string; chromeBin: string; talk: string; title: string; author: string; directorNotes?: string; keyword?: string; english?: boolean; instagram?: string; whatsapp?: string; source?: string }) {
   const dir = guideDir(options.workDir); await fs.mkdir(dir, { recursive: true });
   const raw = await generateStructuredText({ choice: options.choice, config: options.textConfig, workDir: dir, prompt: guidePrompt(options) + (options.source ? '' : WEB_NOTE), schema: GUIDE_SCHEMA, outputName: 'guide-ai', web: !options.source });
   const guide = cleanGuide(raw, options.title);

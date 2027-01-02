@@ -1242,7 +1242,7 @@ app.get('/api/projects/:id/guide.pdf', route(async (req, res) => {
 async function guideSigner(project: Project) {
   const workspaceId = projectWorkspaceId(project);
   const [clinic, workspace, persona] = await Promise.all([loadClinic(workspaceId).catch(() => ({} as Awaited<ReturnType<typeof loadClinic>>)), workspaceFor(workspaceId), guidePersonaFor(project)]);
-  return { who: whoSlug(persona?.id || workspaceId), author: persona?.name || clinic.doctorName || clinic.clinicName || workspace.name || 'PractiReel', instagram: persona?.instagram || clinic.instagram };
+  return { who: whoSlug(persona?.id || workspaceId), author: persona?.name || clinic.doctorName || clinic.clinicName || workspace.name || 'PractiReel', instagram: persona?.instagram || clinic.instagram, whatsapp: persona?.whatsapp };
 }
 /** The reel's Instagram cover, so people on the PDF page see which reel it is: the pose thumbnail, else the cover. */
 async function reelCoverFile(project: Project) {
@@ -1289,12 +1289,12 @@ async function makeAndPublishGuide(project: Project, options: { fromOriginal?: b
   await setState({ state: 'making', startedAt: Date.now() });
   try {
     const settings = await resolvedSettings(); const chromeBin = await detectChromeBin(); if (!chromeBin) throw new Error('Chrome was not found, so the PDF could not be made.');
-    const { author, instagram } = await guideSigner(project);
+    const { author, instagram, whatsapp } = await guideSigner(project);
     const source = options.fromOriginal ? (await readOriginalGuide(project.workDir)).text : undefined;
     const directorNotes = directorNotesPrompt(await loadDirectorNotes(project.workDir)) || undefined;
     try {
       const made = await runWithUsage({ ...(await projectUsageContext(project)), task: 'pdf guide' }, async () => makeReelGuide({ textConfig: settings, choice: stepText(settings, 'reel-guide'), workDir: project.workDir, chromeBin,
-        talk: await reelTalk(project), title: project.name, author, directorNotes, instagram, keyword: options.keyword, source, english: await englishAccount(project) }));
+        talk: await reelTalk(project), title: project.name, author, directorNotes, instagram, whatsapp, keyword: options.keyword, source, english: await englishAccount(project) }));
       log(`"${made.guide.title}" · ${made.guide.steps.length} steps · ${made.guide.sections.length} sections · comment "${made.guide.keyword}"`);
     } catch (error) {
       if (!options.fromOriginal) throw error;

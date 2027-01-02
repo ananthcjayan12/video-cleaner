@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanGuide, coverTitle, guideFileName, guideHtml, guidePrompt, instagramHandle, promisesFreebie } from './reel-guide.js';
+import { cleanGuide, coverTitle, guideFileName, guideHtml, guidePrompt, instagramHandle, promisesFreebie, whatsappLink } from './reel-guide.js';
 
 const raw = {
   keyword: 'pdf!', label: 'FREE GUIDE · 3 STEPS', title: 'The 10 questions', subtitle: 'Find them, answer them', coverLine: 'Reply ആണ് late',
@@ -119,4 +119,12 @@ test('chrome: waits for the first tab, else opens one ("Chrome opened no page")'
   assert.equal((await firstPage('9', 200, never)).webSocketDebuggerUrl, 'ws://new');
   assert.ok(calls.includes('PUT http://127.0.0.1:9/json/new?about:blank'));
   await assert.rejects(firstPage('9', 0, async () => []), /Chrome opened no page/);
+});
+
+test('a PDF with a WhatsApp number ends with the free clinic check button; the others keep their own ending', () => {
+  const g = cleanGuide({ title: 'T', steps: [{ title: 'S', text: 'x' }], endTitle: 'Bye', note: 'Menus can differ.' }, 'T');
+  const html = guideHtml(g, { author: 'Jithu', fontsDir: '/f', instagram: '@clinic_growth_hacker', whatsapp: '+91 95678 04584' });
+  assert.match(html, /<a class="wa" href="https:\/\/wa\.me\/919567804584\?text=Hi%20Jithu/); assert.match(html, /Menus can differ\./); assert.doesNotMatch(html, /<h2>Bye/);
+  const plain = guideHtml(g, { author: 'A', fontsDir: '/f' }); assert.doesNotMatch(plain, /wa\.me/); assert.match(plain, /<h2>Bye/);
+  assert.equal(whatsappLink('12'), ''); assert.equal(whatsappLink(undefined), '');
 });
