@@ -41,6 +41,8 @@ export type Workspace = { id: string; name: string; profile: EngineProfile; nich
   instagram?: string;
   /** The account's YouTube channel (connected through PostPilot); finished reels go there as Shorts. */
   youtube?: { channelId: string; title: string; handle?: string };
+  /** Since when a reel that goes out on Instagram also goes to this account's YouTube by itself (owner, 2027-01-02: Jithu). */
+  youtubeAuto?: string;
   createdAt: string };
 /** Speeds the owner can pick for an account's reels. */
 export const REEL_SPEEDS = [1, 1.05, 1.1, 1.15, 1.2];
@@ -129,7 +131,7 @@ export function createWorkspace(data: WorkspaceFile, input: { name: string; prof
   data.workspaces.push(workspace);
   return workspace;
 }
-export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; videoEditor?: unknown; studioMic?: unknown; facePictures?: unknown; clipLibrary?: unknown; cutaways?: unknown; instagram?: unknown; youtube?: unknown }) {
+export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?: unknown; profile?: unknown; niche?: unknown; reelsPerMonth?: unknown; stickReels?: unknown; reelSpeed?: unknown; renderOn?: unknown; redoSteps?: unknown; videoEditor?: unknown; studioMic?: unknown; facePictures?: unknown; clipLibrary?: unknown; cutaways?: unknown; instagram?: unknown; youtube?: unknown; youtubeAuto?: unknown }) {
   const workspace = data.workspaces.find((w) => w.id === id); if (!workspace) throw new Error('Account not found.');
   if (typeof patch.name === 'string' && patch.name.trim()) workspace.name = patch.name.trim().slice(0, 80);
   if (patch.profile !== undefined) workspace.profile = profileValue(patch.profile);
@@ -147,6 +149,7 @@ export function updateWorkspace(data: WorkspaceFile, id: string, patch: { name?:
   if (patch.reelSpeed !== undefined) { const speed = reelSpeedValue(patch.reelSpeed); if (!speed) throw new Error(`Speed must be one of ${REEL_SPEEDS.join(', ')}.`); workspace.reelSpeed = speed; }
   if (patch.instagram !== undefined) workspace.instagram = instagramValue(patch.instagram);
   if (patch.youtube !== undefined) workspace.youtube = youtubeValue(patch.youtube);
+  if (typeof patch.youtubeAuto === 'boolean') workspace.youtubeAuto = patch.youtubeAuto ? workspace.youtubeAuto ?? new Date().toISOString() : undefined;
   return workspace;
 }
 /** Empty / 0 / invalid means no monthly limit. */

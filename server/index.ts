@@ -155,7 +155,8 @@ import { appendChunk, completedUploadPath, createUpload, readUpload, type Upload
 import { accountPaused, growthProfile, mentorAddress, reelFacts, setAccountPause, spokenLanguages, type AccountPauses } from './growth-profile.js';
 import { answerBrief, applyBrief, briefConcept, briefWithoutFilming, captionNote, checkCaption, checkScript, pacedSpeed, readBrief, testMissed, type BriefCheck, type CreativeBrief, type ReelMode } from './creative-brief.js';
 import { RequestLedger, requestIdFrom } from './mentor-requests.js';
-import { editedTime, AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage, captionsReady } from './auto-reel.js';
+import { loadYouTubeKit, makeYouTubeVersion, youtubeAutoDue, youtubeCaptionText, YouTubeVersionProblem } from './youtube-version.js';
+import { editedTime, CAPTIONS_PUBLIC, AUTO_COMPOSITE_SCRIPT, AUTO_EDIT_SCRIPT, closingFollowAsk, keepIndexRanges, followAskLast, makePreviewVideo, warmCaptionRenderer, newAutoJob, placeBroll, REDO_FROM, renderTrip, resetStages, resetStagesFrom, renderCaptionLayer, renderMotionLayer, renderPdfScroll, AUTO_STAGES, renderThumbnail, runPython, type AutoJob, type AutoOptions, type AutoStageId, type EditRange, type ReelPackage, captionsReady } from './auto-reel.js';
 import { buildPackagePrompt, buildStickCaptionPrompt, cleanPackage, cleanStickCaption, englishOnly, extractCandidateFrames, FRAME_COUNT, framePaths, hasMalayalam, PACKAGE_SCHEMA, STICK_CAPTION_SCHEMA } from './reel-package.js';
 import { buildCaptionPhrases, type CaptionWordIn } from './captions.js';
 import { buildCleanPrompt, cleanIntensityValue, keptDuration, targetDurationValue, targetFeedback, type CleanNotes } from './clean.js';
@@ -2785,6 +2786,9 @@ async function setYouTubePost(project: Project, post: YouTubePost) {
   const wasPublished = project.youtubePost?.status === 'published';
   project.youtubePost = post;
   await saveProject(project, false);
+  if (post.status === 'published' && post.ownVideo && post.videoMediaId) { // YouTube has it: its stored copy goes, the normal reel stays
+    void postPilot().then((client) => client.freeMedia(post.videoMediaId!)).then(() => setYouTubePost(project, { ...project.youtubePost!, ownVideo: undefined })).catch((error) => console.warn(`[youtube] ${project.id}: its stored copy is kept (${error instanceof Error ? error.message : error})`));
+  }
   if (post.status === 'published' && !wasPublished) void notify(projectWorkspaceId(project), { title: 'Your Short is on YouTube', body: `${project.name} was posted to ${post.channelTitle}.`, url: `/#reel-${encodeURIComponent(project.id)}`, tag: `youtube-${project.id}` });
 }
 async function refreshYouTubePost(project: Project) {
@@ -2829,31 +2833,56 @@ app.get('/api/youtube/connected', route(async (req, res) => {
   const data = await loadWorkspaces(); updateWorkspace(data, entry.workspaceId!, { youtube: { channelId, title } }); await saveWorkspaces(data);
   res.redirect(302, withParam(entry.back, 'youtube', title));
 }));
-// Body: { when: ISO time } or { now: true }, plus { title, privacy: 'public' | 'unlisted' }. Again on a scheduled Short: move it.
-app.post('/api/projects/:id/youtube', route(async (req, res) => {
-  const project = getProject(routeParam(req.params.id)); const workspace = await workspaceFor(projectWorkspaceId(project));
-  const channel = workspace.youtube;
-  if (!channel) return void res.status(409).json({ error: 'Connect the YouTube channel first.' });
-  const client = (await postPilot()).patient({ log: (line) => console.warn(`[youtube] ${project.id}: ${line}`) });
-  const now = req.body?.now === true; const scheduledFor = now ? undefined : scheduleTimeValue(req.body?.when);
-  if (youtubeUploads.has(project.id)) return void res.status(409).json({ error: 'The Short is still being sent. Wait a moment.' });
+/** What a Short says under the video. An account with a YouTube kit: the comment ask becomes "link on my channel page". */
+async function shortDescription(project: Project, job: AutoJob | null | undefined) {
+  const account = projectWorkspaceId(project); const kit = await loadYouTubeKit(account); const caption = job?.package?.caption ?? '';
+  return youtubeDescription(kit ? youtubeCaptionText(caption, kit) : caption, await accountHashtags(account, job?.package?.hashtags));
+}
+/** One YouTube version at a time: each is a full encode of the reel. */
+let youtubeVersions: Promise<unknown> = Promise.resolve();
+/** The YouTube version of a reel whose account has a kit, in its own folder (the caller deletes it); null = the reel goes as it is. */
+function youtubeVersionOf(project: Project, video: string, outDir: string) {
+  const work = youtubeVersions.then(async () => {
+    const kit = await loadYouTubeKit(projectWorkspaceId(project)); if (!kit) return null;
+    const settings = await resolvedSettings(); const chromeBin = await detectChromeBin();
+    if (!settings.ffmpegBin || !settings.ffprobeBin || !chromeBin) throw new Error('FFmpeg or Chrome was not found');
+    return makeYouTubeVersion({ video, autoDir: path.join(project.workDir, 'auto'), outDir, kit, ffmpegBin: settings.ffmpegBin, ffprobeBin: settings.ffprobeBin, chromeBin, fontDir: path.join(CAPTIONS_PUBLIC, 'fonts') });
+  });
+  youtubeVersions = work.catch(() => undefined); return work;
+}
+/** Sends a finished reel to the account's YouTube channel as a Short; returns once it has started (GET .../youtube polls). */
+async function sendToYouTube(project: Project, options: { now: boolean; scheduledFor?: string; title?: unknown; privacy?: unknown; auto?: boolean }) {
+  const workspace = await workspaceFor(projectWorkspaceId(project)); const channel = workspace.youtube; const { now } = options;
+  if (!channel) throw refuse('Connect the YouTube channel first.');
+  const client = (await postPilot()).patient({ log: (line) => console.warn(`[youtube] ${project.id}: ${line}`) }); const scheduledFor = now ? undefined : options.scheduledFor;
+  if (youtubeUploads.has(project.id)) throw refuse('The Short is still being sent. Wait a moment.');
   const previous = await refreshYouTubePost(project);
-  if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) return void res.status(409).json({ error: previous.status === 'published' ? 'This reel is already on YouTube.' : 'This Short is being posted now.' });
+  if (previous && ['publishing', 'published', 'partial'].includes(previous.status)) throw refuse(previous.status === 'published' ? 'This reel is already on YouTube.' : 'This Short is being posted now.');
   const job = await readAutoJob(project);
-  if (job?.state !== 'completed' || !job.outputPath) return void res.status(409).json({ error: 'The reel is not finished yet.' });
-  if (!await finishedReelHere(project, job.outputPath)) return void res.status(409).json({ error: 'The finished video file is missing. Make the reel again.' });
+  if (job?.state !== 'completed' || !job.outputPath) throw refuse('The reel is not finished yet.');
+  if (!await finishedReelHere(project, job.outputPath)) throw refuse('The finished video file is missing. Make the reel again.');
   const media = await probe(job.outputPath);
   const videoMetadata = { width: media.width ?? 0, height: media.height ?? 0, duration: Math.ceil(media.duration || 0) };
-  if (!videoMetadata.width || videoMetadata.width > videoMetadata.height || videoMetadata.duration > 180) return void res.status(409).json({ error: 'A YouTube Short must be vertical and at most 3 minutes long.' });
+  if (!videoMetadata.width || videoMetadata.width > videoMetadata.height || videoMetadata.duration > 180) throw refuse('A YouTube Short must be vertical and at most 3 minutes long.');
   const reuse = previous?.postId && previous.channelId === channel.channelId && ['draft', 'scheduled', 'cancelled'].includes(previous.status) ? previous : undefined;
-  const post: YouTubePost = { ...(reuse ?? {}), channelId: channel.channelId, channelTitle: channel.title, status: 'uploading', scheduledFor, title: youtubeTitle(req.body?.title, project.name), privacy: youtubePrivacyValue(req.body?.privacy), error: undefined, url: undefined, videoId: undefined, waitingForQuota: undefined, updatedAt: new Date().toISOString() };
-  youtubeUploads.add(project.id); await setYouTubePost(project, post); res.status(202).json({ channel, post });
+  const post: YouTubePost = { ...(reuse ?? {}), channelId: channel.channelId, channelTitle: channel.title, status: 'uploading', scheduledFor, title: youtubeTitle(options.title, project.name), privacy: youtubePrivacyValue(options.privacy), auto: options.auto || undefined, held: undefined, coverError: undefined, error: undefined, url: undefined, videoId: undefined, waitingForQuota: undefined, updatedAt: new Date().toISOString() };
+  if (youtubeUploads.has(project.id)) throw refuse('The Short is still being sent. Wait a moment.'); // asked twice while the above ran
+  youtubeUploads.add(project.id); await setYouTubePost(project, post);
   void (async () => {
+    const scratch = path.join(project.workDir, 'youtube-version');
     try {
-      const tags = await accountHashtags(projectWorkspaceId(project), job.package?.hashtags);
-      const input = (mediaId: string): YouTubePostInput => ({ title: post.title, caption: youtubeDescription(job.package?.caption, tags), hashtags: '', mediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: channel.channelId, youtubeFormat: 'short', videoMetadata, youtubePrivacy: post.privacy, action: now ? 'draft' : 'schedule', scheduledFor });
-      // The video already sent for Instagram is used again (the same PostPilot workspace); a fresh upload if it is gone.
-      let mediaId = post.videoMediaId ?? project.instagramPost?.videoMediaId ?? await client.uploadFile(job.outputPath!);
+      const caption = await shortDescription(project, job);
+      // The same cover as on Instagram (PostPilot sets it once YouTube has processed the Short).
+      const cover = post.coverMediaId ? null : project.instagramPost?.coverMediaId ? null : await reelCoverFile(project);
+      post.coverMediaId ??= project.instagramPost?.coverMediaId ?? (cover ? await client.uploadFile(cover).catch(() => undefined) : undefined);
+      const input = (mediaId: string): YouTubePostInput => ({ title: post.title, caption, hashtags: '', mediaId, thumbnailMediaId: post.coverMediaId ?? null, platforms: ['youtube'], youtubeChannel: channel.channelId, youtubeFormat: 'short', videoMetadata, youtubePrivacy: post.privacy, action: now ? 'draft' : 'schedule', scheduledFor });
+      // An account with a YouTube kit sends its own version, made now and deleted below. A version made and checked before
+      // (youtube-version/ready.mp4) is used as it is. Otherwise the video already sent for Instagram is used again.
+      let mediaId = post.videoMediaId;
+      if (!mediaId) {
+        const ready = path.join(scratch, 'ready.mp4'); const own = await fs.stat(ready).then(() => ready, () => null) ?? (await youtubeVersionOf(project, job.outputPath!, scratch))?.file;
+        if (own) { mediaId = await client.uploadFile(own); post.ownVideo = true; } else mediaId = project.instagramPost?.videoMediaId ?? await client.uploadFile(job.outputPath!);
+      }
       // A new Short is saved as a draft first (safe to repeat), then scheduled once.
       const save = async (id: string) => {
         if (post.postId) return client.updatePost(post.postId, input(id));
@@ -2861,25 +2890,60 @@ app.post('/api/projects/:id/youtube', route(async (req, res) => {
         return now ? draft : client.updatePost(draft.id, input(id));
       };
       let remote = await save(mediaId).catch(async (error) => {
-        if (!/media/i.test(error instanceof Error ? error.message : String(error)) || mediaId === post.videoMediaId) throw error;
+        if (!/media/i.test(error instanceof Error ? error.message : String(error)) || mediaId === post.videoMediaId || post.ownVideo) throw error;
         mediaId = await client.uploadFile(job.outputPath!); return save(mediaId);
       });
       Object.assign(post, { videoMediaId: mediaId, postId: remote.id });
       if (now) remote = await client.publish(remote.id);
       quotaCache.at = 0;
+      await fs.rm(scratch, { recursive: true, force: true });
       youtubeUploads.delete(project.id); await setYouTubePost(project, youtubePostView(remote, post));
     } catch (error) {
+      const held = error instanceof YouTubeVersionProblem; const message = error instanceof Error ? error.message : String(error);
+      await fs.rm(path.join(scratch, 'youtube.mp4'), { force: true }).catch(() => undefined);
       youtubeUploads.delete(project.id);
-      await setYouTubePost(project, { ...post, status: 'failed', error: error instanceof Error ? error.message : String(error), updatedAt: new Date().toISOString() }).catch(() => undefined);
+      await setYouTubePost(project, { ...post, status: 'failed', held: held || undefined, error: held ? `The YouTube version needs a look: ${message}. It was not posted.` : message, updatedAt: new Date().toISOString() }).catch(() => undefined);
+      if (options.auto || held) void notify(projectWorkspaceId(project), { title: 'Not on YouTube yet', body: `${project.name}: ${held ? `the YouTube version needs a look (${message})` : message}.`.slice(0, 180), url: `/#reel-${encodeURIComponent(project.id)}`, tag: `youtube-${project.id}` }, 'owner');
     }
   })();
+  return { channel, post };
+}
+// Body: { when: ISO time } or { now: true }, plus { title, privacy: 'public' | 'unlisted' }. Again on a scheduled Short: move it.
+app.post('/api/projects/:id/youtube', route(async (req, res) => {
+  const now = req.body?.now === true;
+  res.status(202).json(await sendToYouTube(getProject(routeParam(req.params.id)), { now, scheduledFor: now ? undefined : scheduleTimeValue(req.body?.when), title: req.body?.title, privacy: req.body?.privacy }));
 }));
+/**
+ * Accounts with youtubeAuto (owner, 2027-01-02: Jithu): a reel that went out on Instagram goes to YouTube too, once.
+ * Checked every few minutes; a Short that failed or was cancelled is left for a person, except one cut off by a restart
+ * before PostPilot had it.
+ */
+let youtubeAutoRunning = false;
+async function youtubeAutoTick() {
+  if (youtubeAutoRunning) return; youtubeAutoRunning = true;
+  try {
+    const accounts = (await loadWorkspaces()).workspaces.filter((w) => w.youtubeAuto && w.youtube && w.instagram); if (!accounts.length) return;
+    await hydrateProjects();
+    for (const account of accounts) {
+      if (!(await postingOn(account.id))) continue;
+      for (const project of [...projects.values()].filter((p) => projectWorkspaceId(p) === account.id && p.instagramPost)) {
+        const instagram = project.instagramPost!;
+        if (instagram.status === 'scheduled' && Date.parse(instagram.scheduledFor ?? '') < Date.now() - 60_000 || instagram.status === 'publishing') await refreshInstagramPost(project);
+        if (['scheduled', 'publishing', 'uploading'].includes(project.youtubePost?.status ?? '')) await refreshYouTubePost(project);
+        if (!youtubeAutoDue(project, account.youtubeAuto!)) continue;
+        try { await sendToYouTube(project, { now: true, auto: true }); console.log(`[youtube] ${project.id}: on Instagram, now going to YouTube`); }
+        catch (error) { await setYouTubePost(project, { channelId: account.youtube!.channelId, channelTitle: account.youtube!.title, title: youtubeTitle('', project.name), privacy: 'public', auto: true, status: 'failed', error: error instanceof Error ? error.message : String(error), updatedAt: new Date().toISOString() }); }
+      }
+    }
+  } catch (error) { console.error('[youtube] auto', error); } finally { youtubeAutoRunning = false; }
+}
+setTimeout(() => { void youtubeAutoTick(); setInterval(() => void youtubeAutoTick(), 3 * 60_000).unref(); }, 90_000).unref();
 app.post('/api/projects/:id/youtube/cancel', route(async (req, res) => {
   const project = getProject(routeParam(req.params.id)); const current = await refreshYouTubePost(project);
   if (!current?.postId || current.status !== 'scheduled' || !current.videoMediaId) return void res.status(409).json({ error: 'There is no scheduled Short to cancel.' });
   const job = await readAutoJob(project); const client = await postPilot();
   const media = job?.outputPath ? await probe(job.outputPath).catch(() => null) : null;
-  await client.updatePost(current.postId, { title: current.title, caption: youtubeDescription(job?.package?.caption, await accountHashtags(projectWorkspaceId(project), job?.package?.hashtags)), hashtags: '', mediaId: current.videoMediaId, thumbnailMediaId: null, platforms: ['youtube'], youtubeChannel: current.channelId, youtubeFormat: 'short', videoMetadata: { width: media?.width ?? 1080, height: media?.height ?? 1920, duration: Math.ceil(media?.duration || 60) }, youtubePrivacy: current.privacy, action: 'draft' });
+  await client.updatePost(current.postId, { title: current.title, caption: await shortDescription(project, job), hashtags: '', mediaId: current.videoMediaId, thumbnailMediaId: current.coverMediaId ?? null, platforms: ['youtube'], youtubeChannel: current.channelId, youtubeFormat: 'short', videoMetadata: { width: media?.width ?? 1080, height: media?.height ?? 1920, duration: Math.ceil(media?.duration || 60) }, youtubePrivacy: current.privacy, action: 'draft' });
   await setYouTubePost(project, { ...current, status: 'cancelled', scheduledFor: undefined, waitingForQuota: undefined, updatedAt: new Date().toISOString() });
   res.json({ post: project.youtubePost });
 }));

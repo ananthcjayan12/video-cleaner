@@ -39,7 +39,15 @@ export type YouTubePost = {
   title: string; privacy: YouTubePrivacy;
   /** The project's daily YouTube quota is used up: PostPilot posts it by itself after the reset (scheduledFor). */
   waitingForQuota?: boolean;
-  videoMediaId?: string; updatedAt: string;
+  videoMediaId?: string; coverMediaId?: string;
+  /** The video was made and uploaded for YouTube only (youtube-version.ts): its stored copy goes once the Short is up. */
+  ownVideo?: boolean;
+  /** Sent by the app itself after the reel went out on Instagram (Workspace.youtubeAuto). */
+  auto?: boolean;
+  /** The YouTube version could not be made cleanly: the owner looks, it is not tried again by itself. */
+  held?: boolean;
+  /** YouTube did not take the cover (the Short itself is up). */
+  coverError?: string; updatedAt: string;
 };
 /** PostPilot's marker for a post waiting for the YouTube daily limit (apps/worker/src/youtube.ts QUOTA_WAIT). */
 export const YOUTUBE_QUOTA_WAIT = 'YouTube daily upload limit reached';
@@ -60,7 +68,7 @@ export type InstagramStats = {
 /** Minimal PostPilot post shape (GET /api/posts/:id). */
 export type PostPilotPost = {
   id: string; status: string; scheduledFor?: string; lastError?: string;
-  results?: Record<string, { ok: boolean; id?: string; url?: string; error?: string }>;
+  results?: Record<string, { ok: boolean; id?: string; url?: string; error?: string; thumbnailError?: string }>;
   targetStatuses?: Record<string, string>;
   /** What PostPilot stored; older PostPilot versions leave it out because they do not know trial reels. */
   instagramTrial?: InstagramTrial | null;
@@ -74,7 +82,7 @@ export type PostInput = {
 };
 /** A YouTube Short of a finished reel (its own PostPilot post, so the Instagram and YouTube posts never hold each other up). */
 export type YouTubePostInput = {
-  title: string; caption: string; hashtags: ''; mediaId: string; thumbnailMediaId: null;
+  title: string; caption: string; hashtags: ''; mediaId: string; thumbnailMediaId: string | null;
   platforms: ['youtube']; youtubeChannel: string; youtubeFormat: 'short'; videoMetadata: { width: number; height: number; duration: number };
   youtubePrivacy: YouTubePrivacy; action: 'draft' | 'schedule' | 'publish'; scheduledFor?: string;
 };
@@ -152,7 +160,7 @@ export function youtubePostView(post: PostPilotPost, previous: YouTubePost): You
   const error = status === 'failed' || status === 'partial'
     ? (target === 'review' ? 'YouTube did not confirm the upload. Check the channel before trying again.' : result?.error || post.lastError || 'YouTube did not accept the Short.')
     : undefined;
-  return { ...previous, postId: post.id, status, scheduledFor: post.scheduledFor ?? (status === 'scheduled' ? previous.scheduledFor : undefined), url: result?.url ?? previous.url, videoId: result?.id ?? previous.videoId, error, waitingForQuota: waitingForQuota || undefined, updatedAt: new Date().toISOString() };
+  return { ...previous, postId: post.id, status, scheduledFor: post.scheduledFor ?? (status === 'scheduled' ? previous.scheduledFor : undefined), url: result?.url ?? previous.url, videoId: result?.id ?? previous.videoId, error, coverError: result?.thumbnailError, waitingForQuota: waitingForQuota || undefined, updatedAt: new Date().toISOString() };
 }
 
 /** Fold a PostPilot post into what the reel shows. */
@@ -252,6 +260,9 @@ export class PostPilotClient {
       }
     }
   }
+
+  /** Frees a stored file once every post that uses it is out (the posts and their numbers stay). */
+  freeMedia(id: string) { return this.request<{ ok: true }>(`/api/media/${encodeURIComponent(id)}/file`, { method: 'DELETE' }); }
 
   /** Multipart upload (PostPilot hands out signed part URLs); returns the PostPilot media id. */
   async uploadFile(file: string, onProgress?: (fraction: number) => void) {
