@@ -180,12 +180,12 @@ export function whatsappLink(number?: string) {
 /** The last page with the WhatsApp button, as the owner approved it on 2027-01-02 (Jithu's PDFs). */
 export function whatsappEndPage(link: string, handle: string, note = '') {
   return `<div class="page end wa-end" data-split="no" style="--bg:#111"><style>${WHATSAPP_CSS}</style><div class="in"><span class="chip">FREE CLINIC CHECK</span>
-    <div class="flow" style="font-size:${note ? 54 : 60}px"><h2>Want me to check your clinic for free?</h2><p>Send me your clinic name on WhatsApp. I will look at your Google page and Instagram and tell you 2 things to fix.</p></div>
+    <div class="flow" style="font-size:${note ? 46 : 60}px"><h2>Want me to check your clinic for free?</h2><p>Send me your clinic name on WhatsApp. I will look at your Google page and Instagram and tell you 2 things to fix.</p></div>
     <a class="wa" href="${esc(link)}">${WA_GLYPH}<span><b>Chat on WhatsApp</b><small>Tap here. The message is ready.</small></span></a>
     <div class="stamp follow"><b class="av">${IG_GLYPH}</b><small><span class="fw">Follow on Instagram</span><strong>${esc(handle)}</strong>for more free guides like this</small></div>
     ${note ? `<p class="note">${esc(note)}</p>` : ''}<div class="foot"><span></span><span class="pn"></span></div></div></div>`;
 }
-const WHATSAPP_CSS = `.wa-end .flow p{font-size:.34em}
+const WHATSAPP_CSS = `.end.wa-end .flow p{font-size:.38em}
 .wa{flex:none;display:flex;align-items:center;gap:16px;background:#25d366;color:#062b14;text-decoration:none;border:3px solid #fff;border-radius:24px;padding:18px 22px;margin-top:10px}
 .wa b{display:block;font:800 30px/1.1 G;letter-spacing:-.03em}.wa small{display:block;font:700 15px/1.3 G;margin-top:5px}
 .wa svg{flex:none;width:58px;height:58px;background:#128c4a;border-radius:18px;padding:11px}
